@@ -95,6 +95,7 @@ class BackupJson {
         "roundUpMultiplier" to v.roundUpMultiplier, "roundUpSettledAt" to v.roundUpSettledAt,
         "roundUpLastEstimatedMinor" to v.roundUpLastEstimatedMinor,
         "roundUpLastRealMinor" to v.roundUpLastRealMinor,
+        "shareBasisPoints" to v.shareBasisPoints,
     )
     private fun accountBalance(v: AccountBalanceEntity) = row(
         "id" to v.id, "accountId" to v.accountId, "epochDay" to v.epochDay,
@@ -180,6 +181,7 @@ class BackupJson {
         j.ns("institution"), j.ni("color"), j.ob("liquidity", true), j.ob("useInApp", true),
         j.ns("remoteUpdatedAt"), j.nl("deletedAt"), j.oi("roundUpMultiplier", 0),
         j.nl("roundUpSettledAt"), j.nl("roundUpLastEstimatedMinor"), j.nl("roundUpLastRealMinor"),
+        j.oi("shareBasisPoints", 10_000),
     )
     private fun readAccountBalance(j: JSONObject) = AccountBalanceEntity(
         j.s("id"), j.s("accountId"), j.l("epochDay"), j.l("balanceMinor"),

@@ -52,4 +52,11 @@
     <string name="accounts_round_up_pending_hidden">Redondeo pendiente: ••••</string>
     <string name="accounts_round_up_last">Último redondeo: estimado %1$s, real %2$s</string>
     <string name="accounts_round_up_last_hidden">Último redondeo: estimado ••••, real ••••</string>
+    <string name="accounts_share_label">Porcentaje de patrimonio de la cuenta</string>
+    <string name="accounts_share_suffix">%</string>
+    <string name="accounts_share_retroactive">Es retroactivo: si lo cambias, se recalculan también los valores ya registrados (patrimonio, ingresos y gastos de meses pasados).</string>
+    <string name="accounts_share">Tu parte: %1$s %% (%2$s)</string>
+    <string name="accounts_share_hidden">Tu parte: %1$s %% (••••)</string>
+    <string name="accounts_share_excluded">No computa</string>
+    <string name="accounts_share_error">El porcentaje debe estar entre 0 y 100 y tener como máximo 2 decimales</string>
 </resources>

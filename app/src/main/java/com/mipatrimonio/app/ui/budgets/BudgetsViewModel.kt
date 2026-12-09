@@ -8,6 +8,7 @@ import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.mapInvestmentCashFlows
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.BudgetStatus
+import com.mipatrimonio.app.domain.calc.AccountShare
 import com.mipatrimonio.app.domain.calc.InvestmentStats
 import com.mipatrimonio.app.domain.model.Budget
 import com.mipatrimonio.app.domain.model.BudgetCategoryRule
@@ -76,7 +77,10 @@ class BudgetsViewModel(
     private val statisticsTransactions = combine(
         ledger.transactions, ledger.accounts, ledger.categories, remoteMovements,
     ) { transactions, accounts, categories, movements ->
-        transactions + InvestmentStats.statTransactions(mapInvestmentCashFlows(movements, accounts), categories)
+        AccountShare.weightedTransactions(
+            transactions + InvestmentStats.statTransactions(mapInvestmentCashFlows(movements, accounts), categories),
+            accounts,
+        )
     }
 
     val uiState: StateFlow<BudgetsUiState> = combine(
@@ -189,14 +193,15 @@ class BudgetDetailViewModel(
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
     val uiState: StateFlow<BudgetDetailUiState> = combine(
-        ledger.budgets, ledger.transactions, ledger.categories,
-    ) { budgets, transactions, categories ->
+        ledger.budgets, ledger.transactions, ledger.categories, ledger.accounts,
+    ) { budgets, transactions, categories, accounts ->
+        val weightedTransactions = AccountShare.weightedTransactions(transactions, accounts)
         val budget = budgets.find { it.id == budgetId }
         if (budget == null) BudgetDetailUiState(loading = false) else {
             val currentDate = today()
-            val current = BudgetCalculator.status(budget, transactions, categories, currentDate, currentDate)
+            val current = BudgetCalculator.status(budget, weightedTransactions, categories, currentDate, currentDate)
             val history = BudgetCalculator.recentWindows(budget, current.range.endInclusive).map {
-                range -> BudgetCalculator.statusForRange(budget, transactions, categories, range, currentDate)
+                range -> BudgetCalculator.statusForRange(budget, weightedTransactions, categories, range, currentDate)
             }
             BudgetDetailUiState(
                 loading = false,
@@ -205,7 +210,7 @@ class BudgetDetailViewModel(
                 history = history,
                 transactions = if (current.applies) {
                     BudgetCalculator.matchingTransactions(
-                        budget, transactions, categories, current.range, currentDate,
+                        budget, weightedTransactions, categories, current.range, currentDate,
                     )
                 } else emptyList(),
             )

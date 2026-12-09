@@ -21,7 +21,12 @@ data class Account(
     val roundUpSettledAt: Long? = null,
     val roundUpLastEstimatedMinor: Long? = null,
     val roundUpLastRealMinor: Long? = null,
-)
+    val shareBasisPoints: Int = 10_000,
+) {
+    init {
+        require(shareBasisPoints in 0..10_000) { "El porcentaje de patrimonio debe estar entre 0 y 100" }
+    }
+}
 
 data class AccountBalanceRecord(
     val id: String,

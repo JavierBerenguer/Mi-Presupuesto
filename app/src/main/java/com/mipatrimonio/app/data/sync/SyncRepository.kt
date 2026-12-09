@@ -80,6 +80,7 @@ class SyncRepository(
         settings.setSyncProfile(null)
         settings.setSyncEmail(null)
         settings.setSyncAccountHistorySupported(false)
+        settings.setSyncAccountShareSupported(false)
     }
 
     suspend fun selectProfile(id: String) = settings.setSyncProfile(id)
@@ -101,6 +102,7 @@ class SyncRepository(
         dropStaleBalanceOutbox()
         pullTable("saldos_cuenta", client)
         probeAccountHistorySupport(client)
+        probeAccountShareSupport(client)
         val profiles = perfiles.first()
         val config = settings.settings.first()
         principalProfile(profiles)?.let { if (it.id != config.syncProfileId) settings.setSyncProfile(it.id) }
@@ -155,6 +157,7 @@ class SyncRepository(
             if (response.status !in 200..299) throw remoteError(response)
             val rows = JSONArray(response.body)
             detectAccountHistorySupport(table, rows)
+            detectAccountShareSupport(table, rows)
             db.withTransaction {
                 repeat(rows.length()) { index ->
                     val row = rows.getJSONObject(index)
@@ -305,6 +308,7 @@ class SyncRepository(
             if (config.syncAccountHistorySupported) {
                 json.put("historial", accountHistory(account, transactions, transfers, liquidityMovements, balanceRecords))
             }
+            if (config.syncAccountShareSupported) json.put("parte_patrimonio", account.shareBasisPoints)
             val fingerprint = sha256(json.toString().replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
             if (dao.fingerprint(account.id)?.fingerprint != fingerprint) {
                 dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = json.toString(), creadoAt = clock()))
@@ -342,6 +346,24 @@ class SyncRepository(
         val supported = (0 until rows.length()).any { rows.getJSONObject(it).has("historial") }
         if (!supported || settings.settings.first().syncAccountHistorySupported) return
         settings.setSyncAccountHistorySupported(true)
+        dao.clearFingerprints()
+    }
+
+    private suspend fun probeAccountShareSupport(client: SyncAuthClient) {
+        if (settings.settings.first().syncAccountShareSupported) return
+        val response = try {
+            client.authorized(SyncHttpRequest("GET", "/rest/v1/cuentas_app?select=parte_patrimonio&limit=1"))
+        } catch (_: SyncConnectionException) { return }
+        if (response.status !in 200..299) return
+        settings.setSyncAccountShareSupported(true)
+        dao.clearFingerprints()
+    }
+
+    private suspend fun detectAccountShareSupport(table: String, rows: JSONArray) {
+        if (table != "cuentas_app") return
+        val supported = (0 until rows.length()).any { rows.getJSONObject(it).has("parte_patrimonio") }
+        if (!supported || settings.settings.first().syncAccountShareSupported) return
+        settings.setSyncAccountShareSupported(true)
         dao.clearFingerprints()
     }
 
@@ -558,6 +580,10 @@ class SyncRepository(
                 roundUpSettledAt = local?.roundUpSettledAt,
                 roundUpLastEstimatedMinor = local?.roundUpLastEstimatedMinor,
                 roundUpLastRealMinor = local?.roundUpLastRealMinor,
+                shareBasisPoints = row.takeIf { it.has("parte_patrimonio") && !it.isNull("parte_patrimonio") }
+                    ?.let { remote -> runCatching { remote.getInt("parte_patrimonio") }.getOrNull() }
+                    ?.takeIf { it in 0..10_000 }
+                    ?: local?.shareBasisPoints ?: 10_000,
             ),
         )
     }

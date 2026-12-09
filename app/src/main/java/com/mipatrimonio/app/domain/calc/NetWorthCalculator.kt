@@ -27,8 +27,9 @@ object NetWorthCalculator {
                 excluded += account.currency
                 return@forEach
             }
-            cash = Math.addExact(cash, balance)
-            byType[account.type] = Math.addExact(byType[account.type] ?: 0L, balance)
+            val personalBalance = AccountShare.applyShare(balance, account.shareBasisPoints)
+            cash = Math.addExact(cash, personalBalance)
+            byType[account.type] = Math.addExact(byType[account.type] ?: 0L, personalBalance)
         }
         return NetWorth(baseCurrency, cash, byType, excluded)
     }

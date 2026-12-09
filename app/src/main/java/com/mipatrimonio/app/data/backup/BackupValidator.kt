@@ -22,6 +22,9 @@ object BackupValidator {
         unique("notification_record", data.notificationRecords.map { it.id })
 
         val accounts = data.accounts.mapTo(hashSetOf()) { it.id }
+        if (data.accounts.any { it.shareBasisPoints !in 0..10_000 }) {
+            throw BackupException.InvalidData("El porcentaje de patrimonio de una cuenta no es válido")
+        }
         data.accountBalances.forEach { reference("account_balance.accountId", it.accountId, accounts) }
         val categories = data.categories.mapTo(hashSetOf()) { it.id }
         val budgets = data.budgets.mapTo(hashSetOf()) { it.id }

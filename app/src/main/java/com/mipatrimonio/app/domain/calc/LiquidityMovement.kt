@@ -23,4 +23,10 @@ internal fun addLiquidityEffect(
 object LiquidityBalanceCalculator {
     fun total(movements: List<LiquidityMovement>, accountIds: Set<String>, cutoff: LocalDate): Long =
         addLiquidityEffect(0L, movements, accountIds) { !it.date.isAfter(cutoff) }
+
+    fun total(movements: List<LiquidityMovement>, accountShares: Map<String, Int>, cutoff: LocalDate): Long =
+        movements.fold(0L) { total, movement ->
+            if (movement.accountId !in accountShares || movement.date.isAfter(cutoff)) total
+            else Math.addExact(total, AccountShare.applyShare(movement.effectMinor, accountShares.getValue(movement.accountId)))
+        }
 }

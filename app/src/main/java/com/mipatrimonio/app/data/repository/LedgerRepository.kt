@@ -107,6 +107,7 @@ class LedgerRepository(
         require(account.name.isNotBlank()) { "El nombre de la cuenta es obligatorio" }
         require(account.color == null || account.color in 1..12) { "El color de la cuenta no es válido" }
         require(account.roundUpMultiplier in RoundUpCalculator.validMultipliers) { "El multiplicador de redondeo no es válido" }
+        require(account.shareBasisPoints in 0..10_000) { "El porcentaje de patrimonio debe estar entre 0 y 100" }
         val existing = accountDao.getById(account.id)
         if (existing != null && existing.currency != account.currency) {
             require(!accountDependenciesUnchecked(account.id).hasHistory) {

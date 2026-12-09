@@ -55,12 +55,13 @@ class CsvExportService(
         }
 
         private fun accountsRows(data: CsvExportData, today: LocalDate, zoneId: ZoneId): List<List<String>> =
-            rows(listOf("id", "nombre", "nombre_corto", "tipo", "entidad", "divisa", "color", "liquidez", "uso_en_app", "saldo_inicial", "saldo_actual", "archivada", "fecha_creacion")) {
+            rows(listOf("id", "nombre", "nombre_corto", "tipo", "entidad", "divisa", "color", "liquidez", "uso_en_app", "porcentaje_patrimonio", "saldo_inicial", "saldo_actual", "archivada", "fecha_creacion")) {
                 data.accounts.map { account ->
                     listOf(
                         account.id, account.name, account.shortName.orEmpty(), account.type.name.toSpanishWords(),
                         account.institution.orEmpty(), account.currency, account.color?.toString().orEmpty(),
                         yesNo(account.liquidity), yesNo(account.useInApp),
+                        BigDecimal.valueOf(account.shareBasisPoints.toLong(), 2).stripTrailingZeros().toPlainString().replace('.', ','),
                         money(account.initialBalanceMinor, account.currency),
                         money(BalanceCalculator.balance(account, data.transactions, data.transfers, today, balanceRecords = data.accountBalances), account.currency),
                         yesNo(account.archived), Instant.ofEpochMilli(account.createdAt).atZone(zoneId).toLocalDate().toString(),
@@ -205,7 +206,7 @@ class CsvExportService(
             horas HH:MM:SS e importes con coma decimal y sin separador de miles.
             En movimientos.csv, grupo contiene el id del apunte principal o queda vacio si no esta agrupado.
 
-            cuentas.csv: id; nombre; tipo; divisa; saldo_inicial; saldo_actual (solo movimientos ejecutados a la fecha de exportación); archivada; fecha_creacion.
+            cuentas.csv: incluye porcentaje_patrimonio, saldo_inicial y saldo_actual real (solo movimientos ejecutados a la fecha de exportación); los saldos no se ponderan.
             categorias.csv: id; nombre; categoria_padre (nombre); icono (clave estable); archivada.
             movimientos.csv: id; fecha; tipo; importe positivo; divisa; cuenta; categoria raíz; subcategoria; descripcion; comercio; notas; origen; estado.
             transferencias.csv: id; fecha; cuenta_origen; importe_origen; divisa_origen; cuenta_destino; importe_destino; divisa_destino; categoria; descripcion; estado. Las divisas proceden de las cuentas relacionadas porque la transferencia solo guarda sus identificadores e importes.

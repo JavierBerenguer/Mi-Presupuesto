@@ -152,6 +152,16 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] W5. Quita la fila o apaga el interruptor: la siguiente notificación de la conjunta va a la cuenta principal.
 - [ ] W6. Haz una copia de seguridad y restáurala: el interruptor y la fila siguen ahí.
 
+## X. Porcentaje de patrimonio de cada cuenta (T-127 app y T-128 escritorio, 10/12)
+*Requisitos:* migración `20261210000000_parte_patrimonio.sql` aplicada en Supabase; app **v1.15.0**; escritorio reiniciado con `Iniciar.bat`.
+- [ ] X1. **App › Cuentas › editar Conjunta:** campo «Porcentaje de patrimonio de la cuenta» (100 por defecto) con el aviso de que es retroactivo debajo. Pon 50 y guarda. «150», «-1» o «12,345» dan error.
+- [ ] X2. En la lista de cuentas, la conjunta muestra su saldo real y debajo «Tu parte: 50 % (…)». Sus movimientos siguen con el importe completo.
+- [ ] X3. **Inicio:** el patrimonio, el efectivo y la evolución bajan en la mitad del saldo de la conjunta (también en meses pasados). Un gasto de 80 € en la conjunta cuenta 40 € en «Gastos del mes», en gastos por categoría y en su presupuesto.
+- [ ] X4. Pon la conjunta al 0 %: dice «No computa» y deja de sumar en patrimonio y gastos. Vuelve a 50 %.
+- [ ] X5. **Escritorio › Cuentas:** la conjunta muestra el mismo 50 % (sincronizado) con «Tu parte…», y el campo con el aviso de retroactividad. El patrimonio del escritorio cuenta la mitad de su saldo, también en la evolución.
+- [ ] X6. Cambia el porcentaje desde el escritorio (p. ej. 40) y sincroniza el móvil: la app lo recoge. Déjalo en 50.
+- [ ] X7. El valor de «Inversión» que muestra el móvil no cambia al poner la conjunta al 100, 50 o 0 %.
+
 ---
 
 ## Resultados y problemas encontrados
