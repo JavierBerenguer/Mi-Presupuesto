@@ -19,6 +19,13 @@
     <string name="notif_auto_confirm_safe">Solo confianza alta o media</string>
     <string name="notif_auto_confirm_all">Todas, incluida confianza baja</string>
     <string name="notif_auto_confirm_warning">Una notificación no garantiza que la operación sea definitiva. Los apuntes se crean automáticamente y puedes editarlos o borrarlos en Movimientos. Las transferencias nunca se registran automáticamente.</string>
+    <string name="notif_multi_account">Multicuenta</string>
+    <string name="notif_multi_account_explanation">Las notificaciones que contengan el texto clave van a su cuenta; el resto, a la cuenta de la app.</string>
+    <string name="notif_add_account_mapping">Añadir cuenta</string>
+    <string name="notif_remove_account_mapping">Quitar</string>
+    <string name="notif_key_text">Texto clave</string>
+    <string name="notif_mapping_account">Cuenta</string>
+    <string name="notif_mapping_row">%1$s → %2$s</string>
 
     <string name="notif_diagnostics_title">Diagnóstico de notificaciones</string>
     <string name="notif_diagnostics_save_text">Guardar el texto de las notificaciones de apps autorizadas para depuración (se borra a las 24 h)</string>

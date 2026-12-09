@@ -14,9 +14,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -126,6 +129,11 @@ fun NotificationSettingsScreen(
                         onAuthorizedChange = { viewModel.setAuthorized(rule.packageName, it) },
                         onAccountChange = { viewModel.setAccount(rule.packageName, it) },
                         onAutoConfirmModeChange = { viewModel.setAutoConfirmMode(rule.packageName, it) },
+                        onMultiAccountChange = { viewModel.setMultiAccount(rule.packageName, it) },
+                        onAddMapping = { keyText, accountId ->
+                            viewModel.addAccountMapping(rule.packageName, keyText, accountId)
+                        },
+                        onRemoveMapping = { viewModel.removeAccountMapping(rule.packageName, it) },
                     )
                 }
             }
@@ -141,7 +149,11 @@ private fun AuthorizationRuleCard(
     onAuthorizedChange: (Boolean) -> Unit,
     onAccountChange: (String?) -> Unit,
     onAutoConfirmModeChange: (AutoConfirmMode) -> Unit,
+    onMultiAccountChange: (Boolean) -> Unit,
+    onAddMapping: (String, String) -> Unit,
+    onRemoveMapping: (String) -> Unit,
 ) {
+    var showAddMapping by remember { mutableStateOf(false) }
     SectionCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -187,8 +199,96 @@ private fun AuthorizationRuleCard(
                 stringResource(R.string.notif_auto_confirm_warning),
                 style = MaterialTheme.typography.bodySmall,
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.notif_multi_account))
+                    Text(
+                        stringResource(R.string.notif_multi_account_explanation),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = rule.multiAccount, onCheckedChange = onMultiAccountChange)
+            }
+            if (rule.multiAccount) {
+                state.mappings.filter { it.packageName == rule.packageName }.forEach { mapping ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.notif_mapping_row,
+                                mapping.keyText,
+                                state.activeAccounts.firstOrNull { it.id == mapping.accountId }?.name ?: mapping.accountId,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onRemoveMapping(mapping.id) }) {
+                            Text(stringResource(R.string.notif_remove_account_mapping))
+                        }
+                    }
+                }
+                Button(onClick = { showAddMapping = true }) {
+                    Text(stringResource(R.string.notif_add_account_mapping))
+                }
+            }
         }
     }
+    if (showAddMapping) {
+        AddAccountMappingDialog(
+            accounts = state.activeAccounts,
+            onDismiss = { showAddMapping = false },
+            onConfirm = { keyText, accountId ->
+                onAddMapping(keyText, accountId)
+                showAddMapping = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun AddAccountMappingDialog(
+    accounts: List<com.mipatrimonio.app.domain.model.Account>,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
+    var keyText by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf<com.mipatrimonio.app.domain.model.Account?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.notif_add_account_mapping)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = keyText,
+                    onValueChange = { keyText = it },
+                    label = { Text(stringResource(R.string.notif_key_text)) },
+                    singleLine = true,
+                )
+                DropdownField(
+                    label = stringResource(R.string.notif_mapping_account),
+                    options = accounts,
+                    selected = account,
+                    optionLabel = { it.name },
+                    onSelected = { account = it },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { account?.let { onConfirm(keyText, it.id) } },
+                enabled = keyText.isNotBlank() && account != null,
+            ) { Text(stringResource(R.string.common_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
 }
 
 @Composable

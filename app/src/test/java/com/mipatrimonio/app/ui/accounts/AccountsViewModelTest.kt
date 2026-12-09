@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.NotificationAccountMappingEntity
 import com.mipatrimonio.app.data.db.NotificationAuthorizationEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
@@ -69,6 +70,21 @@ class AccountsViewModelTest {
         viewModel.delete(managed) {}
 
         assertTrue(viewModel.uiState.first { !it.isLoading && it.accounts.isEmpty() }.accounts.isEmpty())
+    }
+
+    @Test
+    fun `eliminar cuenta borra sus asignaciones de notificaciones`() = runTest {
+        ledger.saveAccount(account("main"))
+        ledger.saveAccount(account("joint"))
+        db.notificationDao().upsertAuthorizationRule(NotificationAuthorizationEntity("bank.app", true, "main", 1))
+        db.notificationDao().insertAccountMapping(
+            NotificationAccountMappingEntity("mapping", "bank.app", "Javier & Juan", "javier & juan", "joint", 2),
+        )
+
+        ledger.deleteAccount("joint")
+
+        assertTrue(db.notificationDao().getAccountMappings("bank.app").isEmpty())
+        assertTrue(ledger.accounts.first().none { it.id == "joint" })
     }
 
     @Test

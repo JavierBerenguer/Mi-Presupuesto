@@ -321,6 +321,77 @@ class NotificationRepositoryTest {
         assertEquals(1, repository.pendingAlertFor(returned)?.newMerchantCount)
     }
 
+    @Test fun `multicuenta elige conjunta conserva principal y desactivada ignora filas`() = runTest {
+        saveAccount("main", "EUR")
+        saveAccount("joint", "EUR")
+        repository.setAuthorized(PACKAGE, true, "main")
+        repository.updateMultiAccount(PACKAGE, true)
+        repository.addAccountMapping(PACKAGE, "Javier & Juan", "joint")
+        val newText = "Javier & Juan • Gastaste 23,23 € en Lidl."
+        val seed = (repository.ingest(notification(newText)) as NotificationOutcome.Registrada).recordId
+        repository.createStructureFromRecord(
+            seed,
+            "Compra con tarjeta",
+            newText.indexOf("Gastaste")..newText.indexOf("Gastaste") + 7,
+            newText.indexOf("Lidl")..newText.indexOf("Lidl") + 3,
+            NotificationDirection.GASTO,
+        )
+        val seedTransaction = db.transactionDao().getById(db.notificationDao().getRecord(seed)!!.transactionId!!)!!
+        assertEquals("joint", seedTransaction.accountId)
+
+        val old = (repository.ingest(notification("Gastaste 149,99 € en Lidl", 500_000)) as NotificationOutcome.Registrada).recordId
+        val oldTransaction = db.transactionDao().getById(db.notificationDao().getRecord(old)!!.transactionId!!)!!
+        assertEquals("main", oldTransaction.accountId)
+        assertEquals("Lidl", oldTransaction.merchant)
+
+        repository.updateMultiAccount(PACKAGE, false)
+        val disabled = (repository.ingest(notification(newText, 900_000)) as NotificationOutcome.Registrada).recordId
+        assertEquals(
+            "main",
+            db.transactionDao().getById(db.notificationDao().getRecord(disabled)!!.transactionId!!)!!.accountId,
+        )
+    }
+
+    @Test fun `cuenta multicuenta invalida deja pendiente`() = runTest {
+        saveAccount("main", "EUR")
+        saveAccount("usd", "USD")
+        saveAccount("archived-joint", "EUR", archived = true)
+        repository.setAuthorized(PACKAGE, true, "main")
+        repository.updateMultiAccount(PACKAGE, true)
+        repository.addAccountMapping(PACKAGE, "USD", "usd")
+        repository.addAccountMapping(PACKAGE, "Archivada", "archived-joint")
+
+        val usd = repository.ingest(notification("USD Pago 1 EUR en Lidl")) as NotificationOutcome.Registrada
+        val archived = repository.ingest(notification("Archivada Pago 2 EUR en Lidl", 500_000)) as NotificationOutcome.Registrada
+
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA, usd.status)
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA, archived.status)
+    }
+
+    @Test fun `valida altas multicuenta`() = runTest {
+        saveAccount("main", "EUR")
+        repository.setAuthorized(PACKAGE, true, "main")
+        repository.updateMultiAccount(PACKAGE, true)
+
+        assertEquals(
+            "El texto clave es obligatorio",
+            runCatching { repository.addAccountMapping(PACKAGE, "  ", "main") }.exceptionOrNull()?.message,
+        )
+        repository.addAccountMapping(PACKAGE, "Jávier  & Juan", "main")
+        assertEquals(
+            "Ya existe una asignación con ese texto clave",
+            runCatching { repository.addAccountMapping(PACKAGE, "JAVIER &  JUAN", "main") }.exceptionOrNull()?.message,
+        )
+        assertEquals(
+            "La cuenta no existe",
+            runCatching { repository.addAccountMapping(PACKAGE, "Otra", "missing") }.exceptionOrNull()?.message,
+        )
+        assertEquals(
+            "La aplicación no existe",
+            runCatching { repository.addAccountMapping("missing.app", "Otra", "main") }.exceptionOrNull()?.message,
+        )
+    }
+
     private suspend fun authorizeWithAccount() { saveAccount("account", "EUR"); repository.setAuthorized(PACKAGE, true, "account") }
     private suspend fun saveAccount(id: String, currency: String, archived: Boolean = false) =
         LedgerRepository(db, clock = { now++ }).saveAccount(Account(id, id, AccountType.CORRIENTE, currency, 0, archived, now))

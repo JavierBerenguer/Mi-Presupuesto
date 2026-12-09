@@ -8,6 +8,8 @@ import com.mipatrimonio.app.data.db.AccountBalanceEntity
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.CategoryEntity
 import com.mipatrimonio.app.data.db.NotificationRecordEntity
+import com.mipatrimonio.app.data.db.NotificationAuthorizationEntity
+import com.mipatrimonio.app.data.db.NotificationAccountMappingEntity
 import com.mipatrimonio.app.data.db.NotificationRuleEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.RecurringRuleEntity
@@ -274,6 +276,66 @@ class BackupTest {
         root.getJSONObject("tables").getJSONArray("notification_structure").getJSONObject(0).remove("reinvestsDividend")
         val decoded = BackupJson().decode(root.toString().toByteArray(Charsets.UTF_8))
         assertFalse(decoded.notificationStructures.single().reinvestsDividend)
+    }
+
+    @Test fun `copia conserva multicuenta y copia antigua usa valores por defecto`() = runBlocking {
+        db.accountDao().insertAllForRestore(
+            listOf(
+                AccountEntity("main", "Principal", "CORRIENTE", "EUR", 0, false, 1, 1),
+                AccountEntity("joint", "Conjunta", "CORRIENTE", "EUR", 0, false, 1, 1),
+            ),
+        )
+        db.notificationDao().insertAllAuthorizationsForRestore(
+            listOf(NotificationAuthorizationEntity("app.bank", true, "main", 1, "TODAS", true)),
+        )
+        db.notificationDao().insertAllAccountMappingsForRestore(
+            listOf(NotificationAccountMappingEntity("mapping", "app.bank", "Javier & Juan", "javier & juan", "joint", 2)),
+        )
+        val repository = BackupRepository(db, settingsRule.repository, "test")
+
+        repository.restore(BackupJson().decode(BackupJson().encode(repository.export())))
+
+        assertTrue(db.notificationDao().getAuthorizationRule("app.bank")!!.multiAccount)
+        assertEquals("joint", db.notificationDao().getAllAccountMappingsForBackup().single().accountId)
+
+        val oldRoot = JSONObject(BackupJson().encode(repository.export()).toString(Charsets.UTF_8))
+        oldRoot.getJSONObject("tables").getJSONArray("notification_authorization").getJSONObject(0).remove("multiAccount")
+        oldRoot.getJSONObject("tables").remove("notification_account_mapping")
+        oldRoot.getJSONObject("counts").remove("notification_account_mapping")
+        val old = BackupJson().decode(oldRoot.toString().toByteArray(Charsets.UTF_8))
+        repository.restore(old)
+
+        assertFalse(db.notificationDao().getAuthorizationRule("app.bank")!!.multiAccount)
+        assertTrue(db.notificationDao().getAllAccountMappingsForBackup().isEmpty())
+    }
+
+    @Test fun `valida claves y referencias de asignaciones multicuenta`() {
+        val account = AccountEntity("a", "Cuenta", "CORRIENTE", "EUR", 0, false, 1, 1)
+        val authorization = NotificationAuthorizationEntity("app.bank", true, "a", 1)
+        val first = NotificationAccountMappingEntity("one", "app.bank", "Titular", "titular", "a", 1)
+        val duplicate = NotificationAccountMappingEntity("two", "app.bank", "TITULAR", "titular", "a", 2)
+
+        assertTrue(
+            runCatching {
+                BackupValidator.validate(
+                    BackupData(1, "test", emptyMap(), accounts = listOf(account), authorizations = listOf(authorization), notificationAccountMappings = listOf(first, duplicate)),
+                )
+            }.exceptionOrNull() is BackupException.InvalidData,
+        )
+        assertTrue(
+            runCatching {
+                BackupValidator.validate(
+                    BackupData(1, "test", emptyMap(), accounts = listOf(account), notificationAccountMappings = listOf(first)),
+                )
+            }.exceptionOrNull() is BackupException.InvalidData,
+        )
+        assertTrue(
+            runCatching {
+                BackupValidator.validate(
+                    BackupData(1, "test", emptyMap(), authorizations = listOf(authorization), notificationAccountMappings = listOf(first)),
+                )
+            }.exceptionOrNull() is BackupException.InvalidData,
+        )
     }
 
     private fun legacyV14() = """{
