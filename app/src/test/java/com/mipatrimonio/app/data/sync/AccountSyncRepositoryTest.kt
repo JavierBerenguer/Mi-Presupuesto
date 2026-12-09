@@ -466,6 +466,7 @@ class AccountSyncRepositoryTest {
         assertEquals(remoteId, account.id)
         assertFalse(account.useInApp)
         assertEquals(1_234L, account.initialBalanceMinor)
+        assertEquals(10_000, account.shareBasisPoints)
         assertEquals(5_678L, ledger.accountBalances.first().single().balanceMinor)
     }
 
@@ -574,6 +575,77 @@ class AccountSyncRepositoryTest {
         sync.signOut()
 
         assertFalse(directory.exists())
+    }
+
+    @Test fun `parte patrimonio se publica solo cuando existe la columna`() = runBlocking {
+        settingsRule.repository.setSyncProfile("profile")
+        ledger.saveAccount(Account("a", "Conjunta", AccountType.OTRA, "EUR", 12_345, false, 1, shareBasisPoints = 5_000))
+
+        sync.publishAccounts()
+        var json = JSONObject(db.syncDao().outboxFor("cuentas_app").single().json)
+        assertFalse(json.has("parte_patrimonio"))
+
+        settingsRule.repository.setSyncAccountShareSupported(true)
+        db.syncDao().clearFingerprints()
+        sync.publishAccounts()
+        json = JSONObject(db.syncDao().outboxFor("cuentas_app").single().json)
+        assertEquals(5_000, json.getInt("parte_patrimonio"))
+        assertEquals(123.45, json.getDouble("saldo"), 0.0)
+    }
+
+    @Test fun `sin columna parte patrimonio la subida no envia el campo ni falla`() = runBlocking {
+        ledger.saveAccount(Account("a", "Conjunta", AccountType.OTRA, "EUR", 12_345, false, 1, shareBasisPoints = 5_000))
+        val sent = mutableListOf<JSONObject>()
+        val transport = SyncTransport { request ->
+            when {
+                request.pathAndQuery.startsWith("/auth/v1/token") -> SyncHttpResponse(
+                    200, """{"access_token":"a","refresh_token":"r","expires_in":3600}""",
+                )
+                request.pathAndQuery.startsWith("/rest/v1/cuentas_app?select=parte_patrimonio") -> SyncHttpResponse(400, "{}")
+                request.pathAndQuery.startsWith("/rest/v1/perfiles?select=id") -> SyncHttpResponse(200, """[{"id":"profile"}]""")
+                request.pathAndQuery.startsWith("/rest/v1/perfiles?") -> SyncHttpResponse(
+                    200, """[{"id":"profile","nombre":"Principal","orden":0,"deleted_at":null,"updated_at":"2026-01-01T00:00:00Z"}]""",
+                )
+                request.method == "POST" -> {
+                    sent += JSONObject(request.body.orEmpty())
+                    SyncHttpResponse(201, "")
+                }
+                else -> SyncHttpResponse(200, "[]")
+            }
+        }
+        val remoteSync = SyncRepository(db, settingsRule.repository, ledger, { _, _ ->
+            SyncAuthClient(transport, MemorySessionStore(), now = { 0L })
+        }, clock = { 1_000L })
+
+        remoteSync.signIn("https://example.supabase.co", "sb_publishable_test", "a@b.es", "secret")
+
+        val accountJson = sent.single { it.optString("nombre") == "Conjunta" }
+        assertFalse(accountJson.has("parte_patrimonio"))
+    }
+
+    @Test fun `parte patrimonio remota valida se lee e invalida conserva local`() = runBlocking {
+        val id = "44444444-4444-4444-4444-444444444444"
+        val account = Account(id, "Conjunta", AccountType.OTRA, "EUR", 0, false, 1, shareBasisPoints = 5_000)
+        ledger.saveAccount(account)
+
+        suspend fun pull(value: String, updated: String) {
+            val row = """[{"id":"$id","nombre":"Conjunta","tipo":"otra","moneda":"EUR","parte_patrimonio":$value,"deleted_at":null,"updated_at":"$updated"}]"""
+            val client = SyncAuthClient(SyncTransport { request ->
+                if (request.pathAndQuery.startsWith("/auth/v1/token"))
+                    SyncHttpResponse(200, """{"access_token":"a","refresh_token":"r","expires_in":3600}""")
+                else SyncHttpResponse(200, row)
+            }, MemorySessionStore(), now = { 0L })
+            client.signIn("a@b.es", "secret")
+            sync.pullTable("cuentas_app", client)
+        }
+
+        pull("3333", "2026-01-01T00:00:00Z")
+        assertEquals(3_333, ledger.accounts.first().single().shareBasisPoints)
+        assertTrue(settingsRule.repository.settings.first().syncAccountShareSupported)
+        pull("10001", "2026-01-02T00:00:00Z")
+        assertEquals(3_333, ledger.accounts.first().single().shareBasisPoints)
+        pull("null", "2026-01-03T00:00:00Z")
+        assertEquals(3_333, ledger.accounts.first().single().shareBasisPoints)
     }
 
     private class MemorySessionStore : SessionStore {

@@ -37,6 +37,7 @@ data class Settings(
     val syncLastSuccessAt: Long? = null,
     val syncEmail: String? = null,
     val syncAccountHistorySupported: Boolean = false,
+    val syncAccountShareSupported: Boolean = false,
 )
 
 class SettingsRepository(private val store: DataStore<Preferences>) {
@@ -61,6 +62,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val syncLastSuccessAtKey = androidx.datastore.preferences.core.longPreferencesKey("sync_last_success_at")
     private val syncEmailKey = stringPreferencesKey("sync_email")
     private val syncAccountHistorySupportedKey = booleanPreferencesKey("sync_account_history_supported")
+    private val syncAccountShareSupportedKey = booleanPreferencesKey("sync_account_share_supported")
 
     /** Modo oscuro activado por defecto; divisa base EUR por defecto. */
     val settings: Flow<Settings> = store.data.map { p ->
@@ -86,6 +88,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             syncLastSuccessAt = p[syncLastSuccessAtKey],
             syncEmail = p[syncEmailKey]?.takeIf(String::isNotBlank),
             syncAccountHistorySupported = p[syncAccountHistorySupportedKey] ?: false,
+            syncAccountShareSupported = p[syncAccountShareSupportedKey] ?: false,
         )
     }
 
@@ -144,7 +147,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     suspend fun setSyncConfiguration(projectUrl: String, publishableKey: String) {
         store.edit {
             val normalizedUrl = projectUrl.trim()
-            if (it[syncProjectUrlKey].orEmpty() != normalizedUrl) it[syncAccountHistorySupportedKey] = false
+            if (it[syncProjectUrlKey].orEmpty() != normalizedUrl) {
+                it[syncAccountHistorySupportedKey] = false
+                it[syncAccountShareSupportedKey] = false
+            }
             it[syncProjectUrlKey] = normalizedUrl
             it[syncPublishableKey] = publishableKey.trim()
         }
@@ -160,6 +166,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setSyncAccountHistorySupported(supported: Boolean) {
         store.edit { it[syncAccountHistorySupportedKey] = supported }
+    }
+
+    suspend fun setSyncAccountShareSupported(supported: Boolean) {
+        store.edit { it[syncAccountShareSupportedKey] = supported }
     }
 
     suspend fun exportForBackup(): Map<String, Any?> {

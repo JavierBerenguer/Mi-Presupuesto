@@ -21,11 +21,13 @@ fun AccountEntity.toDomain() = Account(
     id, name, AccountType.valueOf(type), currency, initialBalanceMinor, archived, createdAt,
     shortName, institution, color, liquidity, useInApp, roundUpMultiplier, roundUpSettledAt,
     roundUpLastEstimatedMinor, roundUpLastRealMinor,
+    shareBasisPoints,
 )
 fun Account.toEntity(updatedAt: Long, remoteUpdatedAt: String? = null, deletedAt: Long? = null) = AccountEntity(
     id, name, type.name, currency, initialBalanceMinor, archived, createdAt, updatedAt,
     shortName, institution, color, liquidity, useInApp, remoteUpdatedAt, deletedAt,
     roundUpMultiplier, roundUpSettledAt, roundUpLastEstimatedMinor, roundUpLastRealMinor,
+    shareBasisPoints,
 )
 
 fun AccountBalanceEntity.toDomain() = AccountBalanceRecord(

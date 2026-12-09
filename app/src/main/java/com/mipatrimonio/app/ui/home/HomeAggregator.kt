@@ -3,6 +3,7 @@ package com.mipatrimonio.app.ui.home
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.domain.calc.AccountBalance
+import com.mipatrimonio.app.domain.calc.AccountShare
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.CategorySpend
@@ -144,7 +145,9 @@ fun buildHomeState(
     val pendingByAccount = RoundUpCalculator.pendingByAccount(accounts, transactions, roundUpRecords, roundUpStructures)
     val roundUpPending = if (baseCurrency == "EUR") accounts.asSequence()
         .filter { !it.archived && it.useInApp && it.currency == baseCurrency }
-        .fold(0L) { total, account -> Math.addExact(total, pendingByAccount[account.id] ?: 0L) }
+        .fold(0L) { total, account -> Math.addExact(
+            total, AccountShare.applyShare(pendingByAccount[account.id] ?: 0L, account.shareBasisPoints),
+        ) }
     else 0L
     val displayedCash = Math.subtractExact(netWorth.cashMinor, roundUpPending)
     val firstActivity = (
@@ -155,7 +158,11 @@ fun buildHomeState(
     val thisMonth = YearMonth.from(today)
     val includedAccountIds = accounts.filter { !it.archived && it.useInApp && it.currency == baseCurrency }
         .mapTo(hashSetOf(), Account::id)
-    val statisticsTransactions = transactions + InvestmentStats.statTransactions(investmentCashFlows, categories)
+    val includedAccountShares = accounts.filter { !it.archived && it.useInApp && it.currency == baseCurrency }
+        .associate { it.id to it.shareBasisPoints }
+    val statisticsTransactions = AccountShare.weightedTransactions(
+        transactions + InvestmentStats.statTransactions(investmentCashFlows, categories), accounts,
+    )
     val filteredSeries = HistoryCalculator.netWorthSeries(
         baseCurrency,
         accounts,
@@ -168,7 +175,7 @@ fun buildHomeState(
         point.copy(
             totalMinor = Math.addExact(
                 point.totalMinor,
-                LiquidityBalanceCalculator.total(liquidityMovements, includedAccountIds, point.date),
+                LiquidityBalanceCalculator.total(liquidityMovements, includedAccountShares, point.date),
             ),
         )
     }
@@ -335,7 +342,10 @@ internal fun liquidityCushion(
     val liquidCash = accounts.asSequence()
         .filter { !it.archived && it.liquidity && it.currency == baseCurrency }
         .fold(0L) { sum, account ->
-            Math.addExact(sum, balancesByAccount.getValue(account.id).balanceMinor)
+            Math.addExact(
+                sum,
+                AccountShare.applyShare(balancesByAccount.getValue(account.id).balanceMinor, account.shareBasisPoints),
+            )
         }
     val coveredWithoutInvesting = BigDecimal.valueOf(liquidCash)
         .divide(BigDecimal.valueOf(averageLivingExpense), 1, RoundingMode.HALF_UP)
