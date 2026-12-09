@@ -11,6 +11,10 @@ import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.notifications.AutoConfirmMode
 import com.mipatrimonio.app.domain.notifications.GenericSpanishParser
 import com.mipatrimonio.app.domain.notifications.NotificationEngine
+import com.mipatrimonio.app.domain.notifications.BankNotification
+import com.mipatrimonio.app.domain.notifications.NotificationDirection
+import com.mipatrimonio.app.domain.notifications.NotificationOutcome
+import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
 import com.mipatrimonio.app.testutil.awaitValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -117,11 +121,51 @@ class NotificationSettingsViewModelTest {
         assertEquals(AutoConfirmMode.TODAS, rule.autoConfirmMode)
     }
 
-    private fun account(id: String, archived: Boolean = false) = Account(
+    @Test
+    fun `alta baja y check multicuenta reprocesan pendientes`() = runTest {
+        ledger.saveAccount(account("main"))
+        ledger.saveAccount(account("usd", currency = "USD"))
+        notifications.setAuthorized(PACKAGE, true, "main")
+        val seed = (notifications.ingest(BankNotification(PACKAGE, "", "Pago 1 EUR en Uno", 1)) as NotificationOutcome.Registrada).recordId
+        notifications.createStructureFromRecord(seed, "Pago", 0..3, 14..16, NotificationDirection.GASTO)
+        val viewModel = NotificationSettingsViewModel(notifications, ledger)
+        viewModel.uiState.first { !it.isLoading && it.activeAccounts.size == 2 }
+
+        viewModel.setMultiAccount(PACKAGE, true)
+        notifications.authorizationRules.awaitValue { it.singleOrNull()?.multiAccount == true }
+        viewModel.addAccountMapping(PACKAGE, "USD", "usd")
+        val invalid = (notifications.ingest(BankNotification(PACKAGE, "", "USD Pago 2 EUR en Dos", 500_000)) as NotificationOutcome.Registrada).recordId
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(invalid)?.status)
+        viewModel.setMultiAccount(PACKAGE, false)
+        notifications.authorizationRules.awaitValue { it.singleOrNull()?.multiAccount == false }
+        assertEquals(NotificationRecordStatus.AUTOMATIZADA.name, db.notificationDao().getRecord(invalid)?.status)
+
+        viewModel.setAccount(PACKAGE, "usd")
+        notifications.authorizationRules.awaitValue { it.singleOrNull()?.accountId == "usd" }
+        viewModel.setMultiAccount(PACKAGE, true)
+        notifications.authorizationRules.awaitValue { it.singleOrNull()?.multiAccount == true }
+        val addPending = (notifications.ingest(BankNotification(PACKAGE, "", "Joint Pago 3 EUR en Tres", 900_000)) as NotificationOutcome.Registrada).recordId
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(addPending)?.status)
+        viewModel.addAccountMapping(PACKAGE, "Joint", "main")
+        notifications.accountMappings.awaitValue { rows -> rows.any { it.keyNormalized == "joint" } }
+        assertEquals(NotificationRecordStatus.AUTOMATIZADA.name, db.notificationDao().getRecord(addPending)?.status)
+
+        viewModel.setAccount(PACKAGE, "main")
+        notifications.authorizationRules.awaitValue { it.singleOrNull()?.accountId == "main" }
+        val removePending = (notifications.ingest(BankNotification(PACKAGE, "", "USD Pago 4 EUR en Cuatro", 1_300_000)) as NotificationOutcome.Registrada).recordId
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(removePending)?.status)
+        val usdMapping = notifications.accountMappings.awaitValue { rows -> rows.any { it.keyNormalized == "usd" } }
+            .single { it.keyNormalized == "usd" }
+        viewModel.removeAccountMapping(PACKAGE, usdMapping.id)
+        notifications.accountMappings.awaitValue { rows -> rows.none { it.id == usdMapping.id } }
+        assertEquals(NotificationRecordStatus.AUTOMATIZADA.name, db.notificationDao().getRecord(removePending)?.status)
+    }
+
+    private fun account(id: String, archived: Boolean = false, currency: String = "EUR") = Account(
         id = id,
         name = "Cuenta $id",
         type = AccountType.CORRIENTE,
-        currency = "EUR",
+        currency = currency,
         initialBalanceMinor = 0,
         archived = archived,
         createdAt = 1L,

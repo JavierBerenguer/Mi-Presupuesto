@@ -192,6 +192,7 @@ class LedgerRepository(
         } else {
             val timestamp = clock()
             db.notificationDao().clearAccountFromAuthorizations(id)
+            db.notificationDao().deleteAccountMappingsForAccount(id)
             db.notificationDao().clearAccountFromPendingProposals(id)
             accountDao.upsert(existing.copy(deletedAt = timestamp, updatedAt = timestamp))
         }

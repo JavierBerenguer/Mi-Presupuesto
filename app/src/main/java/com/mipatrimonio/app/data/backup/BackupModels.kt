@@ -6,6 +6,7 @@ import com.mipatrimonio.app.data.db.BudgetCategoryEntity
 import com.mipatrimonio.app.data.db.BudgetEntity
 import com.mipatrimonio.app.data.db.CategoryEntity
 import com.mipatrimonio.app.data.db.NotificationAuthorizationEntity
+import com.mipatrimonio.app.data.db.NotificationAccountMappingEntity
 import com.mipatrimonio.app.data.db.NotificationRecordEntity
 import com.mipatrimonio.app.data.db.NotificationRuleEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
@@ -16,11 +17,11 @@ import com.mipatrimonio.app.data.db.TransferEntity
 
 const val BACKUP_FORMAT = "mipatrimonio-backup"
 const val BACKUP_FORMAT_VERSION = 1
-const val BACKUP_DB_VERSION = 23
+const val BACKUP_DB_VERSION = 25
 
 val BACKUP_TABLE_NAMES = listOf(
     "account", "account_balance", "category", "txn", "transfer", "budget", "budget_category",
-    "recurring_rule", "notification_authorization", "pending_proposal",
+    "recurring_rule", "notification_authorization", "notification_account_mapping", "pending_proposal",
     "notification_structure", "notification_rule", "notification_record",
 )
 
@@ -37,6 +38,7 @@ data class BackupData(
     val budgetCategories: List<BudgetCategoryEntity> = emptyList(),
     val recurringRules: List<RecurringRuleEntity> = emptyList(),
     val authorizations: List<NotificationAuthorizationEntity> = emptyList(),
+    val notificationAccountMappings: List<NotificationAccountMappingEntity> = emptyList(),
     val proposals: List<PendingProposalEntity> = emptyList(),
     val notificationStructures: List<NotificationStructureEntity> = emptyList(),
     val notificationRules: List<NotificationRuleEntity> = emptyList(),
@@ -52,6 +54,7 @@ data class BackupData(
         "budget_category" to budgetCategories.size,
         "recurring_rule" to recurringRules.size,
         "notification_authorization" to authorizations.size,
+        "notification_account_mapping" to notificationAccountMappings.size,
         "pending_proposal" to proposals.size,
         "notification_structure" to notificationStructures.size,
         "notification_rule" to notificationRules.size,

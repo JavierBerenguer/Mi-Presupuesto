@@ -17,6 +17,7 @@ class BackupJson {
             .putRows("budget_category", data.budgetCategories) { budgetCategory(it) }
             .putRows("recurring_rule", data.recurringRules) { recurring(it) }
             .putRows("notification_authorization", data.authorizations) { authorization(it) }
+            .putRows("notification_account_mapping", data.notificationAccountMappings) { accountMapping(it) }
             .putRows("pending_proposal", data.proposals) { proposal(it) }
             .putRows("notification_structure", data.notificationStructures) { notificationStructure(it) }
             .putRows("notification_rule", data.notificationRules) { notificationRule(it) }
@@ -53,6 +54,7 @@ class BackupJson {
             budgetCategories = tables.rows("budget_category", ::readBudgetCategory),
             recurringRules = tables.rows("recurring_rule", ::readRecurring),
             authorizations = tables.rows("notification_authorization", ::readAuthorization),
+            notificationAccountMappings = tables.rows("notification_account_mapping", ::readAccountMapping),
             proposals = tables.rows("pending_proposal", ::readProposal),
             notificationStructures = tables.rows("notification_structure", ::readNotificationStructure),
             notificationRules = tables.rows("notification_rule", ::readNotificationRule),
@@ -139,7 +141,11 @@ class BackupJson {
     )
     private fun authorization(v: NotificationAuthorizationEntity) = row(
         "packageName" to v.packageName, "authorized" to v.authorized, "accountId" to v.accountId,
-        "createdAt" to v.createdAt, "autoConfirmMode" to v.autoConfirmMode,
+        "createdAt" to v.createdAt, "autoConfirmMode" to v.autoConfirmMode, "multiAccount" to v.multiAccount,
+    )
+    private fun accountMapping(v: NotificationAccountMappingEntity) = row(
+        "id" to v.id, "packageName" to v.packageName, "keyText" to v.keyText,
+        "keyNormalized" to v.keyNormalized, "accountId" to v.accountId, "createdAt" to v.createdAt,
     )
     private fun proposal(v: PendingProposalEntity) = row(
         "id" to v.id, "packageName" to v.packageName, "accountId" to v.accountId, "kind" to v.kind,
@@ -185,7 +191,10 @@ class BackupJson {
     private fun readBudget(j: JSONObject) = BudgetEntity(j.s("id"), j.ns("categoryId"), j.s("period"), j.l("limitMinor"), j.s("currency"), j.b("archived"), j.l("createdAt"), j.os("name", ""), j.ol("startEpochDay", 0), j.nl("endEpochDay"), j.oi("alertThresholdPct", 90))
     private fun readBudgetCategory(j: JSONObject) = BudgetCategoryEntity(j.s("budgetId"), j.s("categoryId"), j.b("includeSubcategories"))
     private fun readRecurring(j: JSONObject) = RecurringRuleEntity(j.s("id"), j.s("kind"), j.l("amountMinor"), j.s("currency"), j.s("accountId"), j.ns("destinationAccountId"), j.ns("categoryId"), j.s("description"), j.s("merchant"), j.l("startEpochDay"), j.i("periodQuantity"), j.s("periodUnit"), j.nl("endEpochDay"), j.s("reminder"), j.ni("reminderCustomDays"), j.nl("lastGeneratedEpochDay"), j.ob("archived", false), j.l("createdAt"), j.l("updatedAt"), j.ns("productId"), j.ns("units"), j.nl("commissionMinor"), j.nl("withholdingMinor"))
-    private fun readAuthorization(j: JSONObject) = NotificationAuthorizationEntity(j.s("packageName"), j.b("authorized"), j.ns("accountId"), j.l("createdAt"), j.os("autoConfirmMode", "OFF"))
+    private fun readAuthorization(j: JSONObject) = NotificationAuthorizationEntity(j.s("packageName"), j.b("authorized"), j.ns("accountId"), j.l("createdAt"), j.os("autoConfirmMode", "OFF"), j.ob("multiAccount", false))
+    private fun readAccountMapping(j: JSONObject) = NotificationAccountMappingEntity(
+        j.s("id"), j.s("packageName"), j.s("keyText"), j.s("keyNormalized"), j.s("accountId"), j.l("createdAt"),
+    )
     private fun readProposal(j: JSONObject) = PendingProposalEntity(j.s("id"), j.s("packageName"), j.ns("accountId"), j.s("kind"), j.l("amountMinor"), j.s("currency"), j.ns("merchant"), j.s("confidence"), j.s("parserId"), j.l("postedAt"), j.s("status"), j.ns("resultingTransactionId"), j.l("createdAt"))
     private fun readNotificationStructure(j: JSONObject) = NotificationStructureEntity(j.s("id"), j.s("packageName"), j.s("name"), j.s("template"), j.s("direction"), j.ns("defaultTitle"), j.ns("defaultDetail"), j.ns("defaultCategoryId"), j.b("enabled"), j.l("createdAt"), j.l("updatedAt"), j.os("target", "APUNTE"), j.ns("defaultProductId"), j.ob("generatesRoundUp", false), j.ob("isRoundUpInvestment", false), j.ob("reinvestsDividend", false))
     private fun readNotificationRule(j: JSONObject) = NotificationRuleEntity(j.s("id"), j.s("structureId"), j.s("variableKey"), j.s("variableDisplay"), j.ns("title"), j.ns("detail"), j.ns("categoryId"), j.b("enabled"), j.l("createdAt"), j.l("updatedAt"), j.ns("productId"))

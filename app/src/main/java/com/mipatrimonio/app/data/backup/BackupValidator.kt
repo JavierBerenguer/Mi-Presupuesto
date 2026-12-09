@@ -11,6 +11,11 @@ object BackupValidator {
         unique("budget_category", data.budgetCategories.map { "${it.budgetId}\u0000${it.categoryId}" })
         unique("recurring_rule", data.recurringRules.map { it.id })
         unique("notification_authorization", data.authorizations.map { it.packageName })
+        unique("notification_account_mapping", data.notificationAccountMappings.map { it.id })
+        unique(
+            "notification_account_mapping(packageName,keyNormalized)",
+            data.notificationAccountMappings.map { "${it.packageName}\u0000${it.keyNormalized}" },
+        )
         unique("pending_proposal", data.proposals.map { it.id })
         unique("notification_structure", data.notificationStructures.map { it.id })
         unique("notification_rule", data.notificationRules.map { it.id })
@@ -56,6 +61,11 @@ object BackupValidator {
             row.categoryId?.let { reference("recurring_rule.categoryId", it, categories) }
         }
         data.authorizations.forEach { it.accountId?.let { id -> reference("notification_authorization.accountId", id, accounts) } }
+        val authorizations = data.authorizations.mapTo(hashSetOf()) { it.packageName }
+        data.notificationAccountMappings.forEach { row ->
+            reference("notification_account_mapping.packageName", row.packageName, authorizations)
+            reference("notification_account_mapping.accountId", row.accountId, accounts)
+        }
         data.proposals.forEach { row ->
             row.accountId?.let { reference("pending_proposal.accountId", it, accounts) }
             row.resultingTransactionId?.let { reference("pending_proposal.resultingTransactionId", it, transactions) }

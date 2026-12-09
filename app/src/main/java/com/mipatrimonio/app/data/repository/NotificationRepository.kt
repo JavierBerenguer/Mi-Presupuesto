@@ -35,6 +35,8 @@ class NotificationRepository(
     private val diagnosticTextState = MutableStateFlow(initialDiagnosticTextEnabled)
 
     val authorizationRules: Flow<List<AuthorizationRule>> = dao.observeAuthorizationRules().map { rows -> rows.map { it.toDomain() } }
+    val accountMappings: Flow<List<NotificationAccountMapping>> =
+        dao.observeAccountMappings().map { rows -> rows.map { it.toDomain() } }
     val pendingProposals: Flow<List<PendingProposal>> = dao.observePendingProposals().map { rows -> rows.map { it.toDomain() } }
     val diagnostics: Flow<List<NotificationDiagnostic>> = dao.observeDiagnostics().onStart { pruneDiagnostics() }
         .map { rows -> rows.map { it.toDomain() } }
@@ -88,7 +90,16 @@ class NotificationRepository(
         else existing?.autoConfirmMode ?: AutoConfirmMode.OFF.name
         val cleanAccountId = accountId.clean()
         requireEligibleAccount(cleanAccountId)
-        dao.upsertAuthorizationRule(NotificationAuthorizationEntity(value, authorized, cleanAccountId, existing?.createdAt ?: clock(), mode))
+        dao.upsertAuthorizationRule(
+            NotificationAuthorizationEntity(
+                value,
+                authorized,
+                cleanAccountId,
+                existing?.createdAt ?: clock(),
+                mode,
+                existing?.multiAccount ?: false,
+            ),
+        )
     }
     suspend fun updateAuthorized(packageName: String, authorized: Boolean) = db.withTransaction {
         dao.getAuthorizationRule(packageName)?.let {
@@ -100,6 +111,42 @@ class NotificationRepository(
         val cleanAccountId = accountId.clean()
         requireEligibleAccount(cleanAccountId)
         dao.getAuthorizationRule(packageName)?.let { dao.upsertAuthorizationRule(it.copy(accountId = cleanAccountId)) }
+        reprocessPendingLocked()
+    }
+
+    suspend fun updateMultiAccount(packageName: String, enabled: Boolean) = db.withTransaction {
+        val authorization = requireNotNull(dao.getAuthorizationRule(packageName)) { "La aplicación no existe" }
+        require(authorization.authorized) { "La aplicación no está autorizada" }
+        dao.upsertAuthorizationRule(authorization.copy(multiAccount = enabled))
+        reprocessPendingLocked()
+    }
+
+    suspend fun addAccountMapping(packageName: String, keyText: String, accountId: String): NotificationAccountMapping =
+        db.withTransaction {
+            val authorization = requireNotNull(dao.getAuthorizationRule(packageName)) { "La aplicación no existe" }
+            require(authorization.authorized) { "La aplicación no está autorizada" }
+            val normalized = normalizeAccountKey(keyText)
+            require(normalized.isNotEmpty()) { "El texto clave es obligatorio" }
+            require(dao.getAccountMapping(packageName, normalized) == null) {
+                "Ya existe una asignación con ese texto clave"
+            }
+            requireEligibleAccount(accountId)
+            val mapping = NotificationAccountMappingEntity(
+                id = idFactory(),
+                packageName = packageName,
+                keyText = keyText.trim(),
+                keyNormalized = normalized,
+                accountId = accountId,
+                createdAt = clock(),
+            )
+            dao.insertAccountMapping(mapping)
+            reprocessPendingLocked()
+            mapping.toDomain()
+        }
+
+    suspend fun removeAccountMapping(packageName: String, id: String) = db.withTransaction {
+        requireNotNull(dao.getAuthorizationRule(packageName)) { "La aplicación no existe" }
+        dao.deleteAccountMapping(packageName, id)
         reprocessPendingLocked()
     }
 
@@ -345,7 +392,8 @@ class NotificationRepository(
         if (structure != null && structure.target.isInvestment && match != null) {
             return resolveInvestment(base, authorization, structure, rule, match)
         }
-        val account = authorization.accountId?.let { db.accountDao().getById(it) }
+        val selection = selectAccount(row.text, authorization)
+        val account = selection.accountId?.let { db.accountDao().getById(it) }
         if (account == null || account.archived || !account.useInApp || account.currency != base.currency) return base.copy(status = NotificationRecordStatus.PENDIENTE_CUENTA.name)
         if (structure == null || match == null) return base.copy(status = NotificationRecordStatus.PENDIENTE_ESTRUCTURA.name)
         if (rule == null && row.status == NotificationRecordStatus.PENDIENTE_REGLA.name) {
@@ -379,7 +427,15 @@ class NotificationRepository(
         if (!hasSyncSession()) {
             return row.copy(status = NotificationRecordStatus.PENDIENTE_SINCRONIZACION.name)
         }
-        val accountId = authorization.accountId?.let { db.accountDao().getById(it) }
+        val selection = selectAccount(row.text, authorization)
+        val selectedAccount = selection.accountId?.let { db.accountDao().getById(it) }
+        if (
+            selection.mappingMatched &&
+            (selectedAccount == null || selectedAccount.archived || !selectedAccount.useInApp || selectedAccount.currency != row.currency)
+        ) {
+            return row.copy(status = NotificationRecordStatus.PENDIENTE_CUENTA.name)
+        }
+        val accountId = selectedAccount
             ?.takeIf { !it.archived && it.currency == "EUR" }
             ?.id
         val date = Instant.ofEpochMilli(row.postedAt).atZone(zoneId).toLocalDate()
@@ -410,6 +466,16 @@ class NotificationRepository(
             transactionId = null,
             syncMovementId = movementId,
         )
+    }
+
+    private suspend fun selectAccount(
+        text: String,
+        authorization: NotificationAuthorizationEntity,
+    ): AccountSelection {
+        if (!authorization.multiAccount) return AccountSelection(authorization.accountId, false)
+        val mappings = dao.getAccountMappings(authorization.packageName).map { it.toDomain() }
+        val mapping = pickAccountMapping(text, mappings)
+        return AccountSelection(mapping?.accountId ?: authorization.accountId, mapping != null)
     }
 
     private suspend fun roundUpPending(account: com.mipatrimonio.app.domain.model.Account, through: Long): Long =
@@ -485,7 +551,19 @@ private fun NotificationRecordEntity.toTransaction(id: String, accountId: String
         rule?.categoryId ?: structure.defaultCategoryId, rule?.title.clean() ?: structure.defaultTitle.clean() ?: variableText.orEmpty(),
         variableText.orEmpty(), rule?.detail.clean() ?: structure.defaultDetail.clean().orEmpty(), TransactionSource.NOTIFICACION, now, now)
 }
-private fun NotificationAuthorizationEntity.toDomain() = AuthorizationRule(packageName, authorized, accountId, createdAt, runCatching { enumValueOf<AutoConfirmMode>(autoConfirmMode) }.getOrDefault(AutoConfirmMode.OFF))
+private data class AccountSelection(val accountId: String?, val mappingMatched: Boolean)
+
+private fun NotificationAuthorizationEntity.toDomain() = AuthorizationRule(
+    packageName,
+    authorized,
+    accountId,
+    createdAt,
+    runCatching { enumValueOf<AutoConfirmMode>(autoConfirmMode) }.getOrDefault(AutoConfirmMode.OFF),
+    multiAccount,
+)
+private fun NotificationAccountMappingEntity.toDomain() = NotificationAccountMapping(
+    id, packageName, keyText, keyNormalized, accountId, createdAt,
+)
 private fun PendingProposalEntity.toDomain() = PendingProposal(id, packageName, accountId, enumValueOf(kind), amountMinor, currency, merchant, enumValueOf(confidence), parserId, postedAt, enumValueOf(status), resultingTransactionId, createdAt)
 private fun NotificationDiagnosticEntity.toDomain() = NotificationDiagnostic(id, packageName, postedAt, enumValueOf(outcome), reason?.let { enumValueOf(it) }, NotificationFields(hadTitle, hadText, hadBigText, hadSubText, hadTextLines, hadMessages, hadTicker), amountFound, sampleText, createdAt)
 private fun NotificationStructureEntity.toDomain() = NotificationStructure(id, packageName, name, NotificationTemplateJson.decode(template), enumValueOf(direction), defaultTitle, defaultDetail, defaultCategoryId, enabled, createdAt, updatedAt, enumValueOf(target), defaultProductId, generatesRoundUp, isRoundUpInvestment, reinvestsDividend)

@@ -27,6 +27,7 @@ class BackupRepository(
                 budgetCategories = db.budgetDao().getAllRulesForBackup(),
                 recurringRules = db.recurringRuleDao().getAllForBackup(),
                 authorizations = db.notificationDao().getAllAuthorizationsForBackup(),
+                notificationAccountMappings = db.notificationDao().getAllAccountMappingsForBackup(),
                 proposals = db.notificationDao().getAllProposalsForBackup(),
                 notificationStructures = db.notificationDao().getAllStructuresForBackup(),
                 notificationRules = db.notificationDao().getAllRulesForBackup(),
@@ -52,6 +53,7 @@ class BackupRepository(
             notification.deleteAllRulesForRestore()
             notification.deleteAllStructuresForRestore()
             notification.deleteAllProposalsForRestore()
+            notification.deleteAllAccountMappingsForRestore()
             notification.deleteAllAuthorizationsForRestore()
             db.recurringRuleDao().deleteAllForRestore()
             budget.deleteAllRulesForRestore()
@@ -72,6 +74,7 @@ class BackupRepository(
             db.transferDao().insertAllForRestore(data.transfers)
             db.recurringRuleDao().insertAllForRestore(data.recurringRules)
             notification.insertAllAuthorizationsForRestore(data.authorizations)
+            notification.insertAllAccountMappingsForRestore(data.notificationAccountMappings)
             notification.insertAllStructuresForRestore(data.notificationStructures)
             notification.insertAllRulesForRestore(data.notificationRules)
             restoreCheckpoint("before_proposals")

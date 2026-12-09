@@ -45,7 +45,38 @@ data class AuthorizationRule(
     val accountId: String?,
     val createdAt: Long,
     val autoConfirmMode: AutoConfirmMode = AutoConfirmMode.OFF,
+    val multiAccount: Boolean = false,
 )
+
+data class NotificationAccountMapping(
+    val id: String,
+    val packageName: String,
+    val keyText: String,
+    val keyNormalized: String,
+    val accountId: String,
+    val createdAt: Long,
+)
+
+private val accountKeyWhitespace = Regex("\\s+")
+
+fun normalizeAccountKey(value: String): String = normalizeNotificationText(value)
+    .replace(accountKeyWhitespace, " ")
+    .trim()
+
+fun pickAccountMapping(
+    text: String,
+    mappings: List<NotificationAccountMapping>,
+): NotificationAccountMapping? {
+    val normalized = normalizeAccountKey(text)
+    return mappings.asSequence()
+        .filter { it.keyNormalized.isNotEmpty() && normalized.contains(it.keyNormalized) }
+        .sortedWith(
+            compareByDescending<NotificationAccountMapping> { it.keyNormalized.length }
+                .thenBy { it.createdAt }
+                .thenBy { it.id },
+        )
+        .firstOrNull()
+}
 
 data class NotificationDiagnostic(
     val id: String,
