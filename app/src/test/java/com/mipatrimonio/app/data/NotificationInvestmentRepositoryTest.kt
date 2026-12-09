@@ -88,6 +88,40 @@ class NotificationInvestmentRepositoryTest {
         assertEquals(PurchaseCall(PRODUCT, LocalDate.of(1970, 1, 1), 1_000, ACCOUNT, "Fondo"), purchases.single())
     }
 
+    @Test fun `compra y dividendo multicuenta usan la cuenta elegida`() = runTest {
+        prepare("EUR", product = true)
+        LedgerRepository(db).saveAccount(Account("joint", "Conjunta", AccountType.CORRIENTE, "EUR", 0, false, 2))
+        repository.updateMultiAccount(PACKAGE, true)
+        repository.addAccountMapping(PACKAGE, "Javier & Juan", "joint")
+
+        val purchaseText = "Javier & Juan • Compra 10 EUR de Fondo"
+        val purchase = ingest(purchaseText)
+        repository.createStructureFromRecord(
+            purchase,
+            "Compra",
+            purchaseText.indexOf("Compra")..purchaseText.indexOf("Compra") + 5,
+            purchaseText.indexOf("Fondo")..purchaseText.indexOf("Fondo") + 4,
+            NotificationDirection.GASTO,
+            ruleValues = NotificationRuleValues(productId = PRODUCT),
+            target = NotificationTarget.COMPRA,
+        )
+
+        val dividendText = "Javier & Juan • Dividendo 5 EUR de Fondo"
+        val dividend = ingest(dividendText)
+        repository.createStructureFromRecord(
+            dividend,
+            "Dividendo",
+            dividendText.indexOf("Dividendo")..dividendText.indexOf("Dividendo") + 8,
+            dividendText.indexOf("Fondo")..dividendText.indexOf("Fondo") + 4,
+            NotificationDirection.INGRESO,
+            ruleValues = NotificationRuleValues(productId = PRODUCT),
+            target = NotificationTarget.DIVIDENDO,
+        )
+
+        assertEquals("joint", purchases.single().accountId)
+        assertEquals("joint", dividends.single().accountId)
+    }
+
     @Test fun `vista previa de compra conserva importe destino y producto`() = runTest {
         prepare("EUR", product = true)
         val seed = ingest("Compra 10 EUR de Fondo")
@@ -145,6 +179,28 @@ class NotificationInvestmentRepositoryTest {
         prepare("USD", product = true)
         createPurchaseStructure(ruleProductId = PRODUCT)
         assertNull(purchases.single().accountId)
+    }
+
+    @Test fun `multicuenta sin coincidencia conserva compra sin cuenta de otra divisa`() = runTest {
+        prepare("USD", product = true)
+        repository.updateMultiAccount(PACKAGE, true)
+
+        val record = createPurchaseStructure(ruleProductId = PRODUCT)
+
+        assertEquals(NotificationRecordStatus.AUTOMATIZADA.name, db.notificationDao().getRecord(record)?.status)
+        assertNull(purchases.single().accountId)
+    }
+
+    @Test fun `multicuenta con coincidencia invalida deja compra pendiente de cuenta`() = runTest {
+        prepare("EUR", product = true)
+        LedgerRepository(db).saveAccount(Account("usd", "USD", AccountType.CORRIENTE, "USD", 0, false, 2))
+        repository.updateMultiAccount(PACKAGE, true)
+        repository.addAccountMapping(PACKAGE, "Compra", "usd")
+
+        val record = createPurchaseStructure(ruleProductId = PRODUCT)
+
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(record)?.status)
+        assertTrue(purchases.isEmpty())
     }
 
     @Test fun `inversion de redondeo concilia estimado real y deja pagos posteriores`() = runTest {

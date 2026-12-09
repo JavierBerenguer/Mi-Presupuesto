@@ -154,6 +154,33 @@ data class NotificationAuthorizationEntity(
     val accountId: String?,
     val createdAt: Long,
     @ColumnInfo(defaultValue = "OFF") val autoConfirmMode: String = "OFF",
+    @ColumnInfo(defaultValue = "0") val multiAccount: Boolean = false,
+)
+
+@Entity(
+    tableName = "notification_account_mapping",
+    foreignKeys = [
+        ForeignKey(
+            NotificationAuthorizationEntity::class,
+            ["packageName"],
+            ["packageName"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(AccountEntity::class, ["id"], ["accountId"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [
+        Index("packageName"),
+        Index("accountId"),
+        Index(value = ["packageName", "keyNormalized"], unique = true),
+    ],
+)
+data class NotificationAccountMappingEntity(
+    @PrimaryKey val id: String,
+    val packageName: String,
+    val keyText: String,
+    val keyNormalized: String,
+    val accountId: String,
+    val createdAt: Long,
 )
 
 @Entity(

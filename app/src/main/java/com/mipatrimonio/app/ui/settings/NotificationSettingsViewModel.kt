@@ -7,6 +7,7 @@ import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.notifications.AuthorizationRule
 import com.mipatrimonio.app.domain.notifications.AutoConfirmMode
+import com.mipatrimonio.app.domain.notifications.NotificationAccountMapping
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ data class NotificationSettingsUiState(
     val isLoading: Boolean = true,
     val rules: List<AuthorizationRule> = emptyList(),
     val activeAccounts: List<Account> = emptyList(),
+    val mappings: List<NotificationAccountMapping> = emptyList(),
     val errorMessage: String? = null,
 )
 
@@ -29,13 +31,15 @@ class NotificationSettingsViewModel(
 
     val uiState: StateFlow<NotificationSettingsUiState> = combine(
         notifications.authorizationRules,
+        notifications.accountMappings,
         ledger.accounts,
         errorMessage,
-    ) { rules, accounts, error ->
+    ) { rules, mappings, accounts, error ->
         NotificationSettingsUiState(
             isLoading = false,
             rules = rules,
             activeAccounts = accounts.filter { !it.archived && it.useInApp },
+            mappings = mappings,
             errorMessage = error,
         )
     }.stateIn(
@@ -63,6 +67,30 @@ class NotificationSettingsViewModel(
     fun setAutoConfirmMode(packageName: String, mode: AutoConfirmMode) {
         viewModelScope.launch {
             runCatching { notifications.updateAutoConfirmMode(packageName, mode) }
+                .onSuccess { errorMessage.value = null }
+                .onFailure { errorMessage.value = it.message }
+        }
+    }
+
+    fun setMultiAccount(packageName: String, enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { notifications.updateMultiAccount(packageName, enabled) }
+                .onSuccess { errorMessage.value = null }
+                .onFailure { errorMessage.value = it.message }
+        }
+    }
+
+    fun addAccountMapping(packageName: String, keyText: String, accountId: String) {
+        viewModelScope.launch {
+            runCatching { notifications.addAccountMapping(packageName, keyText, accountId) }
+                .onSuccess { errorMessage.value = null }
+                .onFailure { errorMessage.value = it.message }
+        }
+    }
+
+    fun removeAccountMapping(packageName: String, id: String) {
+        viewModelScope.launch {
+            runCatching { notifications.removeAccountMapping(packageName, id) }
                 .onSuccess { errorMessage.value = null }
                 .onFailure { errorMessage.value = it.message }
         }

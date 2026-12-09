@@ -3,7 +3,7 @@
 Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo ya probado se quita. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones actuales:**
-- **App:** v1.12.3 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.12.3).
+- **App:** v1.13.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.13.0).
 - **Rumbo:** rama `main` de `JavierBerenguer/Rumbo-Patrimonio`, en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Tras actualizarlo, reinícialo con `Iniciar.bat`.
 
 *El 02/11 Claude y Codex pasaron lo que no escribe en la nube (informes T-113 del escritorio y T-114 del móvil) y se quitó lo comprobado. Lo que queda escribe en la nube, necesita notificaciones reales de TR o tus datos reales en el móvil.*
@@ -121,6 +121,36 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] S5. **Selector de productos** (Enseñar, Configurar regla y estructuras): buscador, pestañas «Frecuentes» y «Por tipo», y nunca ofrece productos no admitidos (p. ej. efectivo en una compra).
 - [ ] S6. Destino y dirección se eligen con botones visibles, no con desplegables.
 - [ ] S7. Borrar una estructura desde su pantalla vuelve a la lista de estructuras (no sale de Automatización).
+
+## T. Escritorio: peor caída en porcentaje y en euros (T-118, 09/11)
+*Requisito:* reinicia el escritorio con `Iniciar.bat`. Pestaña **Patrimonio**, fila de indicadores.
+- [ ] T1. Hay dos paneles seguidos: **«Peor caída de la cartera (%)»** con **−43,92 %** en grande y «−51 €» en pequeño en la misma fila, y debajo «6 dic 2024 → 9 abr 2025»; y **«Peor caída de la cartera (€)»** con unos **−404 €** en grande, «−8,08 %» en pequeño al lado y debajo «6 oct 2026 → …» (las cifras en euros cambian con los precios del día).
+- [ ] T2. Con la ventana ancha, las siete tarjetas caben en una fila y las dos de caída son algo más anchas. Al estrecharla, las cinco pequeñas quedan arriba y las dos caídas debajo, a media fila cada una. El contenido de todas va centrado en vertical, sin textos cortados, en modo claro y oscuro.
+- [ ] T3. Deja visible solo **Uranium Energy** con los filtros: los dos paneles cambian y pasan a ser los de ese producto (hoy, los dos dan unos −67 % y −106 €, del 22 ene 2026 al 5 nov 2026).
+- [ ] T4. Ayuda › «¿Cómo se calcula la peor caída?» explica los dos paneles.
+
+## U. Escritorio: anotar valores de productos manuales en modo nube (T-121, 13/11)
+*Requisito:* reinicia el escritorio con `Iniciar.bat`.
+- [ ] U1. **Mis datos › Saldos y valores › Apollo › + Anotar:** fecha nueva (p. ej. 01/03/2026), valor y aportado. Se guarda sin el aviso «Las cuentas publicadas por el móvil son de solo lectura…» y aparece en la tabla y en la curva de Apollo.
+- [ ] U2. «Anotar todos de una vez» con dos o más productos manuales también guarda sin el aviso.
+
+## V. Enviar el extracto de Neverless desde el móvil (T-122 escritorio y T-123 app, 13/11)
+*Requisitos:* migración de Storage ya aplicada (13/11); reiniciar el escritorio con `Iniciar.bat`; app **v1.13.0**; sesión de sincronización activa.
+- [ ] V1. **Más › Enviar extracto de Neverless:** la entrada está justo debajo de Importar/Exportar. Al entrar dice «No hay ningún extracto pendiente».
+- [ ] V2. Elige un archivo que no sea de Neverless (p. ej. el CSV de TR): dice «Este archivo no parece un extracto de Neverless» y no sube nada.
+- [ ] V3. Elige el CSV de Neverless: «Extracto enviado…» y el estado pasa a «pendiente de importar, enviado el <fecha y hora>».
+- [ ] V4. Envía otro (o el mismo) con uno pendiente: pide confirmación para sustituirlo. En Supabase › Storage › `importaciones` solo hay un `neverless.csv`.
+- [ ] V5. *(T-124)* Reinicia el escritorio con `Iniciar.bat` (el extracto del 13/11 sigue pendiente): abajo a la derecha aparece unos segundos «Neverless actualizado desde el móvil: 0 nuevos · 154 ya estaban · 0 saldos» y desaparece solo (también se puede cerrar con ×). Al recargar, no se repite y la página carga sin quedarse en blanco.
+- [ ] V6. Vuelve a la pantalla del móvil: «No hay ningún extracto pendiente». En Storage ya no está el archivo.
+
+## W. Multicuenta en notificaciones: cuenta conjunta de Trade Republic (T-126, 09/12)
+*Requisitos:* app **v1.14.0** (Room v25: la actualización conserva los datos); cuenta «Conjunta» creada con «Uso en app».
+- [ ] W1. **Más › Notificaciones bancarias › Trade Republic:** aparece el interruptor **«Multicuenta»**, apagado. Con él apagado todo sigue igual que antes.
+- [ ] W2. Enciéndelo › **Añadir cuenta:** texto clave «Javier & Juan», cuenta «Conjunta» › Guardar. Sale la fila «Javier & Juan → Conjunta». Repetir el mismo texto (o «javier &  juan») da error de texto repetido.
+- [ ] W3. Paga con la tarjeta de la **cuenta conjunta** (notificación «Javier & Juan • Gastaste … en …»): el apunte va a **Conjunta**, con la misma estructura y regla de siempre (p. ej. Lidl).
+- [ ] W4. Paga con tu **tarjeta personal** (notificación sin titular, «Gastaste … en …»): el apunte va a tu cuenta de TR de siempre.
+- [ ] W5. Quita la fila o apaga el interruptor: la siguiente notificación de la conjunta va a la cuenta principal.
+- [ ] W6. Haz una copia de seguridad y restáurala: el interruptor y la fila siguen ahí.
 
 ---
 

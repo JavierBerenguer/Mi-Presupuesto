@@ -349,6 +349,9 @@ interface NotificationDao {
     @Query("SELECT * FROM notification_authorization ORDER BY packageName")
     suspend fun getAllAuthorizationsForBackup(): List<NotificationAuthorizationEntity>
 
+    @Query("SELECT * FROM notification_account_mapping ORDER BY createdAt, id")
+    suspend fun getAllAccountMappingsForBackup(): List<NotificationAccountMappingEntity>
+
     @Query("SELECT * FROM pending_proposal ORDER BY id")
     suspend fun getAllProposalsForBackup(): List<PendingProposalEntity>
 
@@ -358,14 +361,35 @@ interface NotificationDao {
     @Query("DELETE FROM notification_authorization")
     suspend fun deleteAllAuthorizationsForRestore()
 
+    @Query("DELETE FROM notification_account_mapping")
+    suspend fun deleteAllAccountMappingsForRestore()
+
     @Insert
     suspend fun insertAllAuthorizationsForRestore(entities: List<NotificationAuthorizationEntity>)
+
+    @Insert
+    suspend fun insertAllAccountMappingsForRestore(entities: List<NotificationAccountMappingEntity>)
 
     @Insert
     suspend fun insertAllProposalsForRestore(entities: List<PendingProposalEntity>)
 
     @Query("SELECT * FROM notification_authorization ORDER BY createdAt, packageName")
     fun observeAuthorizationRules(): Flow<List<NotificationAuthorizationEntity>>
+
+    @Query("SELECT * FROM notification_account_mapping ORDER BY createdAt, id")
+    fun observeAccountMappings(): Flow<List<NotificationAccountMappingEntity>>
+
+    @Query("SELECT * FROM notification_account_mapping WHERE packageName = :packageName ORDER BY createdAt, id")
+    suspend fun getAccountMappings(packageName: String): List<NotificationAccountMappingEntity>
+
+    @Query("SELECT * FROM notification_account_mapping WHERE packageName = :packageName AND keyNormalized = :keyNormalized LIMIT 1")
+    suspend fun getAccountMapping(packageName: String, keyNormalized: String): NotificationAccountMappingEntity?
+
+    @Insert
+    suspend fun insertAccountMapping(entity: NotificationAccountMappingEntity)
+
+    @Query("DELETE FROM notification_account_mapping WHERE id = :id AND packageName = :packageName")
+    suspend fun deleteAccountMapping(packageName: String, id: String): Int
 
     @Query("SELECT * FROM notification_authorization WHERE authorized = 1")
     suspend fun getAuthorizedRules(): List<NotificationAuthorizationEntity>
@@ -376,11 +400,18 @@ interface NotificationDao {
     @Upsert
     suspend fun upsertAuthorizationRule(entity: NotificationAuthorizationEntity)
 
-    @Query("SELECT COUNT(*) FROM notification_authorization WHERE accountId = :accountId")
+    @Query(
+        "SELECT " +
+            "(SELECT COUNT(*) FROM notification_authorization WHERE accountId = :accountId) + " +
+            "(SELECT COUNT(*) FROM notification_account_mapping WHERE accountId = :accountId)",
+    )
     suspend fun countAuthorizationsForAccount(accountId: String): Int
 
     @Query("UPDATE notification_authorization SET accountId = NULL WHERE accountId = :accountId")
     suspend fun clearAccountFromAuthorizations(accountId: String)
+
+    @Query("DELETE FROM notification_account_mapping WHERE accountId = :accountId")
+    suspend fun deleteAccountMappingsForAccount(accountId: String)
 
     @Query("UPDATE pending_proposal SET accountId = NULL WHERE accountId = :accountId AND status = 'PENDIENTE'")
     suspend fun clearAccountFromPendingProposals(accountId: String)
