@@ -46,6 +46,34 @@ class AccountsViewModelTest {
     private lateinit var ledger: LedgerRepository
     private lateinit var settings: SettingsRepository
 
+    @Test fun `valida porcentaje español con dos decimales`() {
+        assertEquals(5_000, parseShareBasisPoints("50"))
+        assertEquals(3_333, parseShareBasisPoints("33,33"))
+        assertEquals(null, parseShareBasisPoints("100,5"))
+        assertEquals(null, parseShareBasisPoints("-1"))
+        assertEquals(null, parseShareBasisPoints("12,345"))
+    }
+
+    @Test fun `guarda porcentaje valido y expone error para invalido`() = runTest {
+        val viewModel = AccountsViewModel(ledger, settings)
+        viewModel.save(
+            null, "Conjunta", AccountType.CORRIENTE, "EUR", "0", "", "", null,
+            true, true, 0, "33,33",
+        ) {}
+        val saved = ledger.accounts.first { it.isNotEmpty() }.single()
+        assertEquals(3_333, saved.shareBasisPoints)
+
+        viewModel.save(
+            saved, "Conjunta", AccountType.CORRIENTE, "EUR", "0", "", "", null,
+            true, true, 0, "100,5",
+        ) {}
+        assertEquals(
+            com.mipatrimonio.app.R.string.accounts_share_error,
+            viewModel.uiState.first { it.errorResource != null }.errorResource,
+        )
+        assertEquals(3_333, ledger.accounts.first().single().shareBasisPoints)
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)

@@ -2,12 +2,14 @@ package com.mipatrimonio.app.ui.accounts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.repository.AccountDependencies
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.mapLiquidityMovements
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
+import com.mipatrimonio.app.domain.calc.AccountShare
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
@@ -33,6 +35,17 @@ fun filterAccounts(accounts: List<ManagedAccount>, filter: AccountFilter): List<
         AccountFilter.TODAS -> true
     }
 }
+
+fun parseShareBasisPoints(text: String): Int? {
+    val normalized = text.trim().replace(',', '.')
+    if (!normalized.matches(Regex("\\d{1,3}(?:\\.\\d{1,2})?"))) return null
+    val value = normalized.toBigDecimalOrNull() ?: return null
+    if (value < BigDecimal.ZERO || value > BigDecimal.valueOf(100L)) return null
+    return runCatching { value.movePointRight(2).intValueExact() }.getOrNull()
+}
+
+fun formatSharePercentage(shareBasisPoints: Int): String = BigDecimal.valueOf(shareBasisPoints.toLong(), 2)
+    .stripTrailingZeros().toPlainString().replace('.', ',')
 
 data class ManagedAccount(
     val account: Account,
@@ -60,6 +73,7 @@ data class AccountsUiState(
     val balanceRecords: List<AccountBalanceRecord> = emptyList(),
     val hideAmounts: Boolean = false,
     val error: String? = null,
+    val errorResource: Int? = null,
 )
 
 class AccountsViewModel(
@@ -70,6 +84,7 @@ class AccountsViewModel(
 ) : ViewModel() {
     private val dependencies = MutableStateFlow<Map<String, AccountDependencies>>(emptyMap())
     private val error = MutableStateFlow<String?>(null)
+    private val errorResource = MutableStateFlow<Int?>(null)
 
     private val baseAccountSnapshot = combine(
         ledger.accounts,
@@ -98,7 +113,9 @@ class AccountsViewModel(
                 .map { (currency, items) ->
                     CurrencyTotal(
                         currency,
-                        items.fold(0L) { total, item -> Math.addExact(total, item.balanceMinor) },
+                        items.fold(0L) { total, item -> Math.addExact(
+                            total, AccountShare.applyShare(item.balanceMinor, item.account.shareBasisPoints),
+                        ) },
                     )
                 }
                 .sortedBy { it.currency },
@@ -118,7 +135,9 @@ class AccountsViewModel(
         snapshot.copy(
             accounts = accounts,
             totals = accounts.filterNot { it.account.archived }.groupBy { it.account.currency }.map { (currency, items) ->
-                CurrencyTotal(currency, items.fold(0L) { total, item -> Math.addExact(total, item.balanceMinor) })
+                CurrencyTotal(currency, items.fold(0L) { total, item -> Math.addExact(
+                    total, AccountShare.applyShare(item.balanceMinor, item.account.shareBasisPoints),
+                ) })
             }.sortedBy(CurrencyTotal::currency),
         )
     }
@@ -126,7 +145,7 @@ class AccountsViewModel(
     val uiState: StateFlow<AccountsUiState> = combine(
         accountSnapshot,
         settings.settings,
-        combine(dependencies, error) { deps, message -> deps to message },
+        combine(dependencies, error, errorResource) { deps, message, resource -> Triple(deps, message, resource) },
     ) { snapshot, currentSettings, local ->
         AccountsUiState(
             isLoading = false,
@@ -135,6 +154,7 @@ class AccountsViewModel(
             dependencies = local.first,
             hideAmounts = currentSettings.hideAmounts,
             error = local.second,
+            errorResource = local.third,
             balanceRecords = snapshot.balanceRecords,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
@@ -149,6 +169,7 @@ class AccountsViewModel(
 
     fun clearError() {
         error.value = null
+        errorResource.value = null
     }
 
     fun save(
@@ -163,8 +184,10 @@ class AccountsViewModel(
         liquidity: Boolean,
         useInApp: Boolean,
         roundUpMultiplier: Int,
+        shareBasisPointsText: String = formatSharePercentage(existing?.shareBasisPoints ?: AccountShare.FULL),
         onSaved: () -> Unit,
     ) {
+        errorResource.value = null
         if (name.isBlank()) {
             error.value = "El nombre es obligatorio"
             return
@@ -173,6 +196,12 @@ class AccountsViewModel(
         val minor = decimal?.let { runCatching { MoneyMath.toMinor(it, currency) }.getOrNull() }
         if (minor == null) {
             error.value = "El saldo inicial no es válido"
+            return
+        }
+        val shareBasisPoints = parseShareBasisPoints(shareBasisPointsText)
+        if (shareBasisPoints == null) {
+            error.value = null
+            errorResource.value = R.string.accounts_share_error
             return
         }
         val account = Account(
@@ -192,6 +221,7 @@ class AccountsViewModel(
             roundUpSettledAt = existing?.roundUpSettledAt,
             roundUpLastEstimatedMinor = existing?.roundUpLastEstimatedMinor,
             roundUpLastRealMinor = existing?.roundUpLastRealMinor,
+            shareBasisPoints = shareBasisPoints,
         )
         launchAction(onSaved) {
             ledger.saveAccount(account)
@@ -226,8 +256,8 @@ class AccountsViewModel(
     private fun launchAction(onSuccess: () -> Unit, action: suspend () -> Unit) {
         viewModelScope.launch {
             runCatching { action() }
-                .onSuccess { error.value = null; onSuccess() }
-                .onFailure { error.value = it.message.orEmpty() }
+                .onSuccess { error.value = null; errorResource.value = null; onSuccess() }
+                .onFailure { error.value = it.message.orEmpty(); errorResource.value = null }
         }
     }
 }

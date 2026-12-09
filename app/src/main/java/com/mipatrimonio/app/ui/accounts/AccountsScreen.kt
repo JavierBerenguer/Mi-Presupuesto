@@ -43,6 +43,7 @@ import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.domain.calc.AccountShare
 import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.DateField
@@ -68,6 +69,7 @@ fun AccountsScreen(
     var deletingBalance by remember { mutableStateOf<AccountBalanceRecord?>(null) }
 
     if (state.isLoading) return LoadingBox()
+    val displayedError = state.error ?: state.errorResource?.let { stringResource(it) }
     val visible = filterAccounts(state.accounts, filter)
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -121,20 +123,20 @@ fun AccountsScreen(
     if (creating) AccountFormDialog(
         account = null,
         dependencies = null,
-        error = state.error,
+        error = displayedError,
         onDismiss = { creating = false },
-        onSave = { n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier ->
-            viewModel.save(null, n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier) { creating = false }
+        onSave = { n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier, share ->
+            viewModel.save(null, n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier, share) { creating = false }
         },
     )
     editing?.let { account ->
         AccountFormDialog(
         account,
             state.dependencies[account.id],
-            state.error,
+            displayedError,
             { editing = null },
-            { n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier ->
-                viewModel.save(account, n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier) { editing = null }
+            { n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier, share ->
+                viewModel.save(account, n, t, c, b, s, i, color, liquidity, useInApp, roundUpMultiplier, share) { editing = null }
             },
             { editing = null; archiving = state.accounts.firstOrNull { it.account.id == account.id } },
             { deleting = account },
@@ -174,7 +176,7 @@ fun AccountsScreen(
         AccountBalanceDialog(
             account = account,
             record = record,
-            error = state.error,
+            error = displayedError,
             onDismiss = { editingBalance = null },
             onSave = { date, amount -> viewModel.saveBalance(account, record, date, amount) { editingBalance = null } },
         )
@@ -223,6 +225,21 @@ private fun AccountRow(item: ManagedAccount, hidden: Boolean, onClick: () -> Uni
                 Text(item.account.name, style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.accounts_details, item.account.type.label(), item.account.currency))
                 Text(if (hidden) stringResource(R.string.common_hidden_amount) else MoneyMath.format(item.balanceMinor, item.account.currency))
+                if (item.account.shareBasisPoints == 0) Text(
+                    stringResource(R.string.accounts_share_excluded), style = MaterialTheme.typography.bodySmall,
+                ) else if (item.account.shareBasisPoints != AccountShare.FULL) Text(
+                    if (hidden) stringResource(
+                        R.string.accounts_share_hidden, formatSharePercentage(item.account.shareBasisPoints),
+                    ) else stringResource(
+                        R.string.accounts_share,
+                        formatSharePercentage(item.account.shareBasisPoints),
+                        MoneyMath.format(
+                            AccountShare.applyShare(item.balanceMinor, item.account.shareBasisPoints),
+                            item.account.currency,
+                        ),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 if (item.roundUpPendingMinor > 0L) Text(
                     if (hidden) stringResource(R.string.accounts_round_up_pending_hidden)
                     else stringResource(R.string.accounts_round_up_pending, MoneyMath.format(item.roundUpPendingMinor, item.account.currency)),
@@ -255,7 +272,7 @@ private fun AccountFormDialog(
     dependencies: AccountDependencies?,
     error: String?,
     onDismiss: () -> Unit,
-    onSave: (String, AccountType, String, String, String, String, Int?, Boolean, Boolean, Int) -> Unit,
+    onSave: (String, AccountType, String, String, String, String, Int?, Boolean, Boolean, Int, String) -> Unit,
     onArchive: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     balanceRecords: List<AccountBalanceRecord> = emptyList(),
@@ -272,6 +289,7 @@ private fun AccountFormDialog(
     var liquidity by remember(account?.id) { mutableStateOf(account?.liquidity ?: true) }
     var useInApp by remember(account?.id) { mutableStateOf(account?.useInApp ?: true) }
     var roundUpMultiplier by remember(account?.id) { mutableStateOf(account?.roundUpMultiplier ?: 0) }
+    var share by remember(account?.id) { mutableStateOf(formatSharePercentage(account?.shareBasisPoints ?: AccountShare.FULL)) }
     val currencyEnabled = account == null || dependencies?.hasHistory == false
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -308,6 +326,15 @@ private fun AccountFormDialog(
                     { selected -> selected?.let { roundUpMultiplier = it } },
                 )
                 Text(stringResource(R.string.accounts_round_up_help), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = share,
+                    onValueChange = { share = it },
+                    label = { Text(stringResource(R.string.accounts_share_label)) },
+                    suffix = { Text(stringResource(R.string.accounts_share_suffix)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                Text(stringResource(R.string.accounts_share_retroactive), style = MaterialTheme.typography.bodySmall)
                 if (useInApp) AmountField(stringResource(R.string.accounts_initial_balance), balance, { balance = it }, suffix = currency)
                 if (account != null && !account.useInApp) {
                     TextButton({ onEditBalance?.invoke(null) }) { Text(stringResource(R.string.accounts_update_balance)) }
@@ -330,7 +357,7 @@ private fun AccountFormDialog(
             }
         },
         confirmButton = {
-            TextButton({ onSave(name, type, currency, balance, shortName, institution, color, liquidity, useInApp, roundUpMultiplier) }) {
+            TextButton({ onSave(name, type, currency, balance, shortName, institution, color, liquidity, useInApp, roundUpMultiplier, share) }) {
                 Text(stringResource(R.string.common_save))
             }
         },

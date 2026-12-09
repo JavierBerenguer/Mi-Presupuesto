@@ -28,6 +28,7 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_21_22
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_22_23
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_23_24
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_24_25
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_25_26
 
 @Database(
     entities = [
@@ -50,7 +51,7 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_24_25
         SyncResumenEntity::class, SyncOutboxEntity::class, SyncCursorEntity::class,
         SyncAccountFingerprintEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -95,6 +96,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_22_23,
                     MIGRATION_23_24,
                     MIGRATION_24_25,
+                    MIGRATION_25_26,
                 )
                 .build()
     }

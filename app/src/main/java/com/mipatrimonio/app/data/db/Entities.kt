@@ -32,6 +32,7 @@ data class AccountEntity(
     val roundUpSettledAt: Long? = null,
     val roundUpLastEstimatedMinor: Long? = null,
     val roundUpLastRealMinor: Long? = null,
+    @ColumnInfo(defaultValue = "10000") val shareBasisPoints: Int = 10_000,
 )
 
 @Entity(
