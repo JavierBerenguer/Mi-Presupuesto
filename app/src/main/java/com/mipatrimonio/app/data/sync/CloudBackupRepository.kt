@@ -41,7 +41,7 @@ class CloudBackupRepository internal constructor(
                 body = JSONObject().put("prefix", "${session.userId}/").toString(),
             ),
         )
-        checkResponse(response, "No se pudo comprobar la copia en la nube")
+        checkResponse(response)
         val objects = JSONArray(response.body)
         for (index in 0 until objects.length()) {
             val item = objects.getJSONObject(index)
@@ -72,7 +72,7 @@ class CloudBackupRepository internal constructor(
                 ),
             ),
         )
-        checkResponse(response, "No se pudo enviar la copia a la nube")
+        checkResponse(response)
     }
 
     suspend fun download(): ByteArray {
@@ -81,7 +81,7 @@ class CloudBackupRepository internal constructor(
             SyncHttpRequest(method = "GET", pathAndQuery = cloudBackupObjectPath(session.userId)),
         )
         if (response.status == 400 || response.status == 404) throw CloudBackupMissingException()
-        checkResponse(response, "No se pudo descargar la copia de la nube")
+        checkResponse(response)
         if (response.body.toByteArray(Charsets.UTF_8).size > CLOUD_BACKUP_MAX_BYTES) {
             throw CloudBackupTooLargeException()
         }
@@ -92,9 +92,9 @@ class CloudBackupRepository internal constructor(
         }
     }
 
-    private fun checkResponse(response: SyncHttpResponse, fallback: String) {
+    private fun checkResponse(response: SyncHttpResponse) {
         if (response.status == 401) throw SyncSessionExpiredException()
-        if (response.status !in 200..299) throw CloudBackupStorageException(fallback)
+        if (response.status !in 200..299) throw CloudBackupStorageException(response.status)
     }
 }
 
@@ -102,7 +102,9 @@ class CloudBackupNoSessionException : IllegalStateException("No hay una sesión 
 class CloudBackupMissingException : IllegalStateException("No hay ninguna copia en la nube")
 class CloudBackupTooLargeException : IllegalArgumentException("La copia supera el límite de 2 MB")
 class CloudBackupDamagedException : IllegalArgumentException("La copia de la nube está dañada")
-class CloudBackupStorageException(message: String) : IllegalStateException(message)
+class CloudBackupStorageException(val statusCode: Int) : IllegalStateException(
+    "No se pudo completar la operación con la copia en la nube (código $statusCode).",
+)
 
 private const val CLOUD_BACKUP_FILE_NAME = "copia-movil.mipatrimonio.b64"
 

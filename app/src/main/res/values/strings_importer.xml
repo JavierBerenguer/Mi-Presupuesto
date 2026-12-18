@@ -44,6 +44,8 @@
     <string name="neverless_title">Enviar extracto de Neverless</string>
     <string name="neverless_intro">Descarga en Neverless el CSV de tus transacciones y elígelo aquí. El escritorio lo importará solo la próxima vez que lo abras y después lo borrará de la nube. Si envías otro, sustituye al anterior.</string>
     <string name="neverless_checking">Comprobando si hay un extracto pendiente…</string>
+    <string name="neverless_check_error">No se pudo comprobar si hay un extracto pendiente.</string>
+    <string name="neverless_retry">Reintentar</string>
     <string name="neverless_no_session">Inicia sesión en Sincronización para enviar el extracto.</string>
     <string name="neverless_no_profile">Selecciona un perfil en Sincronización para enviar el extracto.</string>
     <string name="neverless_offline">Sin conexión: no se puede comprobar ni enviar.</string>
@@ -62,4 +64,5 @@
     <string name="neverless_error_session_expired">La sesión ha caducado. Inicia sesión de nuevo en Sincronización.</string>
     <string name="neverless_error_storage">No se pudo comprobar o enviar el extracto. Inténtalo de nuevo.</string>
     <string name="neverless_sent">Extracto enviado. El escritorio lo importará la próxima vez que lo abras.</string>
+    <string name="neverless_success_title">Operación completada</string>
 </resources>

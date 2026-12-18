@@ -60,11 +60,8 @@ fun NeverlessUploadScreen(
         if (state.busy) {
             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
         }
-        state.message?.let { message ->
-            Text(
-                stringResource(message.stringResource()),
-                color = if (message == NeverlessMessage.SENT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-            )
+        if (state.canRetry) {
+            TextButton(onClick = { viewModel.refresh() }) { Text(stringResource(R.string.neverless_retry)) }
         }
     }
 
@@ -85,6 +82,21 @@ fun NeverlessUploadScreen(
             },
         )
     }
+    state.message?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearMessage,
+            title = {
+                Text(stringResource(
+                    if (message == NeverlessMessage.SENT) R.string.neverless_success_title
+                    else R.string.common_operation_error_title,
+                ))
+            },
+            text = { Text(stringResource(message.stringResource())) },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearMessage) { Text(stringResource(R.string.common_accept)) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -97,6 +109,7 @@ private fun statusText(state: NeverlessUploadUiState): String = when (state.avai
     NeverlessAvailability.PENDING -> state.uploadedAt?.let {
         stringResource(R.string.neverless_pending_date, formatUploadedAt(it))
     } ?: stringResource(R.string.neverless_pending)
+    NeverlessAvailability.ERROR -> stringResource(R.string.neverless_check_error)
 }
 
 private fun NeverlessMessage.stringResource(): Int = when (this) {

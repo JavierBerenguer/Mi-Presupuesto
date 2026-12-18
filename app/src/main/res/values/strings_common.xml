@@ -2,6 +2,7 @@
 <resources>
     <string name="common_cancel">Cancelar</string>
     <string name="common_accept">Aceptar</string>
+    <string name="common_operation_error_title">No se pudo completar</string>
     <string name="common_save">Guardar</string>
     <string name="common_delete">Eliminar</string>
     <string name="common_edit">Editar</string>

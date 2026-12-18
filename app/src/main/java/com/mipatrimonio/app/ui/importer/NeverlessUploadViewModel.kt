@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class NeverlessAvailability { LOADING, NO_SESSION, NO_PROFILE, OFFLINE, NOT_PENDING, PENDING }
+enum class NeverlessAvailability { LOADING, NO_SESSION, NO_PROFILE, OFFLINE, NOT_PENDING, PENDING, ERROR }
 
 enum class NeverlessMessage {
     TOO_LARGE, NOT_UTF8, NOT_NEVERLESS, NO_DATA, READ_ERROR, SESSION_EXPIRED, STORAGE_ERROR, SENT,
@@ -30,6 +30,7 @@ data class NeverlessUploadUiState(
 ) {
     val canChooseFile: Boolean
         get() = !busy && (availability == NeverlessAvailability.NOT_PENDING || availability == NeverlessAvailability.PENDING)
+    val canRetry: Boolean get() = !busy && availability in setOf(NeverlessAvailability.OFFLINE, NeverlessAvailability.ERROR)
 }
 
 class NeverlessUploadViewModel(
@@ -41,10 +42,10 @@ class NeverlessUploadViewModel(
     private var pendingCsvText: String? = null
 
     init {
-        refresh()
+        refresh(showFailure = false)
     }
 
-    fun refresh() {
+    fun refresh(showFailure: Boolean = true) {
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, message = null)
             runCatching { repository.status() }
@@ -60,7 +61,7 @@ class NeverlessUploadViewModel(
                         busy = false,
                     )
                 }
-                .onFailure(::showRemoteError)
+                .onFailure { showRemoteError(it, showFailure) }
         }
     }
 
@@ -131,16 +132,16 @@ class NeverlessUploadViewModel(
         }
     }
 
-    private fun showRemoteError(error: Throwable) {
+    private fun showRemoteError(error: Throwable, showMessage: Boolean = true) {
         pendingCsvText = null
         mutableState.value = mutableState.value.copy(
             availability = when (error) {
                 is SyncConnectionException -> NeverlessAvailability.OFFLINE
                 is SyncSessionExpiredException -> NeverlessAvailability.NO_SESSION
-                else -> mutableState.value.availability
+                else -> NeverlessAvailability.ERROR
             },
             busy = false,
-            message = when (error) {
+            message = if (!showMessage) null else when (error) {
                 is SyncSessionExpiredException -> NeverlessMessage.SESSION_EXPIRED
                 else -> NeverlessMessage.STORAGE_ERROR
             },

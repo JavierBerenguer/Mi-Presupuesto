@@ -163,7 +163,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] X7. El valor de «Inversión» que muestra el móvil no cambia al poner la conjunta al 100, 50 o 0 %.
 
 ## Y. Copia de seguridad en la nube (T-129, 18/12)
-*Requisitos:* app **v1.16.0** y sesión de sincronización iniciada. No hay que tocar Supabase ni el escritorio.
+*Requisitos:* app **v1.16.1** (la v1.16.0 fallaba con «grupo de apuntes no válido») y sesión de sincronización iniciada. No hay que tocar Supabase ni el escritorio.
 - [ ] Y1. **Más › Copias de seguridad › Crear copia:** aparece «Enviar copia a la nube» y debajo «No hay ninguna copia en la nube.». «Restaurar desde la nube» está desactivado.
 - [ ] Y2. Envía una copia con una contraseña fuerte y distinta de la habitual: dice «Copia enviada a la nube y verificada: N registros.» y la línea muestra la fecha y hora de ahora.
 - [ ] Y3. Envía otra: avisa de que sustituirá a la del <fecha>. «Cancelar» no cambia nada; «Sustituir» la reemplaza. En Supabase › Storage › `importaciones` › tu usuario solo hay un `copia-movil.mipatrimonio.b64`.
@@ -171,6 +171,16 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] Y5. Con la contraseña correcta: muestra la fecha y los recuentos antes de sustituir nada. Puedes cancelar aquí. Si confirmas, haz antes una copia local.
 - [ ] Y6. Sin conexión (modo avión): dice «Sin conexión…» y ofrece reintentar. «Crear copia cifrada» sigue funcionando.
 - [ ] Y7. Reinicia el escritorio: la copia de la nube sigue ahí (el escritorio no la borra).
+
+## Z. Grupos de apuntes y avisos visibles (T-130, 18/12)
+*Requisitos:* app **v1.16.1**.
+- [ ] Z1. **Crear copia cifrada** (local): al terminar sale la ventana «Copia creada y verificada: N registros.», sin error de grupos.
+- [ ] Z2. **Seleccionar copia** y elige la que creaste con la v1.16.0: llega a la vista previa con los recuentos. Puedes cancelar ahí.
+- [ ] Z3. Edita el título de un gasto agrupado bajo un ingreso: se guarda sin pedir que lo desagrupes. También puedes cambiarlo de gasto a ingreso.
+- [ ] Z4. Restaura una copia con una contraseña incorrecta: el error sale en una **ventana** con «Aceptar» y no vuelve a salir al girar el móvil.
+- [ ] Z5. Al crear o enviar una copia, el progreso («Creando copia…», «Enviando copia…») sale junto al botón.
+- [ ] Z6. En modo avión, entra en Copias: no salta ninguna ventana, solo la línea «Sin conexión…». Al pulsar «Reintentar comprobación» sí sale.
+- [ ] Z7. **Sincronización** en modo avión › Sincronizar: el error sale en una ventana.
 
 ---
 

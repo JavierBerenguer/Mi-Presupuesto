@@ -41,8 +41,8 @@ object BackupValidator {
                 reference("txn.groupParentId", parentId, transactions)
                 val parent = transactionsById.getValue(parentId)
                 if (
-                    row.type != "INGRESO" || parent.type != "GASTO" ||
-                    row.currency != parent.currency || parent.groupParentId != null || row.id in groupParentIds
+                    row.id == parentId || row.currency != parent.currency ||
+                    parent.groupParentId != null || row.id in groupParentIds
                 ) {
                     throw BackupException.InvalidData("La copia contiene un grupo de apuntes no válido")
                 }
