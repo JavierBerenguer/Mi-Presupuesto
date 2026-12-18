@@ -162,6 +162,16 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] X6. Cambia el porcentaje desde el escritorio (p. ej. 40) y sincroniza el móvil: la app lo recoge. Déjalo en 50.
 - [ ] X7. El valor de «Inversión» que muestra el móvil no cambia al poner la conjunta al 100, 50 o 0 %.
 
+## Y. Copia de seguridad en la nube (T-129, 18/12)
+*Requisitos:* app **v1.16.0** y sesión de sincronización iniciada. No hay que tocar Supabase ni el escritorio.
+- [ ] Y1. **Más › Copias de seguridad › Crear copia:** aparece «Enviar copia a la nube» y debajo «No hay ninguna copia en la nube.». «Restaurar desde la nube» está desactivado.
+- [ ] Y2. Envía una copia con una contraseña fuerte y distinta de la habitual: dice «Copia enviada a la nube y verificada: N registros.» y la línea muestra la fecha y hora de ahora.
+- [ ] Y3. Envía otra: avisa de que sustituirá a la del <fecha>. «Cancelar» no cambia nada; «Sustituir» la reemplaza. En Supabase › Storage › `importaciones` › tu usuario solo hay un `copia-movil.mipatrimonio.b64`.
+- [ ] Y4. **Restaurar desde la nube** con una contraseña incorrecta: da error y tus datos siguen igual.
+- [ ] Y5. Con la contraseña correcta: muestra la fecha y los recuentos antes de sustituir nada. Puedes cancelar aquí. Si confirmas, haz antes una copia local.
+- [ ] Y6. Sin conexión (modo avión): dice «Sin conexión…» y ofrece reintentar. «Crear copia cifrada» sigue funcionando.
+- [ ] Y7. Reinicia el escritorio: la copia de la nube sigue ahí (el escritorio no la borra).
+
 ---
 
 ## Resultados y problemas encontrados

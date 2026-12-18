@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -49,13 +48,17 @@ import java.time.format.DateTimeFormatter
 fun BackupScreen(
     onOpenTradeRepublic: () -> Unit = {},
     viewModel: BackupViewModel = appViewModel { c ->
-        BackupViewModel(c.backup, c.backupFiles, c.csvExport, c.csvExportFiles)
+        BackupViewModel(c.backup, c.backupFiles, c.csvExport, c.csvExportFiles, c.cloudBackup)
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val cloudState by viewModel.cloudState.collectAsStateWithLifecycle()
     var createPassword by remember { mutableStateOf("") }
     var createConfirmation by remember { mutableStateOf("") }
     var restorePassword by remember { mutableStateOf("") }
+    var cloudCreatePassword by remember { mutableStateOf("") }
+    var cloudCreateConfirmation by remember { mutableStateOf("") }
+    var cloudRestorePassword by remember { mutableStateOf("") }
     val createLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
@@ -100,6 +103,17 @@ fun BackupScreen(
                 Button(onClick = viewModel::openCreatePassword, enabled = !state.busy) {
                     Text(stringResource(R.string.backup_create_action))
                 }
+                OutlinedButton(
+                    onClick = viewModel::requestCloudUpload,
+                    enabled = !state.busy && cloudState.canUpload,
+                ) {
+                    Text(stringResource(R.string.backup_cloud_send_action))
+                }
+                Text(cloudStatusText(cloudState))
+                if (cloudState.busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                if (cloudState.canRetry) TextButton(onClick = viewModel::refreshCloudStatus) {
+                    Text(stringResource(R.string.backup_cloud_retry))
+                }
             }
         }
         SectionCard {
@@ -125,6 +139,10 @@ fun BackupScreen(
                     onClick = { restoreLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
                     enabled = !state.busy,
                 ) { Text(stringResource(R.string.backup_restore_action)) }
+                OutlinedButton(
+                    onClick = viewModel::requestCloudRestore,
+                    enabled = !state.busy && cloudState.canRestore,
+                ) { Text(stringResource(R.string.backup_cloud_restore_action)) }
             }
         }
         SectionCard {
@@ -149,6 +167,9 @@ fun BackupScreen(
                 error.ifBlank { stringResource(R.string.backup_generic_error) },
                 color = MaterialTheme.colorScheme.error,
             )
+        }
+        cloudState.message?.let { message ->
+            Text(stringResource(message.stringResource()), color = MaterialTheme.colorScheme.error)
         }
     }
 
@@ -178,6 +199,59 @@ fun BackupScreen(
             viewModel.dismissDialog()
         },
         onConfirm = { viewModel.prepareCreate(createPassword, createConfirmation) },
+    )
+    if (cloudState.showReplacementConfirmation) AlertDialog(
+        onDismissRequest = viewModel::dismissCloudDialog,
+        title = { Text(stringResource(R.string.backup_cloud_replace_title)) },
+        text = {
+            Text(
+                cloudState.uploadedAt?.let {
+                    stringResource(R.string.backup_cloud_replace_message, formatUploadedAt(it))
+                } ?: stringResource(R.string.backup_cloud_replace_message_unknown_date),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = viewModel::confirmCloudReplacement) {
+                Text(stringResource(R.string.backup_cloud_replace_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = viewModel::dismissCloudDialog) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
+    if (cloudState.showCreatePassword) PasswordDialog(
+        title = stringResource(R.string.backup_password_create_title),
+        explanation = stringResource(R.string.backup_cloud_password_explanation),
+        password = cloudCreatePassword,
+        onPasswordChange = { cloudCreatePassword = it },
+        confirmation = cloudCreateConfirmation,
+        onConfirmationChange = { cloudCreateConfirmation = it },
+        error = cloudState.passwordError,
+        onDismiss = {
+            cloudCreatePassword = ""
+            cloudCreateConfirmation = ""
+            viewModel.dismissCloudDialog()
+        },
+        onConfirm = {
+            viewModel.prepareCloudUpload(cloudCreatePassword, cloudCreateConfirmation)
+            cloudCreatePassword = ""
+            cloudCreateConfirmation = ""
+        },
+    )
+    if (cloudState.showRestorePassword) PasswordDialog(
+        title = stringResource(R.string.backup_password_restore_title),
+        explanation = stringResource(R.string.backup_password_restore_explanation),
+        password = cloudRestorePassword,
+        onPasswordChange = { cloudRestorePassword = it },
+        error = cloudState.passwordError,
+        onDismiss = {
+            cloudRestorePassword = ""
+            viewModel.dismissCloudDialog()
+        },
+        onConfirm = {
+            viewModel.inspectCloudRestore(cloudRestorePassword)
+            cloudRestorePassword = ""
+        },
     )
     if (state.restoreUri != null) PasswordDialog(
         title = stringResource(R.string.backup_password_restore_title),
@@ -219,6 +293,37 @@ fun BackupScreen(
             },
         )
     }
+    cloudState.sentRecordCount?.let { count ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearCloudMessage,
+            title = { Text(stringResource(R.string.backup_success_title)) },
+            text = { Text(stringResource(R.string.backup_cloud_sent_success, count)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearCloudMessage) { Text(stringResource(R.string.common_accept)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun cloudStatusText(state: CloudBackupUiState): String = when (state.availability) {
+    CloudBackupAvailability.LOADING -> stringResource(R.string.backup_cloud_checking)
+    CloudBackupAvailability.NO_SESSION -> stringResource(R.string.backup_cloud_no_session)
+    CloudBackupAvailability.OFFLINE -> stringResource(R.string.backup_cloud_offline)
+    CloudBackupAvailability.MISSING -> stringResource(R.string.backup_cloud_missing)
+    CloudBackupAvailability.PRESENT -> state.uploadedAt?.let {
+        stringResource(R.string.backup_cloud_last_date, formatUploadedAt(it))
+    } ?: stringResource(R.string.backup_cloud_present)
+    CloudBackupAvailability.ERROR -> stringResource(R.string.backup_cloud_check_error)
+}
+
+private fun CloudBackupMessage.stringResource(): Int = when (this) {
+    CloudBackupMessage.SESSION_EXPIRED -> R.string.backup_cloud_session_expired
+    CloudBackupMessage.STORAGE_ERROR -> R.string.backup_cloud_storage_error
+    CloudBackupMessage.MISSING -> R.string.backup_cloud_missing
+    CloudBackupMessage.DAMAGED -> R.string.backup_cloud_damaged
+    CloudBackupMessage.TOO_LARGE -> R.string.backup_cloud_too_large
+    CloudBackupMessage.SENT_UNVERIFIED -> R.string.backup_cloud_sent_unverified
 }
 
 @Composable
@@ -328,3 +433,10 @@ private fun BackupCounts(summary: BackupSummary) {
 
 private fun formatBackupDate(epochMillis: Long): String = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
     .format(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()))
+
+private fun formatUploadedAt(value: String): String = runCatching {
+    val instant = runCatching { Instant.parse(value) }
+        .getOrElse { java.time.OffsetDateTime.parse(value).toInstant() }
+    DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", java.util.Locale.forLanguageTag("es-ES"))
+        .format(instant.atZone(ZoneId.systemDefault()))
+}.getOrDefault(value)

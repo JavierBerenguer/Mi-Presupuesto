@@ -1,0 +1,110 @@
+package com.mipatrimonio.app.data.sync
+
+import com.mipatrimonio.app.data.repository.SettingsRepository
+import java.util.Base64
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val CLOUD_BACKUP_MAX_BYTES: Int = 2 * 1024 * 1024
+
+sealed interface CloudBackupStatus {
+    data class Present(val uploadedAt: String?) : CloudBackupStatus
+    data object Missing : CloudBackupStatus
+    data object NoSession : CloudBackupStatus
+}
+
+class CloudBackupRepository internal constructor(
+    private val sessionProvider: suspend () -> RemoteStorageSession?,
+) {
+    constructor(
+        settings: SettingsRepository,
+        authFactory: (String, String) -> SyncAuthClient,
+    ) : this(
+        sessionProvider = {
+            val config = settings.settings.first()
+            if (config.syncProjectUrl.isBlank() || config.syncPublishableKey.isBlank()) {
+                null
+            } else {
+                val client = authFactory(config.syncProjectUrl, config.syncPublishableKey)
+                if (!client.hasSession()) null else RemoteStorageSession(client.userId(), client::authorized)
+            }
+        },
+    )
+
+    suspend fun status(): CloudBackupStatus {
+        val session = sessionProvider() ?: return CloudBackupStatus.NoSession
+        val response = session.execute(
+            SyncHttpRequest(
+                method = "POST",
+                pathAndQuery = "/storage/v1/object/list/importaciones",
+                body = JSONObject().put("prefix", "${session.userId}/").toString(),
+            ),
+        )
+        checkResponse(response, "No se pudo comprobar la copia en la nube")
+        val objects = JSONArray(response.body)
+        for (index in 0 until objects.length()) {
+            val item = objects.getJSONObject(index)
+            if (item.optString("name") == CLOUD_BACKUP_FILE_NAME) {
+                val uploadedAt = item.optString("updated_at").takeIf(String::isNotBlank)
+                    ?: item.optString("created_at").takeIf(String::isNotBlank)
+                return CloudBackupStatus.Present(uploadedAt)
+            }
+        }
+        return CloudBackupStatus.Missing
+    }
+
+    suspend fun upload(bytes: ByteArray) {
+        val encoded = Base64.getEncoder().encodeToString(bytes)
+        if (encoded.length > CLOUD_BACKUP_MAX_BYTES) {
+            throw CloudBackupTooLargeException()
+        }
+        val session = sessionProvider() ?: throw CloudBackupNoSessionException()
+        val response = session.execute(
+            SyncHttpRequest(
+                method = "POST",
+                pathAndQuery = cloudBackupObjectPath(session.userId),
+                body = encoded,
+                headers = mapOf(
+                    "x-upsert" to "true",
+                    "Content-Type" to "text/plain",
+                    "Cache-Control" to "no-cache",
+                ),
+            ),
+        )
+        checkResponse(response, "No se pudo enviar la copia a la nube")
+    }
+
+    suspend fun download(): ByteArray {
+        val session = sessionProvider() ?: throw CloudBackupNoSessionException()
+        val response = session.execute(
+            SyncHttpRequest(method = "GET", pathAndQuery = cloudBackupObjectPath(session.userId)),
+        )
+        if (response.status == 400 || response.status == 404) throw CloudBackupMissingException()
+        checkResponse(response, "No se pudo descargar la copia de la nube")
+        if (response.body.toByteArray(Charsets.UTF_8).size > CLOUD_BACKUP_MAX_BYTES) {
+            throw CloudBackupTooLargeException()
+        }
+        return try {
+            Base64.getDecoder().decode(response.body)
+        } catch (_: IllegalArgumentException) {
+            throw CloudBackupDamagedException()
+        }
+    }
+
+    private fun checkResponse(response: SyncHttpResponse, fallback: String) {
+        if (response.status == 401) throw SyncSessionExpiredException()
+        if (response.status !in 200..299) throw CloudBackupStorageException(fallback)
+    }
+}
+
+class CloudBackupNoSessionException : IllegalStateException("No hay una sesión de sincronización activa")
+class CloudBackupMissingException : IllegalStateException("No hay ninguna copia en la nube")
+class CloudBackupTooLargeException : IllegalArgumentException("La copia supera el límite de 2 MB")
+class CloudBackupDamagedException : IllegalArgumentException("La copia de la nube está dañada")
+class CloudBackupStorageException(message: String) : IllegalStateException(message)
+
+private const val CLOUD_BACKUP_FILE_NAME = "copia-movil.mipatrimonio.b64"
+
+internal fun cloudBackupObjectPath(userId: String): String =
+    "/storage/v1/object/importaciones/${encodePathSegment(userId)}/$CLOUD_BACKUP_FILE_NAME"

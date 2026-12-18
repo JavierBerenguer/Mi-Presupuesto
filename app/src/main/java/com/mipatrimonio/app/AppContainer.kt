@@ -23,6 +23,7 @@ import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.SyncScheduler
 import com.mipatrimonio.app.data.sync.NeverlessDocumentReader
 import com.mipatrimonio.app.data.sync.NeverlessUploadRepository
+import com.mipatrimonio.app.data.sync.CloudBackupRepository
 import com.mipatrimonio.app.domain.notifications.GenericSpanishParser
 import com.mipatrimonio.app.domain.notifications.NotificationEngine
 import com.mipatrimonio.app.notifications.PendingAutomationNotifier
@@ -56,6 +57,10 @@ class AppContainer(context: Context) {
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
     )
     val neverlessUpload = NeverlessUploadRepository(
+        settings = settings,
+        authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
+    )
+    val cloudBackup = CloudBackupRepository(
         settings = settings,
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
     )
