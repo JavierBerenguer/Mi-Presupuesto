@@ -68,14 +68,14 @@ sealed interface NeverlessPendingState {
     data object NoProfile : NeverlessPendingState
 }
 
-internal class NeverlessRemoteSession(
+internal class RemoteStorageSession(
     val userId: String,
     val execute: suspend (SyncHttpRequest) -> SyncHttpResponse,
 )
 
 class NeverlessUploadRepository internal constructor(
     private val profileIdProvider: suspend () -> String?,
-    private val sessionProvider: suspend () -> NeverlessRemoteSession?,
+    private val sessionProvider: suspend () -> RemoteStorageSession?,
 ) {
     constructor(
         settings: SettingsRepository,
@@ -88,7 +88,7 @@ class NeverlessUploadRepository internal constructor(
                 null
             } else {
                 val client = authFactory(config.syncProjectUrl, config.syncPublishableKey)
-                if (!client.hasSession()) null else NeverlessRemoteSession(client.userId(), client::authorized)
+                if (!client.hasSession()) null else RemoteStorageSession(client.userId(), client::authorized)
             }
         },
     )
