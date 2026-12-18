@@ -128,6 +128,10 @@ class TradeRepublicImportViewModel(
         }
     }
 
+    fun clearError() {
+        mutableState.value = mutableState.value.copy(error = null)
+    }
+
     private fun rebuildPlan() {
         val text = csvText ?: return
         val accountId = mutableState.value.accountId ?: return

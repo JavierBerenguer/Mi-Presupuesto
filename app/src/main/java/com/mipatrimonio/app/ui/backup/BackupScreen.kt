@@ -103,14 +103,20 @@ fun BackupScreen(
                 Button(onClick = viewModel::openCreatePassword, enabled = !state.busy) {
                     Text(stringResource(R.string.backup_create_action))
                 }
+                if (state.operation == BackupOperation.CREATING) OperationProgress(R.string.backup_creating)
                 OutlinedButton(
                     onClick = viewModel::requestCloudUpload,
                     enabled = !state.busy && cloudState.canUpload,
                 ) {
                     Text(stringResource(R.string.backup_cloud_send_action))
                 }
+                if (cloudState.operation == CloudBackupOperation.UPLOADING) {
+                    OperationProgress(R.string.backup_cloud_sending)
+                }
                 Text(cloudStatusText(cloudState))
-                if (cloudState.busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                if (cloudState.operation == CloudBackupOperation.CHECKING) {
+                    CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                }
                 if (cloudState.canRetry) TextButton(onClick = viewModel::refreshCloudStatus) {
                     Text(stringResource(R.string.backup_cloud_retry))
                 }
@@ -139,10 +145,14 @@ fun BackupScreen(
                     onClick = { restoreLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
                     enabled = !state.busy,
                 ) { Text(stringResource(R.string.backup_restore_action)) }
+                if (state.operation == BackupOperation.RESTORING) OperationProgress(R.string.backup_restoring)
                 OutlinedButton(
                     onClick = viewModel::requestCloudRestore,
                     enabled = !state.busy && cloudState.canRestore,
                 ) { Text(stringResource(R.string.backup_cloud_restore_action)) }
+                if (cloudState.operation == CloudBackupOperation.DOWNLOADING) {
+                    OperationProgress(R.string.backup_cloud_downloading)
+                }
             }
         }
         SectionCard {
@@ -155,21 +165,10 @@ fun BackupScreen(
                 OutlinedButton(onClick = viewModel::openCsvWarning, enabled = !state.busy) {
                     Text(stringResource(R.string.backup_csv_action))
                 }
+                if (state.operation == BackupOperation.EXPORTING_CSV) {
+                    OperationProgress(R.string.backup_csv_exporting)
+                }
             }
-        }
-        if (state.busy) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                CircularProgressIndicator()
-            }
-        }
-        state.error?.let { error ->
-            Text(
-                error.ifBlank { stringResource(R.string.backup_generic_error) },
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        cloudState.message?.let { message ->
-            Text(stringResource(message.stringResource()), color = MaterialTheme.colorScheme.error)
         }
     }
 
@@ -293,6 +292,37 @@ fun BackupScreen(
             },
         )
     }
+    state.error?.let { error ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearMessage,
+            title = { Text(stringResource(R.string.common_operation_error_title)) },
+            text = { Text(error.ifBlank { stringResource(R.string.backup_generic_error) }) },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearMessage) { Text(stringResource(R.string.common_accept)) }
+            },
+        )
+    }
+    cloudState.message?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearCloudMessage,
+            title = {
+                Text(stringResource(
+                    if (message == CloudBackupMessage.SENT_UNVERIFIED) R.string.backup_cloud_unverified_title
+                    else R.string.common_operation_error_title,
+                ))
+            },
+            text = {
+                Text(
+                    cloudState.storageErrorCode?.takeIf { message == CloudBackupMessage.STORAGE_ERROR }
+                        ?.let { stringResource(R.string.backup_cloud_storage_error_code, it) }
+                        ?: stringResource(message.stringResource()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearCloudMessage) { Text(stringResource(R.string.common_accept)) }
+            },
+        )
+    }
     cloudState.sentRecordCount?.let { count ->
         AlertDialog(
             onDismissRequest = viewModel::clearCloudMessage,
@@ -302,6 +332,14 @@ fun BackupScreen(
                 TextButton(onClick = viewModel::clearCloudMessage) { Text(stringResource(R.string.common_accept)) }
             },
         )
+    }
+}
+
+@Composable
+private fun OperationProgress(label: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator()
+        Text(stringResource(label))
     }
 }
 

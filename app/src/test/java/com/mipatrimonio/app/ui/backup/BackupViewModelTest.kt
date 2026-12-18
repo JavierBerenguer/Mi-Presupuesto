@@ -18,6 +18,13 @@ import com.mipatrimonio.app.data.sync.RemoteStorageSession
 import com.mipatrimonio.app.data.sync.SyncConnectionException
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import com.mipatrimonio.app.data.sync.SyncHttpResponse
+import com.mipatrimonio.app.data.repository.LedgerRepository
+import com.mipatrimonio.app.domain.model.Account
+import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.domain.model.Transaction
+import com.mipatrimonio.app.domain.model.TransactionSource
+import com.mipatrimonio.app.domain.model.TransactionType
+import java.time.LocalDate
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -252,6 +259,11 @@ class BackupViewModelTest {
 
     @Test
     fun `subida verificada anuncia exito y actualiza estado`() = runTest {
+        val ledger = LedgerRepository(db)
+        ledger.saveAccount(Account("a", "Cuenta", AccountType.CORRIENTE, "EUR", 0, false, 1))
+        ledger.saveTransaction(transaction("p", TransactionType.INGRESO))
+        ledger.saveTransaction(transaction("c", TransactionType.GASTO))
+        ledger.groupTransactions("p", listOf("c"))
         var uploadedBody: String? = null
         var statusCalls = 0
         val cloud = cloudRepository { request ->
@@ -285,6 +297,25 @@ class BackupViewModelTest {
     }
 
     @Test
+    fun `fallo inicial no abre aviso pero fallo de accion se muestra y se limpia con codigo`() = runTest {
+        val cloud = cloudRepository { SyncHttpResponse(403, "detalle sensible") }
+        val viewModel = viewModel(cloud)
+
+        val initial = viewModel.cloudState.first { !it.busy && it.availability != CloudBackupAvailability.LOADING }
+        assertEquals(CloudBackupAvailability.ERROR, initial.availability)
+        assertNull(initial.message)
+
+        viewModel.requestCloudUpload()
+        val action = viewModel.cloudState.first { !it.busy && it.message != null }
+        assertEquals(CloudBackupMessage.STORAGE_ERROR, action.message)
+        assertEquals(403, action.storageErrorCode)
+
+        viewModel.clearCloudMessage()
+        assertNull(viewModel.cloudState.value.message)
+        assertNull(viewModel.cloudState.value.storageErrorCode)
+    }
+
+    @Test
     fun `fallo de creacion o verificacion local no sube`() = runTest {
         var uploads = 0
         val cloud = cloudRepository { request ->
@@ -305,6 +336,8 @@ class BackupViewModelTest {
         creationFailure.cloudState.first { it.showCreatePassword }
         creationFailure.prepareCloudUpload("12345678", "12345678")
         creationFailure.uiState.first { it.error != null }
+        creationFailure.clearMessage()
+        assertNull(creationFailure.uiState.value.error)
         assertEquals(0, uploads)
 
         val verificationFailure = BackupViewModel(
@@ -384,6 +417,11 @@ class BackupViewModelTest {
     }
 
     private fun backupService() = BackupService(BackupRepository(db, settingsRule.repository, "test", { 1 }))
+
+    private fun transaction(id: String, type: TransactionType) = Transaction(
+        id, type, 100, "EUR", LocalDate.of(2026, 12, 18), "a", null, id, "", "",
+        TransactionSource.MANUAL, 1, 1,
+    )
 
     private fun viewModel(
         cloud: CloudBackupRepository,

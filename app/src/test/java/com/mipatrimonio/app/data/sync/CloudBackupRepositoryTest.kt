@@ -68,6 +68,16 @@ class CloudBackupRepositoryTest {
         assertTrue(error is SyncSessionExpiredException)
     }
 
+    @Test fun `error de storage conserva solo el codigo HTTP`() = runTest {
+        val error = runCatching {
+            repository { SyncHttpResponse(403, "ruta e identificador sensibles") }.upload(byteArrayOf(1))
+        }.exceptionOrNull() as CloudBackupStorageException
+
+        assertEquals(403, error.statusCode)
+        assertTrue(error.message.orEmpty().contains("código 403"))
+        assertFalse(error.message.orEmpty().contains("sensibles"))
+    }
+
     @Test fun `estado presente usa fecha de actualizacion`() = runTest {
         val repository = repository { request ->
             assertEquals("user-1/", JSONObject(request.body.orEmpty()).getString("prefix"))

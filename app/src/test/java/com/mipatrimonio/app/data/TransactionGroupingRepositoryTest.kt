@@ -83,14 +83,45 @@ class TransactionGroupingRepositoryTest {
         }
     }
 
-    @Test fun `borrar principal libera hijos y editar respeta invariantes`() = runTest {
+    @Test fun `edita titulo y tipo de principal e hijo en todas las combinaciones`() = runTest {
+        val combinations = listOf(
+            TransactionType.GASTO to TransactionType.INGRESO,
+            TransactionType.GASTO to TransactionType.GASTO,
+            TransactionType.INGRESO to TransactionType.GASTO,
+            TransactionType.INGRESO to TransactionType.INGRESO,
+        )
+        combinations.forEachIndexed { index, (parentType, childType) ->
+            val parentId = "parent-$index"
+            val childId = "child-$index"
+            repository.saveTransaction(tx(parentId, parentType, 6000))
+            repository.saveTransaction(tx(childId, childType, 2000))
+            repository.groupTransactions(parentId, listOf(childId))
+
+            val parent = repository.transactions.first().single { it.id == parentId }
+            val child = repository.transactions.first().single { it.id == childId }
+            repository.saveTransaction(parent.copy(description = "Principal editado", type = opposite(parent.type)))
+            repository.saveTransaction(child.copy(description = "Agrupado editado", type = opposite(child.type)))
+
+            val saved = repository.transactions.first()
+            assertEquals("Principal editado", saved.single { it.id == parentId }.description)
+            assertEquals("Agrupado editado", saved.single { it.id == childId }.description)
+            assertEquals(parentId, saved.single { it.id == childId }.groupParentId)
+        }
+    }
+
+    @Test fun `rechaza cambiar la divisa dentro del grupo y borrar principal libera hijos`() = runTest {
         repository.groupTransactions("p", listOf("c1"))
         val parent = repository.transactions.first().single { it.id == "p" }
-        repository.saveTransaction(parent.copy(description = "Cena editada"))
-        assertEquals("p", db.transactionDao().getById("c1")?.groupParentId)
         val child = repository.transactions.first().single { it.id == "c1" }
         assertThrows(IllegalArgumentException::class.java) {
-            kotlinx.coroutines.runBlocking { repository.saveTransaction(child.copy(type = TransactionType.GASTO)) }
+            kotlinx.coroutines.runBlocking {
+                repository.saveTransaction(child.copy(accountId = "usd", currency = "USD"))
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                repository.saveTransaction(parent.copy(accountId = "usd", currency = "USD"))
+            }
         }
         repository.deleteTransaction("p")
         assertNull(db.transactionDao().getById("c1")?.groupParentId)
@@ -106,4 +137,9 @@ class TransactionGroupingRepositoryTest {
         id, type, amount, currency, LocalDate.of(2026, 10, 1), accountId, null, id, "", "",
         TransactionSource.MANUAL, 1, 1,
     )
+
+    private fun opposite(type: TransactionType): TransactionType = when (type) {
+        TransactionType.GASTO -> TransactionType.INGRESO
+        TransactionType.INGRESO -> TransactionType.GASTO
+    }
 }
