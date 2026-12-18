@@ -125,7 +125,7 @@ class NeverlessUploadRepositoryTest {
         remote: suspend (SyncHttpRequest) -> SyncHttpResponse,
     ) = NeverlessUploadRepository(
         profileIdProvider = { profileId },
-        sessionProvider = { NeverlessRemoteSession(userId, remote) },
+        sessionProvider = { RemoteStorageSession(userId, remote) },
     )
 
     private fun validCsv(): String = requiredHeaders().joinToString(",") + "\n" +

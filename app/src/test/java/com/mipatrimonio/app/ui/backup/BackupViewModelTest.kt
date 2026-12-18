@@ -7,11 +7,17 @@ import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.backup.BackupFileAccess
 import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.backup.BackupService
+import com.mipatrimonio.app.data.backup.BackupException
 import com.mipatrimonio.app.data.db.AccountEntity
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.export.CsvExportRepository
 import com.mipatrimonio.app.data.export.CsvExportService
+import com.mipatrimonio.app.data.sync.CloudBackupRepository
+import com.mipatrimonio.app.data.sync.RemoteStorageSession
+import com.mipatrimonio.app.data.sync.SyncConnectionException
+import com.mipatrimonio.app.data.sync.SyncHttpRequest
+import com.mipatrimonio.app.data.sync.SyncHttpResponse
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +26,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.util.Base64
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -122,6 +129,278 @@ class BackupViewModelTest {
         assertEquals(0, final.csvRowCounts["movimientos.csv"])
         assertTrue(files.read(uri).copyOfRange(0, 2).contentEquals(byteArrayOf('P'.code.toByte(), 'K'.code.toByte())))
     }
+
+    @Test
+    fun `copia previa exige confirmar y cancelar no sube`() = runTest {
+        var uploads = 0
+        val cloud = cloudRepository { request ->
+            if (request.pathAndQuery.contains("/list/")) {
+                SyncHttpResponse(200, """[{"name":"copia-movil.mipatrimonio.b64","updated_at":"2026-12-18T10:00:00Z"}]""")
+            } else {
+                uploads++
+                SyncHttpResponse(200, "{}")
+            }
+        }
+        val viewModel = viewModel(cloud)
+        viewModel.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.PRESENT }
+
+        viewModel.requestCloudUpload()
+        viewModel.cloudState.first { it.showReplacementConfirmation }
+        assertEquals(0, uploads)
+
+        viewModel.dismissCloudDialog()
+        assertFalse(viewModel.cloudState.value.showReplacementConfirmation)
+        assertEquals(0, uploads)
+    }
+
+    @Test
+    fun `descarga distinta no anuncia exito`() = runTest {
+        var uploaded = false
+        val cloud = cloudRepository { request ->
+            when {
+                request.pathAndQuery.contains("/list/") -> SyncHttpResponse(200, "[]")
+                request.method == "POST" -> {
+                    uploaded = true
+                    SyncHttpResponse(200, "{}")
+                }
+                else -> SyncHttpResponse(200, Base64.getEncoder().encodeToString(byteArrayOf(9, 8, 7)))
+            }
+        }
+        val viewModel = viewModel(cloud)
+        viewModel.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.MISSING }
+
+        viewModel.requestCloudUpload()
+        viewModel.cloudState.first { it.showCreatePassword }
+        viewModel.prepareCloudUpload("12345678", "12345678")
+        val final = viewModel.cloudState.first { !it.busy && it.message == CloudBackupMessage.SENT_UNVERIFIED }
+
+        assertTrue(uploaded)
+        assertNull(final.sentRecordCount)
+    }
+
+    @Test
+    fun `envio sin verificar no conserva la fecha de la copia anterior`() = runTest {
+        val cloud = cloudRepository { request ->
+            when {
+                request.pathAndQuery.contains("/list/") -> SyncHttpResponse(
+                    200,
+                    """[{"name":"copia-movil.mipatrimonio.b64","updated_at":"2026-12-01T10:00:00Z"}]""",
+                )
+                request.method == "POST" -> SyncHttpResponse(200, "{}")
+                else -> throw SyncConnectionException("sin red")
+            }
+        }
+        val viewModel = viewModel(cloud)
+        viewModel.cloudState.first { !it.busy && it.uploadedAt == "2026-12-01T10:00:00Z" }
+
+        viewModel.requestCloudUpload()
+        viewModel.cloudState.first { it.showReplacementConfirmation }
+        viewModel.confirmCloudReplacement()
+        viewModel.prepareCloudUpload("12345678", "12345678")
+        val final = viewModel.cloudState.first { !it.busy && it.message == CloudBackupMessage.SENT_UNVERIFIED }
+
+        assertEquals(CloudBackupAvailability.PRESENT, final.availability)
+        assertNull(final.uploadedAt)
+        assertNull(final.sentRecordCount)
+    }
+
+    @Test
+    fun `copia demasiado grande no sube y permite volver a intentarlo`() = runTest {
+        var uploads = 0
+        val cloud = cloudRepository { request ->
+            if (!request.pathAndQuery.contains("/list/")) uploads++
+            SyncHttpResponse(200, "[]")
+        }
+        val service = backupService()
+        val files = MemoryFiles()
+        val viewModel = BackupViewModel(
+            service, files, CsvExportService(CsvExportRepository(db)), files, cloud,
+            createCloudBackup = { password -> ByteArray(2 * 1024 * 1024) to service.create(password).second },
+            verifyCloudBackup = { _, _, expected -> expected },
+        )
+        viewModel.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.MISSING }
+
+        viewModel.requestCloudUpload()
+        viewModel.cloudState.first { it.showCreatePassword }
+        viewModel.prepareCloudUpload("12345678", "12345678")
+        val final = viewModel.cloudState.first { !it.busy && it.message == CloudBackupMessage.TOO_LARGE }
+
+        assertEquals(0, uploads)
+        assertEquals(CloudBackupAvailability.MISSING, final.availability)
+        assertTrue(final.canUpload)
+    }
+
+    @Test
+    fun `copia remota danada avisa y permite sustituirla`() = runTest {
+        val cloud = cloudRepository { request ->
+            if (request.pathAndQuery.contains("/list/")) {
+                SyncHttpResponse(200, """[{"name":"copia-movil.mipatrimonio.b64","updated_at":"2026-12-18T10:00:00Z"}]""")
+            } else {
+                SyncHttpResponse(200, "%%%")
+            }
+        }
+        val viewModel = viewModel(cloud)
+        viewModel.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.PRESENT }
+
+        viewModel.requestCloudRestore()
+        val final = viewModel.cloudState.first { !it.busy && it.message == CloudBackupMessage.DAMAGED }
+
+        assertEquals(CloudBackupAvailability.PRESENT, final.availability)
+        assertTrue(final.canUpload)
+        assertFalse(final.showRestorePassword)
+    }
+
+    @Test
+    fun `subida verificada anuncia exito y actualiza estado`() = runTest {
+        var uploadedBody: String? = null
+        var statusCalls = 0
+        val cloud = cloudRepository { request ->
+            when {
+                request.pathAndQuery.contains("/list/") -> {
+                    statusCalls++
+                    if (statusCalls < 3) SyncHttpResponse(200, "[]")
+                    else SyncHttpResponse(
+                        200,
+                        """[{"name":"copia-movil.mipatrimonio.b64","updated_at":"2026-12-18T12:00:00Z"}]""",
+                    )
+                }
+                request.method == "POST" -> {
+                    uploadedBody = request.body
+                    SyncHttpResponse(200, "{}")
+                }
+                else -> SyncHttpResponse(200, requireNotNull(uploadedBody))
+            }
+        }
+        val viewModel = viewModel(cloud)
+        viewModel.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.MISSING }
+
+        viewModel.requestCloudUpload()
+        viewModel.cloudState.first { it.showCreatePassword }
+        viewModel.prepareCloudUpload("12345678", "12345678")
+        val final = viewModel.cloudState.first { !it.busy && it.sentRecordCount != null }
+
+        assertEquals(CloudBackupAvailability.PRESENT, final.availability)
+        assertEquals("2026-12-18T12:00:00Z", final.uploadedAt)
+        assertNull(final.message)
+    }
+
+    @Test
+    fun `fallo de creacion o verificacion local no sube`() = runTest {
+        var uploads = 0
+        val cloud = cloudRepository { request ->
+            if (request.pathAndQuery.contains("/list/")) SyncHttpResponse(200, "[]")
+            else {
+                uploads++
+                SyncHttpResponse(200, "{}")
+            }
+        }
+        val service = backupService()
+        val files = MemoryFiles()
+        val creationFailure = BackupViewModel(
+            service, files, CsvExportService(CsvExportRepository(db)), files, cloud,
+            createCloudBackup = { throw BackupException.InvalidData("fallo") },
+        )
+        creationFailure.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.MISSING }
+        creationFailure.requestCloudUpload()
+        creationFailure.cloudState.first { it.showCreatePassword }
+        creationFailure.prepareCloudUpload("12345678", "12345678")
+        creationFailure.uiState.first { it.error != null }
+        assertEquals(0, uploads)
+
+        val verificationFailure = BackupViewModel(
+            service, files, CsvExportService(CsvExportRepository(db)), files, cloud,
+            verifyCloudBackup = { _, password, _ ->
+                password.fill('\u0000')
+                throw BackupException.InvalidData("fallo")
+            },
+        )
+        verificationFailure.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.MISSING }
+        verificationFailure.requestCloudUpload()
+        verificationFailure.cloudState.first { it.showCreatePassword }
+        verificationFailure.prepareCloudUpload("12345678", "12345678")
+        verificationFailure.uiState.first { it.error != null }
+        assertEquals(0, uploads)
+    }
+
+    @Test
+    fun `restaurar nube muestra vista previa y no toca datos hasta confirmar`() = runTest {
+        val original = AccountEntity("a", "Original", "CORRIENTE", "EUR", 100, false, 1, 1)
+        db.accountDao().insertAllForRestore(listOf(original))
+        val service = backupService()
+        val encrypted = service.create("12345678".toCharArray()).first
+        db.accountDao().deleteAllForRestore()
+        db.accountDao().insertAllForRestore(listOf(original.copy(name = "Actual")))
+        val cloud = downloadableRepository(encrypted)
+        val viewModel = viewModel(cloud, service)
+        viewModel.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.PRESENT }
+
+        viewModel.requestCloudRestore()
+        viewModel.cloudState.first { it.showRestorePassword }
+        viewModel.inspectCloudRestore("12345678")
+        val preview = viewModel.uiState.first { it.showRestoreConfirmation }
+
+        assertEquals(1, preview.restorePreview?.counts?.get("account"))
+        assertEquals("Actual", db.accountDao().getAllForBackup().single().name)
+        viewModel.confirmRestore()
+        viewModel.uiState.first { it.notice == BackupNotice.RESTORED }
+        assertEquals("Original", db.accountDao().getAllForBackup().single().name)
+    }
+
+    @Test
+    fun `contrasena incorrecta en nube deja los datos intactos`() = runTest {
+        val original = AccountEntity("a", "Original", "CORRIENTE", "EUR", 100, false, 1, 1)
+        db.accountDao().insertAllForRestore(listOf(original))
+        val service = backupService()
+        val encrypted = service.create("12345678".toCharArray()).first
+        db.accountDao().deleteAllForRestore()
+        db.accountDao().insertAllForRestore(listOf(original.copy(name = "Actual")))
+        val viewModel = viewModel(downloadableRepository(encrypted), service)
+        viewModel.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.PRESENT }
+
+        viewModel.requestCloudRestore()
+        viewModel.cloudState.first { it.showRestorePassword }
+        viewModel.inspectCloudRestore("incorrecta")
+        viewModel.uiState.first { it.error != null }
+
+        assertEquals("Actual", db.accountDao().getAllForBackup().single().name)
+        assertFalse(viewModel.uiState.value.showRestoreConfirmation)
+    }
+
+    @Test
+    fun `sin red la copia local sigue funcionando`() = runTest {
+        val cloud = cloudRepository { throw SyncConnectionException("sin red") }
+        val files = MemoryFiles()
+        val viewModel = viewModel(cloud, files = files)
+        viewModel.cloudState.first { it.availability == CloudBackupAvailability.OFFLINE }
+        val uri = Uri.parse("content://test/local")
+
+        viewModel.openCreatePassword()
+        viewModel.prepareCreate("12345678", "12345678")
+        viewModel.uiState.first { it.pendingCreate }
+        viewModel.createPickerOpened()
+        viewModel.writeAndVerify(uri, "12345678")
+
+        assertEquals(BackupNotice.CREATED, viewModel.uiState.first { it.notice != null }.notice)
+    }
+
+    private fun backupService() = BackupService(BackupRepository(db, settingsRule.repository, "test", { 1 }))
+
+    private fun viewModel(
+        cloud: CloudBackupRepository,
+        service: BackupService = backupService(),
+        files: MemoryFiles = MemoryFiles(),
+    ) = BackupViewModel(service, files, CsvExportService(CsvExportRepository(db)), files, cloud)
+
+    private fun downloadableRepository(bytes: ByteArray) = cloudRepository { request ->
+        if (request.pathAndQuery.contains("/list/")) {
+            SyncHttpResponse(200, """[{"name":"copia-movil.mipatrimonio.b64"}]""")
+        } else {
+            SyncHttpResponse(200, Base64.getEncoder().encodeToString(bytes))
+        }
+    }
+
+    private fun cloudRepository(remote: suspend (SyncHttpRequest) -> SyncHttpResponse) =
+        CloudBackupRepository(sessionProvider = { RemoteStorageSession("user-1", remote) })
 
     private class MemoryFiles : BackupFileAccess, CsvExportFileAccess {
         private val values = mutableMapOf<Uri, ByteArray>()
