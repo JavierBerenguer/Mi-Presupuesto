@@ -322,21 +322,18 @@ class LedgerRepository(
     }
 
     private suspend fun validateTransactionGroupChange(transaction: Transaction) {
-        val invalidGroupMessage = "Desagrupa los apuntes antes de cambiar el tipo o la divisa"
+        val invalidGroupMessage = "Desagrupa los apuntes antes de cambiar la divisa"
         transaction.groupParentId?.let { parentId ->
             val parent = transactionDao.getById(parentId)?.toDomain()
                 ?: throw IllegalArgumentException(invalidGroupMessage)
             require(
-                transaction.type == com.mipatrimonio.app.domain.model.TransactionType.INGRESO &&
-                    parent.type == com.mipatrimonio.app.domain.model.TransactionType.GASTO &&
-                    parent.groupParentId == null && parent.currency == transaction.currency,
+                parent.groupParentId == null && parent.currency == transaction.currency,
             ) { invalidGroupMessage }
         }
         val children = transactionDao.getChildren(transaction.id).map { it.toDomain() }
         if (children.isNotEmpty()) {
             require(
-                transaction.type == com.mipatrimonio.app.domain.model.TransactionType.GASTO &&
-                    transaction.groupParentId == null && children.all { it.currency == transaction.currency },
+                transaction.groupParentId == null && children.all { it.currency == transaction.currency },
             ) { invalidGroupMessage }
         }
     }

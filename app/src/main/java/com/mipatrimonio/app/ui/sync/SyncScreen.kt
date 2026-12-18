@@ -50,8 +50,15 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
                 state.pending.filter { it.ultimoError != null }.forEach { Text(it.ultimoError.orEmpty(), color = MaterialTheme.colorScheme.error) }
             }
         }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    state.error?.let { error ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearError,
+            title = { Text(stringResource(R.string.common_operation_error_title)) },
+            text = { Text(error) },
+            confirmButton = { TextButton(onClick = viewModel::clearError) { Text(stringResource(R.string.common_accept)) } },
+        )
     }
     if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false }, title = { Text(stringResource(R.string.sync_sign_out_confirm_title)) }, text = { Text(stringResource(R.string.sync_sign_out_confirm_body)) }, confirmButton = { TextButton(onClick = { confirmSignOut = false; viewModel.signOut() }) { Text(stringResource(R.string.sync_sign_out)) } }, dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.common_cancel)) } })
 }

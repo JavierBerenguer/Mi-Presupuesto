@@ -14,9 +14,16 @@ import com.mipatrimonio.app.data.db.NotificationRuleEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.SyncPerfilEntity
+import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.data.repository.LedgerRepository
+import com.mipatrimonio.app.domain.model.Account
+import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.model.InvestmentKind
+import com.mipatrimonio.app.domain.model.Transaction
+import com.mipatrimonio.app.domain.model.TransactionSource
+import com.mipatrimonio.app.domain.model.TransactionType
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.junit.After
@@ -337,6 +344,84 @@ class BackupTest {
             }.exceptionOrNull() is BackupException.InvalidData,
         )
     }
+
+    @Test fun `valida grupos por estructura sin restringir tipos`() {
+        val account = AccountEntity("a", "Cuenta", "CORRIENTE", "EUR", 0, false, 1, 1)
+        val validGroups = listOf(
+            txn("ge", "GASTO"), txn("ge-child", "INGRESO", "ge"),
+            txn("gg", "GASTO"), txn("gg-child", "GASTO", "gg"),
+            txn("ig", "INGRESO"), txn("ig-child", "GASTO", "ig"),
+            txn("ii", "INGRESO"), txn("ii-child", "INGRESO", "ii"),
+            txn("mixed", "GASTO"), txn("mixed-expense", "GASTO", "mixed"),
+            txn("mixed-income", "INGRESO", "mixed"),
+        )
+        BackupValidator.validate(
+            BackupData(1, "test", emptyMap(), accounts = listOf(account), transactions = validGroups),
+        )
+
+        val invalidGroups = listOf(
+            listOf(txn("orphan", "GASTO", "missing")),
+            listOf(txn("self", "GASTO", "self")),
+            listOf(txn("parent", "GASTO"), txn("child", "INGRESO", "parent"), txn("nested", "GASTO", "child")),
+            listOf(txn("eur", "GASTO"), txn("usd", "INGRESO", "eur", currency = "USD")),
+        )
+        invalidGroups.forEach { transactions ->
+            assertTrue(
+                runCatching {
+                    BackupValidator.validate(
+                        BackupData(1, "test", emptyMap(), accounts = listOf(account), transactions = transactions),
+                    )
+                }.exceptionOrNull() is BackupException.InvalidData,
+            )
+        }
+    }
+
+    @Test fun `grupos de todos los tipos crean verifican y restauran sin cambios`() = runBlocking {
+        val ledger = LedgerRepository(db)
+        ledger.saveAccount(Account("a", "Cuenta", AccountType.CORRIENTE, "EUR", 0, false, 1))
+        val combinations = listOf(
+            TransactionType.GASTO to TransactionType.INGRESO,
+            TransactionType.GASTO to TransactionType.GASTO,
+            TransactionType.INGRESO to TransactionType.GASTO,
+            TransactionType.INGRESO to TransactionType.INGRESO,
+        )
+        combinations.forEachIndexed { index, (parentType, childType) ->
+            ledger.saveTransaction(domainTxn("parent-$index", parentType))
+            ledger.saveTransaction(domainTxn("child-$index", childType))
+            ledger.groupTransactions("parent-$index", listOf("child-$index"))
+        }
+        val sourceService = BackupService(BackupRepository(db, settingsRule.repository, "test", { 7 }))
+        val password = "12345678"
+        val (bytes, expected) = sourceService.create(password.toCharArray())
+        sourceService.verify(bytes, password.toCharArray(), expected)
+        val inspected = sourceService.inspect(bytes, password.toCharArray())
+        val sourceTransactions = db.transactionDao().getAllForBackup().sortedBy { it.id }
+
+        val target = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        try {
+            BackupService(BackupRepository(target, settingsRule.repository, "test")).restore(inspected)
+            assertEquals(sourceTransactions, target.transactionDao().getAllForBackup().sortedBy { it.id })
+        } finally {
+            bytes.fill(0)
+            target.close()
+        }
+    }
+
+    private fun txn(
+        id: String,
+        type: String,
+        parentId: String? = null,
+        currency: String = "EUR",
+    ) = TransactionEntity(
+        id, type, 100, currency, 1, "a", null, id, "", "", "MANUAL", 1, 1, parentId,
+    )
+
+    private fun domainTxn(id: String, type: TransactionType) = Transaction(
+        id, type, 100, "EUR", LocalDate.of(2026, 12, 18), "a", null, id, "", "",
+        TransactionSource.MANUAL, 1, 1,
+    )
 
     private fun legacyV14() = """{
       "format":"mipatrimonio-backup","formatVersion":1,"dbVersion":14,"createdAt":1,"appVersion":"old",

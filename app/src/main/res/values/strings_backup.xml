@@ -6,6 +6,10 @@
     <string name="backup_create_description">Guarda cuentas, movimientos, presupuestos, inversiones, órdenes permanentes y ajustes. No incluye claves de API ni diagnósticos de notificaciones.</string>
     <string name="backup_create_action">Crear copia cifrada</string>
     <string name="backup_cloud_send_action">Enviar copia a la nube</string>
+    <string name="backup_creating">Creando copia…</string>
+    <string name="backup_restoring">Restaurando copia…</string>
+    <string name="backup_cloud_sending">Enviando copia…</string>
+    <string name="backup_cloud_downloading">Descargando copia…</string>
     <string name="backup_cloud_restore_action">Restaurar desde la nube</string>
     <string name="backup_cloud_checking">Comprobando la copia en la nube…</string>
     <string name="backup_cloud_no_session">Inicia sesión en Sincronización para usar la copia en la nube.</string>
@@ -22,9 +26,11 @@
     <string name="backup_cloud_password_explanation">Elige una contraseña de al menos 8 caracteres. No se guardará: sin ella no podrás recuperar la copia. Usa una contraseña fuerte y distinta de las habituales: es lo que protege tus datos en la nube.</string>
     <string name="backup_cloud_session_expired">La sesión ha caducado. Inicia sesión de nuevo.</string>
     <string name="backup_cloud_storage_error">No se pudo completar la operación con la copia en la nube.</string>
+    <string name="backup_cloud_storage_error_code">No se pudo completar la operación con la copia en la nube (código %1$d).</string>
     <string name="backup_cloud_damaged">La copia de la nube está dañada.</string>
     <string name="backup_cloud_too_large">La copia supera el límite de 2 MB y no se ha enviado.</string>
     <string name="backup_cloud_sent_unverified">La copia se envió, pero no se pudo verificar. Conviene repetir el envío.</string>
+    <string name="backup_cloud_unverified_title">Copia enviada sin verificar</string>
     <string name="backup_cloud_sent_success">Copia enviada a la nube y verificada: %1$d registros.</string>
     <string name="backup_restore_title">Restaurar copia</string>
     <string name="backup_restore_description">Selecciona una copia de Mi Patrimonio y revisa su contenido antes de sustituir tus datos.</string>
@@ -60,6 +66,7 @@
     <string name="backup_csv_title">Exportar a CSV</string>
     <string name="backup_csv_description">Crea un ZIP con cuentas, movimientos, presupuestos e inversiones en ficheros compatibles con Excel y LibreOffice.</string>
     <string name="backup_csv_action">Exportar a CSV</string>
+    <string name="backup_csv_exporting">Exportando a CSV…</string>
     <string name="backup_csv_warning_title">Exportación sin cifrar</string>
     <string name="backup_csv_warning">El fichero CSV no está cifrado y contiene tus datos financieros. Guárdalo en un lugar seguro.</string>
     <string name="backup_csv_continue">Elegir destino</string>
