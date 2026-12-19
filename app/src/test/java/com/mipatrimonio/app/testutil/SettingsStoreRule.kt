@@ -2,6 +2,7 @@ package com.mipatrimonio.app.testutil
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +31,10 @@ class SettingsStoreRule : ExternalResource() {
     fun reopen(): SettingsRepository {
         repository = SettingsRepository(store)
         return repository
+    }
+
+    suspend fun edit(block: MutablePreferences.() -> Unit) {
+        store.updateData { preferences -> preferences.toMutablePreferences().apply(block) }
     }
 }
 

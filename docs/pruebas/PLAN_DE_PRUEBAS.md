@@ -182,6 +182,16 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] Z6. En modo avión, entra en Copias: no salta ninguna ventana, solo la línea «Sin conexión…». Al pulsar «Reintentar comprobación» sí sale.
 - [ ] Z7. **Sincronización** en modo avión › Sincronizar: el error sale en una ventana.
 
+## AA. Cuentas visibles en Movimientos (T-131, 19/12)
+*Requisitos:* la versión que incluya T-131 (posterior a la v1.16.1).
+- [ ] AA1. El botón central de Movimientos (antes una calculadora) abre «Cuentas visibles», con «Todas las cuentas» y tus cuentas. Ya no hay modos de cálculo.
+- [ ] AA2. Desmarca «Todas», marca solo la común: la lista y el «Saldo del día» muestran solo lo suyo, el saldo de la tarjeta verde **no cambia** y el icono sale en color. Marca también Trade Republic: se ven las dos.
+- [ ] AA3. Cambia las cuentas en la tarjeta verde: cambia el saldo principal, pero no la lista.
+- [ ] AA4. Una transferencia de Trade Republic a la común se ve con cualquiera de las dos marcada.
+- [ ] AA5. Cierra la app del todo y ábrela: la selección se conserva.
+- [ ] AA6. Desmárcalo todo: sale «No hay movimientos de las cuentas elegidas.» y el botón «Mostrar todas las cuentas» lo recupera.
+- [ ] AA7. En un mes pasado, la tarjeta muestra el saldo al cierre de ese mes, como antes.
+
 ---
 
 ## Resultados y problemas encontrados

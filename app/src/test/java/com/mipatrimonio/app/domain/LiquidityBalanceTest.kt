@@ -7,7 +7,6 @@ import com.mipatrimonio.app.data.sync.mapInvestmentCashFlows
 import com.mipatrimonio.app.data.sync.publishedAccountBalance
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.MovementsBalanceCalculator
-import com.mipatrimonio.app.domain.calc.MovementsCalculationMode
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.StatsCalculator
 import com.mipatrimonio.app.domain.model.Account
@@ -30,14 +29,9 @@ class LiquidityBalanceTest {
         val liquidity = mapLiquidityMovements(remote, listOf(account)).entries
         assertEquals(94_000L, BalanceCalculator.balance(account, emptyList(), emptyList(), today, liquidity))
         assertEquals(94_000L, MovementsBalanceCalculator.calculate(
-            listOf(account), emptyList(), emptyList(), YearMonth.from(today), "EUR",
-            MovementsCalculationMode.SALDO_ACTUAL, true, false, false, today, liquidity,
+            listOf(account), emptyList(), emptyList(), YearMonth.from(today), "EUR", today, liquidity,
         ))
         assertEquals(94_000L, publishedAccountBalance(account, emptyList(), emptyList(), remote, listOf(account), today))
-        assertEquals(0L, MovementsBalanceCalculator.calculate(
-            listOf(account), emptyList(), emptyList(), YearMonth.from(today), "EUR",
-            MovementsCalculationMode.GASTOS_MENSUALES, true, false, false, today, liquidity,
-        ))
         assertEquals(0L, StatsCalculator.totals(emptyList(), "EUR", today..today, today).expenseMinor)
         val budget = Budget("b1", null, BudgetPeriod.MENSUAL, 50_000, "EUR", false)
         assertEquals(0L, BudgetCalculator.status(budget, emptyList(), emptyList(), today, today).spentMinor)
