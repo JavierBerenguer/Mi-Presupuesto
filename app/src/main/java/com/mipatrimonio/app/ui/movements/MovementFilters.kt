@@ -56,6 +56,22 @@ sealed interface MovementItem {
 
 }
 
+internal fun movementAccountIds(item: MovementItem): Set<String> = when (item) {
+    is MovementItem.Tx -> buildSet {
+        add(item.transaction.accountId)
+        item.groupChildren.mapTo(this, Transaction::accountId)
+    }
+    is MovementItem.Move -> setOf(item.transfer.fromAccountId, item.transfer.toAccountId)
+    is MovementItem.Liquidity -> setOf(item.localAccountId)
+}
+
+internal fun visibleAccountChoices(accounts: List<Account>, items: List<MovementItem>): List<Account> {
+    val accountIdsWithMovements = items.flatMapTo(hashSetOf(), ::movementAccountIds)
+    return accounts.filter { account ->
+        (!account.archived && account.useInApp) || account.id in accountIdsWithMovements
+    }
+}
+
 data class MovementFilters(
     val query: String = "",
     val kind: KindFilter = KindFilter.TODOS,

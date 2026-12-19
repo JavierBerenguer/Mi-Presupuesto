@@ -9,13 +9,6 @@ import com.mipatrimonio.app.domain.model.movementStatus
 import java.time.LocalDate
 import java.time.YearMonth
 
-enum class MovementsCalculationMode {
-    SALDO_ACTUAL,
-    SALDO_MENSUAL,
-    GASTOS_MENSUALES,
-    INGRESOS_MENSUALES,
-}
-
 object MovementsBalanceCalculator {
     fun calculate(
         includedAccounts: List<Account>,
@@ -23,66 +16,23 @@ object MovementsBalanceCalculator {
         transfers: List<Transfer>,
         selectedMonth: YearMonth,
         baseCurrency: String,
-        mode: MovementsCalculationMode,
-        dailyBalance: Boolean,
-        hideFuture: Boolean,
-        ignoreTransfers: Boolean,
         today: LocalDate,
         liquidityMovements: List<LiquidityMovement> = emptyList(),
     ): Long {
         if (includedAccounts.isEmpty()) return 0L
         val includedById = includedAccounts.associateBy(Account::id)
-        val firstDay = selectedMonth.atDay(1)
-        val endDay = selectedMonth.atEndOfMonth()
-        val excludesFuture = dailyBalance || hideFuture
-        val monthlyEndDay = if (
-            excludesFuture && movementStatus(endDay, today) == MovementStatus.PREVISTO
-        ) today else endDay
-
-        return when (mode) {
-            MovementsCalculationMode.SALDO_ACTUAL -> {
-                val cutoff = if (hideFuture || dailyBalance) minOf(endDay, today) else endDay
-                var total = includedAccounts
-                    .filter { it.currency == baseCurrency }
-                    .fold(0L) { sum, account -> Math.addExact(sum, account.initialBalanceMinor) }
-                total = addTransactionEffect(total, transactions, includedById, baseCurrency) {
-                    movementStatus(it.date, cutoff) == MovementStatus.EJECUTADO
-                }
-                total = addTransferEffect(total, transfers, includedById, baseCurrency) {
-                    movementStatus(it.date, cutoff) == MovementStatus.EJECUTADO
-                }
-                total = addLiquidityEffect(total, liquidityMovements, includedById.keys) {
-                    movementStatus(it.date, cutoff) == MovementStatus.EJECUTADO
-                }
-                total
-            }
-
-            MovementsCalculationMode.SALDO_MENSUAL -> {
-                if (monthlyEndDay < firstDay) return 0L
-                var total = addTransactionEffect(0L, transactions, includedById, baseCurrency) {
-                    it.date in firstDay..monthlyEndDay
-                }
-                // En saldo actual se conservan siempre las transferencias: mueven dinero real.
-                if (!ignoreTransfers) {
-                    total = addTransferEffect(total, transfers, includedById, baseCurrency) {
-                        it.date in firstDay..monthlyEndDay
-                    }
-                }
-                total = addLiquidityEffect(total, liquidityMovements, includedById.keys) {
-                    it.date in firstDay..monthlyEndDay
-                }
-                total
-            }
-
-            MovementsCalculationMode.GASTOS_MENSUALES -> sumTransactions(
-                TransactionGroups.netForStatistics(transactions), includedById, baseCurrency,
-                TransactionType.GASTO, firstDay, monthlyEndDay,
-            )
-
-            MovementsCalculationMode.INGRESOS_MENSUALES -> sumTransactions(
-                TransactionGroups.netForStatistics(transactions), includedById, baseCurrency,
-                TransactionType.INGRESO, firstDay, monthlyEndDay,
-            )
+        val cutoff = minOf(selectedMonth.atEndOfMonth(), today)
+        var total = includedAccounts
+            .filter { it.currency == baseCurrency }
+            .fold(0L) { sum, account -> Math.addExact(sum, account.initialBalanceMinor) }
+        total = addTransactionEffect(total, transactions, includedById, baseCurrency) {
+            movementStatus(it.date, cutoff) == MovementStatus.EJECUTADO
+        }
+        total = addTransferEffect(total, transfers, includedById, baseCurrency) {
+            movementStatus(it.date, cutoff) == MovementStatus.EJECUTADO
+        }
+        return addLiquidityEffect(total, liquidityMovements, includedById.keys) {
+            movementStatus(it.date, cutoff) == MovementStatus.EJECUTADO
         }
     }
 
@@ -119,21 +69,4 @@ object MovementsBalanceCalculator {
         result
     }
 
-    private fun sumTransactions(
-        transactions: List<Transaction>,
-        includedById: Map<String, Account>,
-        baseCurrency: String,
-        type: TransactionType,
-        firstDay: LocalDate,
-        endDay: LocalDate,
-    ): Long {
-        if (endDay < firstDay) return 0L
-        return transactions.fold(0L) { total, transaction ->
-            val account = includedById[transaction.accountId]
-            if (
-                transaction.type != type || transaction.date !in firstDay..endDay ||
-                transaction.currency != baseCurrency || account?.currency != baseCurrency
-            ) total else Math.addExact(total, transaction.amountMinor)
-        }
-    }
 }

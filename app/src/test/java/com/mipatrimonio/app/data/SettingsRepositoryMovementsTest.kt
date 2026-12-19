@@ -1,6 +1,5 @@
 package com.mipatrimonio.app.data
 
-import com.mipatrimonio.app.domain.calc.MovementsCalculationMode
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -20,31 +19,45 @@ class SettingsRepositoryMovementsTest {
     val settingsRule = SettingsStoreRule()
 
     @Test
-    fun `valores por defecto y persistencia de ajustes de movimientos`() = runTest {
+    fun `cuentas visibles tienen valores por defecto y persistencia atomica`() = runTest {
         val repository = settingsRule.repository
         val defaults = repository.settings.first()
         assertTrue(defaults.movementsIncludedAccountIds.isEmpty())
         assertTrue(defaults.movementsAllAccounts)
-        assertEquals(MovementsCalculationMode.SALDO_ACTUAL, defaults.movementsCalculationMode)
-        assertTrue(defaults.movementsDailyBalance)
-        assertFalse(defaults.movementsHideFuture)
-        assertFalse(defaults.movementsIgnoreTransfers)
+        assertTrue(defaults.movementsVisibleAllAccounts)
+        assertTrue(defaults.movementsVisibleAccountIds.isEmpty())
 
-        repository.setMovementsIncludedAccountIds(setOf("a", "b"))
+        repository.setMovementsVisibleAccounts(false, setOf("a", "b"))
+        repository.setMovementsIncludedAccountIds(setOf("c"))
         repository.setMovementsAllAccounts(false)
-        repository.setMovementsCalculationMode(MovementsCalculationMode.INGRESOS_MENSUALES)
-        repository.setMovementsDailyBalance(false)
-        repository.setMovementsHideFuture(true)
-        repository.setMovementsIgnoreTransfers(true)
 
-        val persisted = settingsRule.reopen().settings.first {
-            it.movementsCalculationMode == MovementsCalculationMode.INGRESOS_MENSUALES
-        }
-        assertEquals(setOf("a", "b"), persisted.movementsIncludedAccountIds)
+        val persisted = settingsRule.reopen().settings.first { !it.movementsVisibleAllAccounts && !it.movementsAllAccounts }
+        assertEquals(setOf("a", "b"), persisted.movementsVisibleAccountIds)
+        assertEquals(setOf("c"), persisted.movementsIncludedAccountIds)
         assertFalse(persisted.movementsAllAccounts)
-        assertFalse(persisted.movementsDailyBalance)
-        assertTrue(persisted.movementsHideFuture)
-        assertTrue(persisted.movementsIgnoreTransfers)
+    }
+
+    @Test
+    fun `copia omite ajustes antiguos y cuentas visibles y restaura legado sin efecto`() = runTest {
+        val repository = settingsRule.repository
+        repository.setMovementsVisibleAccounts(false, setOf("a"))
+        val exported = repository.exportForBackup()
+        val excluded = setOf(
+            "movements_calculation_mode", "movements_daily_balance", "movements_hide_future",
+            "movements_ignore_transfers", "movements_visible_all_accounts", "movements_visible_account_ids",
+        )
+        assertTrue(exported.keys.intersect(excluded).isEmpty())
+
+        repository.applyBackup(mapOf(
+            "movements_calculation_mode" to "INGRESOS_MENSUALES",
+            "movements_daily_balance" to false,
+            "movements_hide_future" to true,
+            "movements_ignore_transfers" to true,
+        ))
+
+        val afterLegacyRestore = repository.settings.first()
+        assertFalse(afterLegacyRestore.movementsVisibleAllAccounts)
+        assertEquals(setOf("a"), afterLegacyRestore.movementsVisibleAccountIds)
     }
 
     @Test
