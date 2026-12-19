@@ -3,6 +3,8 @@ package com.mipatrimonio.app.ui.movements
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.NotificationRecordEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
@@ -16,7 +18,6 @@ import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.model.Transfer
-import com.mipatrimonio.app.domain.calc.MovementsCalculationMode
 import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
 import com.mipatrimonio.app.domain.notifications.NotificationTemplate
 import com.mipatrimonio.app.domain.notifications.NotificationTemplateJson
@@ -33,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -64,10 +66,7 @@ class MovementsViewModelTest {
         settings.setHideAmounts(false)
         settings.setMovementsIncludedAccountIds(emptySet())
         settings.setMovementsAllAccounts(true)
-        settings.setMovementsCalculationMode(MovementsCalculationMode.SALDO_ACTUAL)
-        settings.setMovementsDailyBalance(true)
-        settings.setMovementsHideFuture(false)
-        settings.setMovementsIgnoreTransfers(false)
+        settings.setMovementsVisibleAccounts(true, emptySet())
     }
 
     @After
@@ -129,6 +128,32 @@ class MovementsViewModelTest {
         assertEquals("target", (returned.visibleItems.single() as MovementItem.Tx).transaction.id)
     }
 
+    @Test
+    fun `mes anterior calcula saldo a cierre y cuentas visibles no lo cambian`() = runTest {
+        val today = LocalDate.of(2026, 6, 15)
+        val currentMonth = YearMonth.from(today)
+        val previousMonth = currentMonth.minusMonths(1)
+        ledger.saveAccount(Account("a", "Cuenta", AccountType.CORRIENTE, "EUR", 1_000, false, 1))
+        ledger.saveTransaction(
+            tx("previous", TransactionType.INGRESO, 100, previousMonth.atDay(10), TransactionSource.MANUAL),
+        )
+        ledger.saveTransaction(
+            tx("current", TransactionType.INGRESO, 200, today, TransactionSource.MANUAL),
+        )
+        val viewModel = MovementsViewModel(ledger, settings, today = { today })
+        viewModel.setMonth(currentMonth)
+        assertEquals(1_300L, viewModel.uiState.first { it.selectedMonth == currentMonth }.balanceMinor)
+
+        viewModel.previousMonth()
+        val previous = viewModel.uiState.first { it.selectedMonth == previousMonth }
+        assertEquals(1_100L, previous.balanceMinor)
+        assertEquals("previous", (previous.visibleItems.single() as MovementItem.Tx).transaction.id)
+
+        viewModel.setAllVisibleAccounts(false)
+        val hidden = viewModel.uiState.first { !it.visibleAllAccounts && it.visibleItems.isEmpty() }
+        assertEquals(1_100L, hidden.balanceMinor)
+    }
+
     @Test fun `saldo actual resta pendiente sin anadir filas`() = runTest {
         val today = LocalDate.now()
         val account = Account("a", "Cuenta", AccountType.CORRIENTE, "EUR", 100_00, false, 1,
@@ -166,45 +191,130 @@ class MovementsViewModelTest {
     }
 
     @Test
-    fun `calcula saldo con cuentas incluidas y persiste todas las opciones`() = runTest {
+    fun `cuentas visibles filtran lista y saldo diario sin cambiar saldo principal`() = runTest {
         val today = LocalDate.now()
         ledger.saveAccount(Account("a", "Incluida", AccountType.CORRIENTE, "EUR", 1_000, false, 1))
         ledger.saveAccount(Account("b", "Excluida", AccountType.CORRIENTE, "EUR", 9_000, false, 2))
-        ledger.saveTransaction(tx("income", TransactionType.INGRESO, 500, today, TransactionSource.MANUAL))
+        ledger.saveTransaction(tx("income", TransactionType.INGRESO, 500, today, TransactionSource.MANUAL, "a"))
+        ledger.saveTransaction(tx("expense", TransactionType.GASTO, 200, today, TransactionSource.MANUAL, "b"))
         settings.setMovementsIncludedAccountIds(setOf("a"))
         settings.setMovementsAllAccounts(false)
         val viewModel = MovementsViewModel(ledger, settings)
 
-        val initial = viewModel.uiState.first { !it.isLoading && it.balanceMinor == 1_500L }
+        val initial = viewModel.uiState.first { !it.isLoading && it.visibleItems.size == 2 }
+        assertEquals(1_500L, initial.balanceMinor)
         assertEquals(setOf("a"), initial.includedAccountIds)
+        assertEquals(300L, initial.dayGroups.single().balanceMinor)
 
-        viewModel.setCalculationMode(MovementsCalculationMode.INGRESOS_MENSUALES)
-        viewModel.setDailyBalance(false)
-        viewModel.setHideFuture(true)
-        viewModel.setIgnoreTransfers(true)
+        viewModel.setAllVisibleAccounts(false)
+        viewModel.uiState.first { !it.visibleAllAccounts && it.visibleAccountIds.isEmpty() }
+        viewModel.toggleVisibleAccount("b")
+        val onlyB = viewModel.uiState.first { !it.visibleAllAccounts && it.visibleItems.size == 1 }
+        assertEquals("expense", (onlyB.visibleItems.single() as MovementItem.Tx).transaction.id)
+        assertEquals(-200L, onlyB.dayGroups.single().balanceMinor)
+        assertEquals(1_500L, onlyB.balanceMinor)
 
-        val updated = viewModel.uiState.first {
-            it.calculationMode == MovementsCalculationMode.INGRESOS_MENSUALES &&
-                !it.dailyBalance && it.hideFuture && it.ignoreTransfers
-        }
-        assertEquals(500L, updated.balanceMinor)
+        viewModel.setQuery("Incluida")
+        assertTrue(viewModel.uiState.first { it.filters.query == "Incluida" }.allFilteredItemsHiddenByAccounts)
+        viewModel.setQuery("")
+        viewModel.uiState.first { it.filters.query.isEmpty() && it.visibleItems.size == 1 }
+
+        settings.setMovementsIncludedAccountIds(setOf("b"))
+        val changedBalanceAccounts = viewModel.uiState.first { it.balanceMinor == 8_800L }
+        assertEquals(listOf("expense"), changedBalanceAccounts.visibleItems.map { (it as MovementItem.Tx).transaction.id })
     }
 
     @Test
-    fun `ocultar futuros los elimina antes de agrupar`() = runTest {
-        // Fecha fija: con LocalDate.now() el último día del mes «mañana» cae en otro mes.
+    fun `ajustes antiguos no alteran saldo fijo ni ocultan futuros de la lista`() = runTest {
         val today = LocalDate.of(2026, 6, 15)
         val future = today.plusDays(1)
-        ledger.saveAccount(Account("a", "Cuenta", AccountType.CORRIENTE, "EUR", 0, false, 1))
+        ledger.saveAccount(Account("a", "Cuenta", AccountType.CORRIENTE, "EUR", 1_000, false, 1))
         ledger.saveTransaction(tx("today", TransactionType.INGRESO, 100, today, TransactionSource.MANUAL))
         ledger.saveTransaction(tx("future", TransactionType.INGRESO, 900, future, TransactionSource.RECURRENTE))
+        settingsRule.edit {
+            this[stringPreferencesKey("movements_calculation_mode")] = "INGRESOS_MENSUALES"
+            this[booleanPreferencesKey("movements_daily_balance")] = false
+            this[booleanPreferencesKey("movements_hide_future")] = true
+            this[booleanPreferencesKey("movements_ignore_transfers")] = true
+        }
         val viewModel = MovementsViewModel(ledger, settings) { today }
         viewModel.setMonth(YearMonth.from(future))
-        viewModel.setHideFuture(true)
 
-        val state = viewModel.uiState.first { it.hideFuture && it.visibleItems.size == 1 }
-        assertEquals("today", (state.visibleItems.single() as MovementItem.Tx).transaction.id)
-        assertEquals(100L, state.balanceMinor)
+        val state = viewModel.uiState.first { it.visibleItems.size == 2 }
+        assertEquals(1_100L, state.balanceMinor)
+        assertEquals(setOf("today", "future"), state.visibleItems.map { (it as MovementItem.Tx).transaction.id }.toSet())
+    }
+
+    @Test fun `transiciones normalizan todas vacia e identificadores inexistentes`() = runTest {
+        val today = LocalDate.now()
+        ledger.saveAccount(Account("a", "A", AccountType.CORRIENTE, "EUR", 0, false, 1))
+        ledger.saveAccount(Account("b", "B", AccountType.CORRIENTE, "EUR", 0, false, 2))
+        ledger.saveAccount(Account("c", "C", AccountType.CORRIENTE, "EUR", 0, false, 3))
+        ledger.saveTransaction(tx("a1", TransactionType.INGRESO, 10, today, TransactionSource.MANUAL, "a"))
+        ledger.saveTransaction(tx("b1", TransactionType.INGRESO, 20, today, TransactionSource.MANUAL, "b"))
+        ledger.saveTransaction(tx("c1", TransactionType.INGRESO, 30, today, TransactionSource.MANUAL, "c"))
+        val viewModel = MovementsViewModel(ledger, settings)
+        viewModel.uiState.first { it.visibleItems.size == 3 }
+
+        settings.setMovementsVisibleAccounts(false, setOf("a", "b"))
+        val several = viewModel.uiState.first { !it.visibleAllAccounts && it.visibleAccountIds.size == 2 }
+        assertEquals(2, several.visibleItems.size)
+        viewModel.setAllVisibleAccounts(true)
+        viewModel.uiState.first { it.visibleAllAccounts }
+
+        viewModel.toggleVisibleAccount("a")
+        val withoutA = viewModel.uiState.first { !it.visibleAllAccounts && it.visibleAccountIds == setOf("b", "c") }
+        assertEquals(setOf("b1", "c1"), withoutA.visibleItems.map { (it as MovementItem.Tx).transaction.id }.toSet())
+        viewModel.toggleVisibleAccount("a")
+        assertTrue(viewModel.uiState.first { it.visibleAllAccounts }.visibleAllAccounts)
+
+        viewModel.setAllVisibleAccounts(false)
+        val none = viewModel.uiState.first { !it.visibleAllAccounts && it.visibleAccountIds.isEmpty() }
+        assertTrue(none.visibleItems.isEmpty())
+        assertTrue(none.allFilteredItemsHiddenByAccounts)
+
+        settings.setMovementsVisibleAccounts(false, setOf("missing"))
+        val recovered = viewModel.uiState.first { it.visibleAllAccounts }
+        assertEquals(3, recovered.visibleItems.size)
+
+        ledger.saveAccount(Account("d", "D", AccountType.CORRIENTE, "EUR", 0, false, 4))
+        ledger.saveTransaction(tx("d1", TransactionType.INGRESO, 40, today, TransactionSource.MANUAL, "d"))
+        assertEquals(4, viewModel.uiState.first { it.visibleItems.size == 4 }.visibleItems.size)
+    }
+
+    @Test fun `transferencia y grupo son visibles desde cualquiera de sus cuentas`() = runTest {
+        val today = LocalDate.now()
+        ledger.saveAccount(Account("a", "A", AccountType.CORRIENTE, "EUR", 0, false, 1))
+        ledger.saveAccount(Account("b", "B", AccountType.CORRIENTE, "EUR", 0, false, 2))
+        ledger.saveTransaction(tx("parent", TransactionType.GASTO, 50, today, TransactionSource.MANUAL, "a"))
+        ledger.saveTransaction(
+            tx("child", TransactionType.INGRESO, 10, today, TransactionSource.MANUAL, "b")
+                .copy(groupParentId = "parent"),
+        )
+        ledger.saveTransfer(Transfer("move", "a", "b", 5, 5, today, "", 1))
+        settings.setMovementsVisibleAccounts(false, setOf("b"))
+
+        val state = MovementsViewModel(ledger, settings).uiState.first { it.visibleItems.size == 2 }
+        assertTrue(state.visibleItems.any { it is MovementItem.Move })
+        assertEquals(1, state.visibleItems.filterIsInstance<MovementItem.Tx>().single().groupChildren.size)
+        assertEquals(-40L, state.dayGroups.single().balanceMinor)
+
+        settings.setMovementsVisibleAccounts(false, setOf("a"))
+        val fromOrigin = MovementsViewModel(ledger, settings).uiState.first { it.visibleItems.size == 2 }
+        assertTrue(fromOrigin.visibleItems.any { it is MovementItem.Move })
+    }
+
+    @Test fun `dialogo incluye inactivas solo cuando tienen movimientos`() = runTest {
+        val today = LocalDate.now()
+        ledger.saveAccount(Account("active", "Activa", AccountType.CORRIENTE, "EUR", 0, false, 1))
+        ledger.saveAccount(Account("archived", "Archivada", AccountType.CORRIENTE, "EUR", 0, false, 2))
+        ledger.saveAccount(Account("unused", "Sin uso", AccountType.CORRIENTE, "EUR", 0, false, 3, useInApp = false))
+        ledger.saveTransaction(tx("old", TransactionType.GASTO, 10, today, TransactionSource.MANUAL, "archived"))
+        ledger.setAccountArchived("archived", true)
+
+        val state = MovementsViewModel(ledger, settings).uiState.first { !it.isLoading }
+        assertEquals(setOf("active", "archived"), state.visibleAccounts.map(Account::id).toSet())
+        assertFalse(state.visibleAccounts.any { it.id == "unused" })
     }
 
     @Test fun `grupo oculta hijos muestra neto y seleccion permite agrupar y desagrupar`() = runTest {
@@ -254,6 +364,12 @@ class MovementsViewModelTest {
         assertEquals(2, failed.visibleItems.size)
     }
 
-    private fun tx(id: String, type: TransactionType, amount: Long, date: LocalDate, source: TransactionSource) =
-        Transaction(id, type, amount, "EUR", date, "a", null, "", "", "", source, 1, 1)
+    private fun tx(
+        id: String,
+        type: TransactionType,
+        amount: Long,
+        date: LocalDate,
+        source: TransactionSource,
+        accountId: String = "a",
+    ) = Transaction(id, type, amount, "EUR", date, accountId, null, "", "", "", source, 1, 1)
 }

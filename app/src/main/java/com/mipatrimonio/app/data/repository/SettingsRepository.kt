@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mipatrimonio.app.domain.model.Currencies
-import com.mipatrimonio.app.domain.calc.MovementsCalculationMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -24,10 +23,8 @@ data class Settings(
     val netWorthIncludeAccounts: Boolean = true,
     val movementsIncludedAccountIds: Set<String> = emptySet(),
     val movementsAllAccounts: Boolean = true,
-    val movementsCalculationMode: MovementsCalculationMode = MovementsCalculationMode.SALDO_ACTUAL,
-    val movementsDailyBalance: Boolean = true,
-    val movementsHideFuture: Boolean = false,
-    val movementsIgnoreTransfers: Boolean = false,
+    val movementsVisibleAllAccounts: Boolean = true,
+    val movementsVisibleAccountIds: Set<String> = emptySet(),
     val tradeRepublicAccountId: String? = null,
     val categoryCatalogVersion: Int = 0,
     val pendingAutomationAlertsEnabled: Boolean = true,
@@ -49,10 +46,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val includeAccountsKey = booleanPreferencesKey("net_worth_include_accounts")
     private val movementsIncludedAccountIdsKey = stringSetPreferencesKey("movements_included_account_ids")
     private val movementsAllAccountsKey = booleanPreferencesKey("movements_all_accounts")
-    private val movementsCalculationModeKey = stringPreferencesKey("movements_calculation_mode")
-    private val movementsDailyBalanceKey = booleanPreferencesKey("movements_daily_balance")
-    private val movementsHideFutureKey = booleanPreferencesKey("movements_hide_future")
-    private val movementsIgnoreTransfersKey = booleanPreferencesKey("movements_ignore_transfers")
+    private val movementsVisibleAllAccountsKey = booleanPreferencesKey("movements_visible_all_accounts")
+    private val movementsVisibleAccountIdsKey = stringSetPreferencesKey("movements_visible_account_ids")
     private val tradeRepublicAccountIdKey = stringPreferencesKey("trade_republic_account_id")
     private val categoryCatalogVersionKey = intPreferencesKey("category_catalog_version")
     private val pendingAutomationAlertsEnabledKey = booleanPreferencesKey("pending_automation_alerts_enabled")
@@ -73,12 +68,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             netWorthIncludeAccounts = p[includeAccountsKey] ?: true,
             movementsIncludedAccountIds = p[movementsIncludedAccountIdsKey].orEmpty(),
             movementsAllAccounts = p[movementsAllAccountsKey] ?: true,
-            movementsCalculationMode = p[movementsCalculationModeKey]
-                ?.let { stored -> MovementsCalculationMode.entries.firstOrNull { it.name == stored } }
-                ?: MovementsCalculationMode.SALDO_ACTUAL,
-            movementsDailyBalance = p[movementsDailyBalanceKey] ?: true,
-            movementsHideFuture = p[movementsHideFutureKey] ?: false,
-            movementsIgnoreTransfers = p[movementsIgnoreTransfersKey] ?: false,
+            movementsVisibleAllAccounts = p[movementsVisibleAllAccountsKey] ?: true,
+            movementsVisibleAccountIds = p[movementsVisibleAccountIdsKey].orEmpty(),
             tradeRepublicAccountId = p[tradeRepublicAccountIdKey]?.takeIf(String::isNotBlank),
             categoryCatalogVersion = p[categoryCatalogVersionKey] ?: 0,
             pendingAutomationAlertsEnabled = p[pendingAutomationAlertsEnabledKey] ?: true,
@@ -116,20 +107,11 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         store.edit { it[movementsAllAccountsKey] = enabled }
     }
 
-    suspend fun setMovementsCalculationMode(mode: MovementsCalculationMode) {
-        store.edit { it[movementsCalculationModeKey] = mode.name }
-    }
-
-    suspend fun setMovementsDailyBalance(enabled: Boolean) {
-        store.edit { it[movementsDailyBalanceKey] = enabled }
-    }
-
-    suspend fun setMovementsHideFuture(enabled: Boolean) {
-        store.edit { it[movementsHideFutureKey] = enabled }
-    }
-
-    suspend fun setMovementsIgnoreTransfers(enabled: Boolean) {
-        store.edit { it[movementsIgnoreTransfersKey] = enabled }
+    suspend fun setMovementsVisibleAccounts(allAccounts: Boolean, accountIds: Set<String>) {
+        store.edit {
+            it[movementsVisibleAllAccountsKey] = allAccounts
+            it[movementsVisibleAccountIdsKey] = accountIds
+        }
     }
 
     suspend fun setTradeRepublicAccount(accountId: String) {
@@ -181,10 +163,6 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             "net_worth_include_accounts" to value.netWorthIncludeAccounts,
             "movements_included_account_ids" to value.movementsIncludedAccountIds.sorted(),
             "movements_all_accounts" to value.movementsAllAccounts,
-            "movements_calculation_mode" to value.movementsCalculationMode.name,
-            "movements_daily_balance" to value.movementsDailyBalance,
-            "movements_hide_future" to value.movementsHideFuture,
-            "movements_ignore_transfers" to value.movementsIgnoreTransfers,
             "trade_republic_account_id" to value.tradeRepublicAccountId,
             "category_catalog_version" to value.categoryCatalogVersion,
             "pending_automation_alerts_enabled" to value.pendingAutomationAlertsEnabled,
@@ -202,10 +180,6 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
                 preferences[movementsIncludedAccountIdsKey] = it.toSet()
             }
             (values["movements_all_accounts"] as? Boolean)?.let { preferences[movementsAllAccountsKey] = it }
-            (values["movements_calculation_mode"] as? String)?.let { preferences[movementsCalculationModeKey] = it }
-            (values["movements_daily_balance"] as? Boolean)?.let { preferences[movementsDailyBalanceKey] = it }
-            (values["movements_hide_future"] as? Boolean)?.let { preferences[movementsHideFutureKey] = it }
-            (values["movements_ignore_transfers"] as? Boolean)?.let { preferences[movementsIgnoreTransfersKey] = it }
             if (values.containsKey("trade_republic_account_id")) {
                 preferences[tradeRepublicAccountIdKey] = (values["trade_republic_account_id"] as? String).orEmpty()
             }

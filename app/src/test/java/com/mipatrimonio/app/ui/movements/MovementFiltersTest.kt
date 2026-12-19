@@ -7,14 +7,25 @@ import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.model.Transfer
-import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.domain.model.InvestmentKind
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MovementFiltersTest {
+    @Test
+    fun `liquidez se asocia a su cuenta local para la visibilidad`() {
+        val movement = SyncMovimientoEntity(
+            "liquidity", "profile", "product", LocalDate.of(2026, 3, 1).toEpochDay(),
+            "compra", "1", 100L, null, "remote-account", "escritorio", null, null,
+            "2026-03-01T00:00:00Z",
+        )
+        val item = MovementItem.Liquidity(movement, "Fondo", "local-account", -100L)
+
+        assertEquals(setOf("local-account"), movementAccountIds(item))
+    }
     private val accounts = listOf(
         Account("a1", "Banco Santander", AccountType.CORRIENTE, "EUR", 0, false, 0),
         Account("a2", "Efectivo", AccountType.EFECTIVO, "EUR", 0, false, 0),

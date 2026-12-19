@@ -3,7 +3,6 @@ package com.mipatrimonio.app.domain
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.MovementsBalanceCalculator
-import com.mipatrimonio.app.domain.calc.MovementsCalculationMode
 import com.mipatrimonio.app.domain.calc.StatsCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
@@ -43,13 +42,13 @@ class FinancialGroupingCalculatorsTest {
         assertEquals(0L, monthlyStatistics(transactions, categories, "EUR", YearMonth.from(childDate), StatisticsKind.INGRESOS, childDate.plusMonths(1)).totalMinor)
     }
 
-    @Test fun `modos mensuales netean pero saldos conservan caja`() {
-        fun calculate(mode: MovementsCalculationMode) = MovementsBalanceCalculator.calculate(
-            accounts, transactions, emptyList(), YearMonth.from(parentDate), "EUR", mode,
-            dailyBalance = false, hideFuture = false, ignoreTransfers = false, today = parentDate.plusMonths(2),
+    @Test fun `saldo conserva caja aunque los apuntes esten agrupados`() {
+        assertEquals(
+            -2000L,
+            MovementsBalanceCalculator.calculate(
+                accounts, transactions, emptyList(), YearMonth.from(childDate), "EUR", childDate.plusMonths(1),
+            ),
         )
-        assertEquals(2000L, calculate(MovementsCalculationMode.GASTOS_MENSUALES))
-        assertEquals(-4000L, calculate(MovementsCalculationMode.SALDO_MENSUAL))
         val loose = transactions.map { it.copy(groupParentId = null) }
         accounts.forEach { account ->
             assertEquals(

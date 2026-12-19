@@ -31,7 +31,6 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -48,6 +47,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -76,7 +76,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.Account
-import com.mipatrimonio.app.domain.calc.MovementsCalculationMode
 import com.mipatrimonio.app.domain.calc.TransactionGroups
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.ui.common.CategoryIconBadge
@@ -120,7 +119,7 @@ fun MovementsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showFilters by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
-    var showCalculation by remember { mutableStateOf(false) }
+    var showVisibleAccounts by remember { mutableStateOf(false) }
     var showAccountSelection by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<MovementItem?>(null) }
     var pendingUngroup by remember { mutableStateOf<String?>(null) }
@@ -155,7 +154,8 @@ fun MovementsScreen(
             } else {
                 MovementHeader(
                     onSearch = { showSearch = !showSearch },
-                    onCalculation = { showCalculation = true },
+                    onVisibleAccounts = { showVisibleAccounts = true },
+                    accountsFiltered = !state.visibleAllAccounts,
                     onFilters = { showFilters = true },
                 )
             }
@@ -186,7 +186,6 @@ fun MovementsScreen(
                 balanceMinor = state.balanceMinor,
                 baseCurrency = state.baseCurrency,
                 hideAmounts = state.hideAmounts,
-                calculationMode = state.calculationMode,
                 roundUpPendingMinor = state.roundUpPendingMinor,
                 onClick = { showAccountSelection = true },
             )
@@ -215,6 +214,12 @@ fun MovementsScreen(
                         icon = Icons.Outlined.ReceiptLong,
                         message = stringResource(R.string.mov_no_movements),
                     )
+                    state.allFilteredItemsHiddenByAccounts -> EmptyState(
+                        icon = Icons.Outlined.AccountBalanceWallet,
+                        message = stringResource(R.string.mov_no_visible_account_movements),
+                        actionLabel = stringResource(R.string.mov_show_all_accounts),
+                        onAction = { viewModel.setAllVisibleAccounts(true) },
+                    )
                     state.dayGroups.isEmpty() -> EmptyState(
                         icon = Icons.Outlined.Search,
                         message = stringResource(
@@ -229,9 +234,9 @@ fun MovementsScreen(
                         categories = state.categories,
                         baseCurrency = state.baseCurrency,
                         hideAmounts = state.hideAmounts,
-                        grayFuture = state.dailyBalance,
-                    onEditEntry = onEditEntry,
-                    onOpenInvestment = onOpenInvestment,
+                        grayFuture = true,
+                        onEditEntry = onEditEntry,
+                        onOpenInvestment = onOpenInvestment,
                         onDuplicate = viewModel::duplicate,
                         onDelete = { pendingDelete = it },
                         selectedIds = state.selectedIds,
@@ -258,17 +263,14 @@ fun MovementsScreen(
             onDismiss = { showFilters = false },
         )
     }
-    if (showCalculation) {
-        CalculationModeDialog(
-            mode = state.calculationMode,
-            dailyBalance = state.dailyBalance,
-            hideFuture = state.hideFuture,
-            ignoreTransfers = state.ignoreTransfers,
-            onModeChange = viewModel::setCalculationMode,
-            onDailyBalanceChange = viewModel::setDailyBalance,
-            onHideFutureChange = viewModel::setHideFuture,
-            onIgnoreTransfersChange = viewModel::setIgnoreTransfers,
-            onDismiss = { showCalculation = false },
+    if (showVisibleAccounts) {
+        VisibleAccountsDialog(
+            accounts = state.visibleAccounts,
+            allAccounts = state.visibleAllAccounts,
+            selectedAccountIds = state.visibleAccountIds,
+            onAllAccountsChange = viewModel::setAllVisibleAccounts,
+            onAccountToggle = viewModel::toggleVisibleAccount,
+            onDismiss = { showVisibleAccounts = false },
         )
     }
     pendingDelete?.let { item ->
@@ -319,7 +321,12 @@ private fun SelectionHeader(count: Int, onClose: () -> Unit, onGroup: () -> Unit
 private val kindOrder = listOf(KindFilter.TODOS, KindFilter.GASTOS, KindFilter.INGRESOS, KindFilter.TRANSFERENCIAS)
 
 @Composable
-private fun MovementHeader(onSearch: () -> Unit, onCalculation: () -> Unit, onFilters: () -> Unit) {
+private fun MovementHeader(
+    onSearch: () -> Unit,
+    onVisibleAccounts: () -> Unit,
+    accountsFiltered: Boolean,
+    onFilters: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -328,8 +335,15 @@ private fun MovementHeader(onSearch: () -> Unit, onCalculation: () -> Unit, onFi
         IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Search, stringResource(R.string.mov_search))
         }
-        IconButton(onClick = onCalculation, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Calculate, stringResource(R.string.mov_calculation_options))
+        IconButton(onClick = onVisibleAccounts, modifier = Modifier.size(48.dp)) {
+            Icon(
+                Icons.Outlined.AccountBalanceWallet,
+                stringResource(
+                    if (accountsFiltered) R.string.mov_choose_visible_accounts_filtered
+                    else R.string.mov_choose_visible_accounts
+                ),
+                tint = if (accountsFiltered) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+            )
         }
         IconButton(onClick = onFilters, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.FilterList, stringResource(R.string.mov_filters))
@@ -342,7 +356,6 @@ private fun BalanceBar(
     balanceMinor: Long,
     baseCurrency: String,
     hideAmounts: Boolean,
-    calculationMode: MovementsCalculationMode,
     roundUpPendingMinor: Long,
     onClick: () -> Unit,
 ) {
@@ -355,7 +368,7 @@ private fun BalanceBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(calculationModeLabel(calculationMode), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.mov_mode_current_balance), style = MaterialTheme.typography.labelLarge)
                 Text(stringResource(R.string.mov_balance_accounts_hint), style = MaterialTheme.typography.bodySmall)
                 if (roundUpPendingMinor > 0L) Text(
                     if (hideAmounts) stringResource(R.string.mov_round_up_included_hidden)
@@ -373,60 +386,31 @@ private fun BalanceBar(
 }
 
 @Composable
-private fun calculationModeLabel(mode: MovementsCalculationMode): String = stringResource(
-    when (mode) {
-        MovementsCalculationMode.SALDO_ACTUAL -> R.string.mov_mode_current_balance
-        MovementsCalculationMode.SALDO_MENSUAL -> R.string.mov_mode_monthly_balance
-        MovementsCalculationMode.GASTOS_MENSUALES -> R.string.mov_mode_monthly_expenses
-        MovementsCalculationMode.INGRESOS_MENSUALES -> R.string.mov_mode_monthly_income
-    },
-)
-
-@Composable
-private fun CalculationModeDialog(
-    mode: MovementsCalculationMode,
-    dailyBalance: Boolean,
-    hideFuture: Boolean,
-    ignoreTransfers: Boolean,
-    onModeChange: (MovementsCalculationMode) -> Unit,
-    onDailyBalanceChange: (Boolean) -> Unit,
-    onHideFutureChange: (Boolean) -> Unit,
-    onIgnoreTransfersChange: (Boolean) -> Unit,
+private fun VisibleAccountsDialog(
+    accounts: List<Account>,
+    allAccounts: Boolean,
+    selectedAccountIds: Set<String>,
+    onAllAccountsChange: (Boolean) -> Unit,
+    onAccountToggle: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.mov_calculation_title)) },
+        title = { Text(stringResource(R.string.mov_visible_accounts_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                MovementsCalculationMode.entries.forEach { option ->
+                ChoiceRow(
+                    label = stringResource(R.string.mov_all_accounts),
+                    selected = allAccounts,
+                    onClick = { onAllAccountsChange(!allAccounts) },
+                )
+                accounts.forEach { account ->
                     ChoiceRow(
-                        label = calculationModeLabel(option),
-                        selected = option == mode,
-                        radio = true,
-                        onClick = { onModeChange(option) },
+                        label = account.name,
+                        selected = allAccounts || account.id in selectedAccountIds,
+                        onClick = { onAccountToggle(account.id) },
                     )
                 }
-                ChoiceRow(
-                    label = stringResource(R.string.mov_daily_balance),
-                    selected = dailyBalance,
-                    onClick = { onDailyBalanceChange(!dailyBalance) },
-                )
-                ChoiceRow(
-                    label = stringResource(R.string.mov_hide_future),
-                    selected = hideFuture,
-                    onClick = { onHideFutureChange(!hideFuture) },
-                )
-                ChoiceRow(
-                    label = stringResource(R.string.mov_ignore_transfers),
-                    selected = ignoreTransfers,
-                    onClick = { onIgnoreTransfersChange(!ignoreTransfers) },
-                )
-                Text(
-                    stringResource(R.string.mov_ignore_transfers_current_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.mov_close)) } },
@@ -434,13 +418,12 @@ private fun CalculationModeDialog(
 }
 
 @Composable
-private fun ChoiceRow(label: String, selected: Boolean, radio: Boolean = false, onClick: () -> Unit) {
+private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (radio) RadioButton(selected = selected, onClick = onClick)
-        else Checkbox(checked = selected, onCheckedChange = { onClick() })
+        Checkbox(checked = selected, onCheckedChange = { onClick() })
         Text(label, modifier = Modifier.padding(start = 8.dp))
     }
 }

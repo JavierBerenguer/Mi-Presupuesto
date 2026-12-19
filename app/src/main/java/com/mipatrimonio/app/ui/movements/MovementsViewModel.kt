@@ -7,15 +7,12 @@ import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.mapLiquidityMovements
 import com.mipatrimonio.app.domain.calc.MovementsBalanceCalculator
-import com.mipatrimonio.app.domain.calc.MovementsCalculationMode
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
-import com.mipatrimonio.app.domain.model.MovementStatus
 import com.mipatrimonio.app.domain.model.InvestmentKind
-import com.mipatrimonio.app.domain.model.movementStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,11 +37,11 @@ data class MovementsUiState(
     val dayGroups: List<MovementDayGroup> = emptyList(),
     val hideAmounts: Boolean = false,
     val balanceMinor: Long = 0,
-    val calculationMode: MovementsCalculationMode = MovementsCalculationMode.SALDO_ACTUAL,
-    val dailyBalance: Boolean = true,
-    val hideFuture: Boolean = false,
-    val ignoreTransfers: Boolean = false,
     val includedAccountIds: Set<String> = emptySet(),
+    val visibleAccounts: List<Account> = emptyList(),
+    val visibleAllAccounts: Boolean = true,
+    val visibleAccountIds: Set<String> = emptySet(),
+    val allFilteredItemsHiddenByAccounts: Boolean = false,
     val selectedIds: Set<String> = emptySet(),
     val roundUpPendingMinor: Long = 0L,
 ) {
@@ -68,10 +65,8 @@ class MovementsViewModel(
         val transfers: List<com.mipatrimonio.app.domain.model.Transfer>,
         val includedAccountIds: Set<String>,
         val allAccounts: Boolean,
-        val calculationMode: MovementsCalculationMode,
-        val dailyBalance: Boolean,
-        val hideFuture: Boolean,
-        val ignoreTransfers: Boolean,
+        val visibleAllAccounts: Boolean,
+        val visibleAccountIds: Set<String>,
         val roundUpRecords: List<com.mipatrimonio.app.domain.notifications.NotificationRecord>,
         val roundUpStructures: List<com.mipatrimonio.app.domain.notifications.NotificationStructure>,
     )
@@ -128,10 +123,8 @@ class MovementsViewModel(
             transfers = ledgerData.transfers,
             includedAccountIds = currentSettings.movementsIncludedAccountIds,
             allAccounts = currentSettings.movementsAllAccounts,
-            calculationMode = currentSettings.movementsCalculationMode,
-            dailyBalance = currentSettings.movementsDailyBalance,
-            hideFuture = currentSettings.movementsHideFuture,
-            ignoreTransfers = currentSettings.movementsIgnoreTransfers,
+            visibleAllAccounts = currentSettings.movementsVisibleAllAccounts,
+            visibleAccountIds = currentSettings.movementsVisibleAccountIds,
             roundUpRecords = emptyList(),
             roundUpStructures = emptyList(),
         )
@@ -148,12 +141,15 @@ class MovementsViewModel(
             from = maxOf(currentFilters.from ?: month.atDay(1), month.atDay(1)),
             to = minOf(currentFilters.to ?: month.atEndOfMonth(), month.atEndOfMonth()),
         )
-        val itemsAllowedByFutureSetting = if (data.hideFuture) {
-            data.items.filter { movementStatus(it.date, currentDate) == MovementStatus.EJECUTADO }
-        } else {
-            data.items
+        val filteredItems = applyFilters(data.items, monthFilters, data.accounts, data.categories)
+        val existingAccountIds = data.accounts.mapTo(hashSetOf(), Account::id)
+        val storedVisibleIds = data.visibleAccountIds.intersect(existingAccountIds)
+        val effectiveAllVisible = data.visibleAllAccounts ||
+            (data.visibleAccountIds.isNotEmpty() && storedVisibleIds.isEmpty())
+        val visible = if (effectiveAllVisible) filteredItems else {
+            filteredItems.filter { item -> movementAccountIds(item).any(storedVisibleIds::contains) }
         }
-        val visible = applyFilters(itemsAllowedByFutureSetting, monthFilters, data.accounts, data.categories)
+        val visibleAccounts = visibleAccountChoices(data.accounts, data.items)
         val includedAccounts = if (data.allAccounts) {
             data.accounts.filter { !it.archived && it.useInApp }
         } else {
@@ -171,10 +167,6 @@ class MovementsViewModel(
             transfers = data.transfers,
             selectedMonth = month,
             baseCurrency = data.baseCurrency,
-            mode = data.calculationMode,
-            dailyBalance = data.dailyBalance,
-            hideFuture = data.hideFuture,
-            ignoreTransfers = data.ignoreTransfers,
             today = currentDate,
             liquidityMovements = data.items.filterIsInstance<MovementItem.Liquidity>().map {
                 com.mipatrimonio.app.domain.calc.LiquidityMovement(it.movement.id, it.localAccountId, it.date, it.effectMinor)
@@ -192,15 +184,15 @@ class MovementsViewModel(
             selectedMonth = month,
             dayGroups = groupMovementsByDay(visible, data.baseCurrency),
             hideAmounts = data.hideAmounts,
-            balanceMinor = if (data.calculationMode == MovementsCalculationMode.SALDO_ACTUAL)
-                Math.subtractExact(rawBalance, roundUpPending) else rawBalance,
-            calculationMode = data.calculationMode,
-            dailyBalance = data.dailyBalance,
-            hideFuture = data.hideFuture,
-            ignoreTransfers = data.ignoreTransfers,
+            balanceMinor = Math.subtractExact(rawBalance, roundUpPending),
             includedAccountIds = data.includedAccountIds,
+            visibleAccounts = visibleAccounts,
+            visibleAllAccounts = effectiveAllVisible,
+            visibleAccountIds = if (effectiveAllVisible) visibleAccounts.mapTo(linkedSetOf(), Account::id)
+                else storedVisibleIds,
+            allFilteredItemsHiddenByAccounts = filteredItems.isNotEmpty() && visible.isEmpty(),
             selectedIds = currentSelectedIds.intersect(data.transactions.mapTo(hashSetOf(), Transaction::id)),
-            roundUpPendingMinor = if (data.calculationMode == MovementsCalculationMode.SALDO_ACTUAL) roundUpPending else 0L,
+            roundUpPendingMinor = roundUpPending,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -288,20 +280,22 @@ class MovementsViewModel(
         runCatching { ledger.removeFromGroup(childId) }.onFailure { error.value = it.message }
     }
 
-    fun setCalculationMode(mode: MovementsCalculationMode) = updateSetting {
-        settings.setMovementsCalculationMode(mode)
+    fun setAllVisibleAccounts(enabled: Boolean) = updateSetting {
+        settings.setMovementsVisibleAccounts(enabled, emptySet())
     }
 
-    fun setDailyBalance(enabled: Boolean) = updateSetting {
-        settings.setMovementsDailyBalance(enabled)
-    }
-
-    fun setHideFuture(enabled: Boolean) = updateSetting {
-        settings.setMovementsHideFuture(enabled)
-    }
-
-    fun setIgnoreTransfers(enabled: Boolean) = updateSetting {
-        settings.setMovementsIgnoreTransfers(enabled)
+    fun toggleVisibleAccount(accountId: String) = updateSetting {
+        val state = uiState.value
+        val allChoiceIds = state.visibleAccounts.mapTo(linkedSetOf(), Account::id)
+        val selected = if (state.visibleAllAccounts) {
+            allChoiceIds - accountId
+        } else {
+            state.visibleAccountIds.toMutableSet().apply {
+                if (!add(accountId)) remove(accountId)
+            }
+        }
+        val selectsAll = allChoiceIds.isNotEmpty() && selected.containsAll(allChoiceIds)
+        settings.setMovementsVisibleAccounts(selectsAll, if (selectsAll) emptySet() else selected)
     }
 
     private fun updateSetting(update: suspend () -> Unit) {
