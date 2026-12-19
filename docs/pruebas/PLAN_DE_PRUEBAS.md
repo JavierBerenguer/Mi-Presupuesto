@@ -183,7 +183,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] Z7. **Sincronización** en modo avión › Sincronizar: el error sale en una ventana.
 
 ## AA. Cuentas visibles en Movimientos (T-131, 19/12)
-*Requisitos:* la versión que incluya T-131 (posterior a la v1.16.1).
+*Requisitos:* app **v1.17.0**.
 - [ ] AA1. El botón central de Movimientos (antes una calculadora) abre «Cuentas visibles», con «Todas las cuentas» y tus cuentas. Ya no hay modos de cálculo.
 - [ ] AA2. Desmarca «Todas», marca solo la común: la lista y el «Saldo del día» muestran solo lo suyo, el saldo de la tarjeta verde **no cambia** y el icono sale en color. Marca también Trade Republic: se ven las dos.
 - [ ] AA3. Cambia las cuentas en la tarjeta verde: cambia el saldo principal, pero no la lista.
