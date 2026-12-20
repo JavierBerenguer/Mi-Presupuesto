@@ -29,3 +29,6 @@ datos-privados/
 
 # Espacio de trabajo local (worktrees de Codex, parches, APKs entregados)
 .local/
+
+# Índice de CodeGraph (local)
+.codegraph/

@@ -1,0 +1,24 @@
+# CONTEXT.md — App Android Mi Patrimonio
+
+## Entradas
+- Ficha `../tareas/T-XXX.md` y `AGENTS.md` de esta carpeta.
+- Referencia: `docs/ESPECIFICACION.md` (solo la sección pertinente), `ARCHITECTURE.md`, `docs/tasks/COMMON.md` (lecciones de UI, tests, regex y codificación; léelo antes de tocar código).
+
+## Trabajo
+Kotlin + Compose en `app/src/main/java/com/mipatrimonio/app` (`domain/`, `data/`, `ui/`, `notifications/`).
+
+Decisiones vigentes:
+- `applicationId` `com.mipatrimonio.app`; minSdk 26, targetSdk 36, compileSdk 37. AGP 9 trae Kotlin: no apliques `kotlin-android`.
+- Dinero en `Long` de unidades menores; cálculos con `BigDecimal`. Saldos y posiciones derivados.
+- `allowBackup=false`; las copias son las cifradas de la app. Las notificaciones se interpretan sin depender del banco.
+- El porcentaje de patrimonio de una cuenta es retroactivo: se guardan importes reales.
+- Carga de datos gradual: sin conversores ni migraciones del histórico; la carga inicial no se toca.
+- Al cambiar una regla de datos, revisa `BackupValidator` y prueba la copia de extremo a extremo.
+
+## Salidas
+Código y pruebas en la rama `codex/t-xxx`; informe en `../tareas/T-XXX.report.md`.
+
+## Comprobación
+- `.\gradlew.bat testDebugUnitTest assembleDebug` desde la raíz de la app (no uses `-p` desde fuera: la ruta tiene espacios).
+- Tests con reloj y fechas fijas y almacenes propios; en cambios de riesgo, ejecuta la suite más de una vez.
+- Release: `versionCode` +1, `versionName` igual a la etiqueta, APK comprobado con `aapt2`.
