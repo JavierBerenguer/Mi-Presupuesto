@@ -40,7 +40,6 @@ import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
@@ -51,7 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-mdpi")
 class UiMutationApprovalTest {
     @get:Rule(order = 0)
     val settingsRule = SettingsStoreRule()
@@ -107,9 +106,9 @@ class UiMutationApprovalTest {
         compose.onNodeWithContentDescription("Categoría").performClick()
         compose.onNodeWithText("Alimentación").performClick()
         compose.onNodeWithText("Guardar").performClick()
-        compose.waitUntil(5_000) { closed.get() }
+        compose.waitDump { closed.get() }
 
-        val saved = runTest { withTimeout(5_000) { ledger.transactions.first { it.size == 1 }.single() } }
+        val saved = runBlocking { withTimeout(5_000) { ledger.transactions.first { it.size == 1 }.single() } }
         Aprobar.verificar(
             "movil_ui_gasto_anadir",
             linkedMapOf(
@@ -122,7 +121,7 @@ class UiMutationApprovalTest {
 
     @Test
     fun `edita y elimina un gasto mediante la interfaz`() {
-        runTest {
+        runBlocking {
             ledger.saveTransaction(
                 Transaction(
                     "gasto-ui", TransactionType.GASTO, 1_200L, "EUR", today,
@@ -160,20 +159,22 @@ class UiMutationApprovalTest {
         compose.onNodeWithContentDescription("Importe").performTextInput("19,90")
         compose.onNodeWithText("Guardar").performClick()
         compose.waitUntil(5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
             compose.onAllNodesWithText("Compra corregida").fetchSemanticsNodes().isNotEmpty()
         }
-        val edited = runTest {
+        val edited = runBlocking {
             withTimeout(5_000) {
                 ledger.transactions.first { rows -> rows.singleOrNull()?.description == "Compra corregida" }.single()
             }
         }
         val editedSnapshot = transactionSnapshot(edited)
 
+        compose.waitForContentDescription("Más opciones")
         compose.onAllNodesWithContentDescription("Más opciones").onFirst().performClick()
         compose.onNodeWithText("Eliminar").performClick()
         compose.onNodeWithText("Eliminar movimiento").assertIsDisplayed()
         compose.onNodeWithText("Eliminar").performClick()
-        runTest { withTimeout(5_000) { ledger.transactions.first { it.isEmpty() } } }
+        runBlocking { withTimeout(5_000) { ledger.transactions.first { it.isEmpty() } } }
 
         Aprobar.verificar(
             "movil_ui_gasto_editar_eliminar",
@@ -209,10 +210,10 @@ class UiMutationApprovalTest {
         compose.onNodeWithContentDescription("Título").performTextInput("Ahorro mensual")
         compose.onNodeWithContentDescription("Importe de origen").performTextInput("150")
         compose.onNodeWithText("Guardar").performClick()
-        compose.waitUntil(5_000) { closed.get() }
+        compose.waitDump { closed.get() }
 
-        val transfer = runTest { withTimeout(5_000) { ledger.transfers.first { it.size == 1 }.single() } }
-        val transactionCount = runTest { ledger.transactions.first().size }
+        val transfer = runBlocking { withTimeout(5_000) { ledger.transfers.first { it.size == 1 }.single() } }
+        val transactionCount = runBlocking { ledger.transactions.first().size }
         Aprobar.verificar(
             "movil_ui_transferencia_crear",
             linkedMapOf(
@@ -238,6 +239,7 @@ class UiMutationApprovalTest {
         }
 
         compose.waitUntil(5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
             compose.onAllNodesWithText("Crear presupuesto").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Presupuesto").assertIsDisplayed()
@@ -247,8 +249,9 @@ class UiMutationApprovalTest {
         compose.onNodeWithText("Importe").performTextInput("350")
         compose.onNodeWithText("Guardar").performClick()
 
-        val budget = runTest { withTimeout(5_000) { ledger.budgets.first { it.size == 1 }.single() } }
+        val budget = runBlocking { withTimeout(5_000) { ledger.budgets.first { it.size == 1 }.single() } }
         compose.waitUntil(5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
             compose.onAllNodesWithText("Comida mensual").fetchSemanticsNodes().isNotEmpty()
         }
         Aprobar.verificar(
@@ -296,7 +299,11 @@ class UiMutationApprovalTest {
         "origen" to value.source.name,
     )
 
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.waitDump(cond: () -> Boolean) {
+        waitUntil(5_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); cond() }
+    }
+
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.waitForContentDescription(value: String) {
-        waitUntil(5_000) { onAllNodesWithContentDescription(value).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(5_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); onAllNodesWithContentDescription(value).fetchSemanticsNodes().isNotEmpty() }
     }
 }

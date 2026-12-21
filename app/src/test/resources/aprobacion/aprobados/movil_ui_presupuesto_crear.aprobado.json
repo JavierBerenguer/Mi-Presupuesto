@@ -1,0 +1,19 @@
+{
+  "fila": {
+    "archivado": false,
+    "categorias": 0,
+    "divisa": "EUR",
+    "limiteMinor": 35000,
+    "nombre": "Comida mensual",
+    "periodo": "MENSUAL",
+    "umbralPct": 90
+  },
+  "textosVisibles": [
+    "Presupuesto",
+    "Nuevo presupuesto",
+    "Nombre",
+    "Importe",
+    "Guardar"
+  ],
+  "visibleTrasGuardar": "Comida mensual"
+}

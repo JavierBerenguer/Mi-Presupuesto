@@ -1,0 +1,9 @@
+[
+  {
+    "cuenta_id": "20000000-0000-0000-0000-000000000001",
+    "multiplicador": 2,
+    "pendiente_calculable_minor": 0,
+    "ultimo_estimado_minor": 1234,
+    "ultimo_real_minor": null
+  }
+]

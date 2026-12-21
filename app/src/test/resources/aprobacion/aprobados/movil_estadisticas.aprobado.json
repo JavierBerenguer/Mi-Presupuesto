@@ -1,0 +1,20 @@
+{
+  "anio": {
+    "balance_minor": -11000,
+    "excluidos": 0,
+    "gastos_minor": 11000,
+    "ingresos_minor": 0
+  },
+  "gasto_mes_por_categoria": [
+    {
+      "categoria_id": "80000000-0000-0000-0000-000000000001",
+      "importe_minor": 11000
+    }
+  ],
+  "mes": {
+    "balance_minor": -11000,
+    "excluidos": 0,
+    "gastos_minor": 11000,
+    "ingresos_minor": 0
+  }
+}

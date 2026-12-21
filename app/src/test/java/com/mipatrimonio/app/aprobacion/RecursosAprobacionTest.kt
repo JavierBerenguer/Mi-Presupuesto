@@ -59,7 +59,6 @@ class RecursosAprobacionTest {
               ],
               "z": 0
             }
-
             """.trimIndent() + "\n",
             Aprobar.textoJson(valor),
         )

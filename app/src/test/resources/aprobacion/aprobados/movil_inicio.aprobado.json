@@ -1,0 +1,24 @@
+{
+  "colchon": {
+    "gasto_total_medio_minor": 38,
+    "gasto_vida_medio_minor": 38,
+    "liquidez_minor": 392513,
+    "meses_invirtiendo": null,
+    "meses_sin_invertir": 10329.3
+  },
+  "cuentas": 3,
+  "gastos_mes_minor": 5500,
+  "ingresos_mes_minor": 0,
+  "inversiones": {
+    "ganancia_minor": 155561,
+    "tir": 0.3336,
+    "valor_minor": 99061
+  },
+  "invertido_mes_minor": 0,
+  "invertido_periodo_minor": 38000,
+  "liquidez_mostrada_minor": 442513,
+  "patrimonio_mostrado_minor": 541574,
+  "presupuesto_restante_minor": 44500,
+  "redondeo_pendiente_minor": 0,
+  "tasa_ahorro": null
+}
