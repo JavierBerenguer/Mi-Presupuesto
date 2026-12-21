@@ -1,0 +1,14 @@
+{
+  "dialogoConfirmacion": "Eliminar movimiento",
+  "filasTrasEliminar": 0,
+  "trasEditar": {
+    "categoriaId": "alimentacion",
+    "cuentaId": "cuenta-origen",
+    "descripcion": "Compra corregida",
+    "divisa": "EUR",
+    "fecha": "2026-12-15",
+    "importeMinor": 1990,
+    "origen": "MANUAL",
+    "tipo": "GASTO"
+  }
+}

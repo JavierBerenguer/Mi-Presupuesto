@@ -1,0 +1,104 @@
+{
+  "avisos": [
+    "Sin aportado: no entra en la rentabilidad de la cartera porque no tiene ninguna entrada de dinero ni aportado conocido"
+  ],
+  "clases": [
+    {
+      "clase": "Mercado Monetario",
+      "peso": 2.5994084453,
+      "valor_minor": 257500
+    },
+    {
+      "clase": "Renta variable",
+      "peso": 1.305700528,
+      "valor_minor": 129344
+    },
+    {
+      "clase": "Otros",
+      "peso": 0.7419670708,
+      "valor_minor": 73500
+    },
+    {
+      "clase": "Criptoactivos",
+      "peso": 0.5523566287,
+      "valor_minor": 54717
+    },
+    {
+      "clase": "RV Global",
+      "peso": 0.5451186643,
+      "valor_minor": 54000
+    }
+  ],
+  "generado": "2026-12-15T00:00:00",
+  "historial_puntos": 349,
+  "historial_ultimo": {
+    "fecha": "2026-12-15",
+    "inversion_minor": 99061
+  },
+  "moneda": "EUR",
+  "productos": [
+    {
+      "aportado_minor": 90000,
+      "ganancia_minor": 39344,
+      "id": "30000000-0000-0000-0000-000000000001",
+      "peso": 1.305700528,
+      "precio_minor": 16168,
+      "rentabilidad": 0.4372,
+      "tir": 0.8776,
+      "unidades": 8,
+      "valor_minor": 129344
+    },
+    {
+      "aportado_minor": 30000,
+      "ganancia_minor": 24000,
+      "id": "30000000-0000-0000-0000-000000000002",
+      "peso": 0.5451186643,
+      "precio_minor": null,
+      "rentabilidad": 0.8,
+      "tir": 0.6312,
+      "unidades": 5,
+      "valor_minor": 54000
+    },
+    {
+      "aportado_minor": 250000,
+      "ganancia_minor": 7500,
+      "id": "30000000-0000-0000-0000-000000000003",
+      "peso": 2.5994084453,
+      "precio_minor": null,
+      "rentabilidad": 0.03,
+      "tir": 0.0383,
+      "unidades": 0,
+      "valor_minor": 257500
+    },
+    {
+      "aportado_minor": 43500,
+      "ganancia_minor": 11217,
+      "id": "30000000-0000-0000-0000-000000000004",
+      "peso": 0.5523566287,
+      "precio_minor": 410000,
+      "rentabilidad": 0.2579,
+      "tir": 0.4246,
+      "unidades": 0.133457,
+      "valor_minor": 54717
+    },
+    {
+      "aportado_minor": 0,
+      "ganancia_minor": 73500,
+      "id": "30000000-0000-0000-0000-000000000005",
+      "peso": 0.7419670708,
+      "precio_minor": null,
+      "rentabilidad": 0,
+      "tir": null,
+      "unidades": 0,
+      "valor_minor": 73500
+    }
+  ],
+  "total": {
+    "aportado_minor": 413500,
+    "ganancia_minor": 82061,
+    "realizado_minor": 26025,
+    "rentabilidad": 0.1985,
+    "tir": 0.3336,
+    "valor_minor": 99061
+  }
+}

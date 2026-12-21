@@ -1,0 +1,52 @@
+{
+  "fecha": "2026-12-15",
+  "historial_patrimonio": [
+    {
+      "fecha": "2026-01-01",
+      "total_minor": 340000
+    },
+    {
+      "fecha": "2026-06-30",
+      "total_minor": 380000
+    },
+    {
+      "fecha": "2026-11-20",
+      "total_minor": 375000
+    },
+    {
+      "fecha": "2026-12-15",
+      "total_minor": 409500
+    }
+  ],
+  "liquidez_ignorada_por_divisa": [],
+  "saldos": [
+    {
+      "archivada": false,
+      "cuenta_id": "20000000-0000-0000-0000-000000000001",
+      "moneda": "EUR",
+      "saldo_minor": 125025,
+      "uso_app": true
+    },
+    {
+      "archivada": false,
+      "cuenta_id": "20000000-0000-0000-0000-000000000002",
+      "moneda": "USD",
+      "saldo_minor": 80800,
+      "uso_app": true
+    },
+    {
+      "archivada": false,
+      "cuenta_id": "20000000-0000-0000-0000-000000000003",
+      "moneda": "EUR",
+      "saldo_minor": 330000,
+      "uso_app": false
+    },
+    {
+      "archivada": true,
+      "cuenta_id": "20000000-0000-0000-0000-000000000004",
+      "moneda": "EUR",
+      "saldo_minor": 50000,
+      "uso_app": true
+    }
+  ]
+}

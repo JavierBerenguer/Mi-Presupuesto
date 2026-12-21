@@ -1,0 +1,12 @@
+{
+  "base": "EUR",
+  "divisas_excluidas": [
+    "USD"
+  ],
+  "efectivo_minor": 442513,
+  "parcial": true,
+  "por_tipo_minor": {
+    "AHORRO": 330000,
+    "CORRIENTE": 112513
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "fila": {
+    "categoriaId": "alimentacion",
+    "cuentaId": "cuenta-origen",
+    "descripcion": "Compra semanal",
+    "divisa": "EUR",
+    "fecha": "2026-12-15",
+    "importeMinor": 2345,
+    "origen": "MANUAL",
+    "tipo": "GASTO"
+  },
+  "formularioCerrado": true,
+  "textosVisibles": [
+    "Nuevo gasto",
+    "Gasto",
+    "Título",
+    "Importe",
+    "Categoría",
+    "Guardar"
+  ]
+}

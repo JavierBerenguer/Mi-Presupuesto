@@ -1,0 +1,160 @@
+[
+  {
+    "creado_en": 1765785600000,
+    "fila_id": "20000000-0000-0000-0000-000000000001",
+    "intentos": 0,
+    "json": {
+      "archivada": false,
+      "color": 3,
+      "corto": "Compartida",
+      "deleted_at": null,
+      "entidad": "Banco Inventado",
+      "historial": [
+        {
+          "fecha": "2026-01-14",
+          "saldo": 1800
+        },
+        {
+          "fecha": "2026-01-31",
+          "saldo": 800
+        },
+        {
+          "fecha": "2026-02-28",
+          "saldo": 800
+        },
+        {
+          "fecha": "2026-03-31",
+          "saldo": 800
+        },
+        {
+          "fecha": "2026-04-30",
+          "saldo": 800
+        },
+        {
+          "fecha": "2026-05-31",
+          "saldo": 800
+        },
+        {
+          "fecha": "2026-06-30",
+          "saldo": 1420
+        },
+        {
+          "fecha": "2026-07-31",
+          "saldo": 1420
+        },
+        {
+          "fecha": "2026-08-31",
+          "saldo": 1420
+        },
+        {
+          "fecha": "2026-09-30",
+          "saldo": 1462.5
+        },
+        {
+          "fecha": "2026-10-31",
+          "saldo": 1460.25
+        },
+        {
+          "fecha": "2026-11-30",
+          "saldo": 1360.25
+        }
+      ],
+      "id": "20000000-0000-0000-0000-000000000001",
+      "liquidez": true,
+      "moneda": "EUR",
+      "nombre": "Cuenta compartida",
+      "parte_patrimonio": 5000,
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "saldo": 1250.25,
+      "saldo_fecha": "2025-12-15T08:00Z",
+      "saldo_inicial": 1800,
+      "tipo": "corriente",
+      "uso_app": true
+    },
+    "tabla": "cuentas_app"
+  },
+  {
+    "creado_en": 1765785600000,
+    "fila_id": "20000000-0000-0000-0000-000000000002",
+    "intentos": 0,
+    "json": {
+      "archivada": false,
+      "color": 9,
+      "corto": "USD",
+      "deleted_at": null,
+      "entidad": "Banco Inventado",
+      "historial": [
+        {
+          "fecha": "2026-11-19",
+          "saldo": 700
+        },
+        {
+          "fecha": "2026-11-30",
+          "saldo": 808
+        }
+      ],
+      "id": "20000000-0000-0000-0000-000000000002",
+      "liquidez": true,
+      "moneda": "USD",
+      "nombre": "Cuenta en dólares",
+      "parte_patrimonio": 10000,
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "saldo": 808,
+      "saldo_fecha": "2025-12-15T08:00Z",
+      "saldo_inicial": 700,
+      "tipo": "ahorro",
+      "uso_app": true
+    },
+    "tabla": "cuentas_app"
+  },
+  {
+    "creado_en": 1765785600000,
+    "fila_id": "20000000-0000-0000-0000-000000000003",
+    "intentos": 0,
+    "json": {
+      "archivada": false,
+      "color": 4,
+      "corto": "Manual",
+      "deleted_at": null,
+      "entidad": "Caja Inventada",
+      "historial": [],
+      "id": "20000000-0000-0000-0000-000000000003",
+      "liquidez": true,
+      "moneda": "EUR",
+      "nombre": "Cuenta manual",
+      "parte_patrimonio": 10000,
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "saldo": 3300,
+      "saldo_fecha": "2025-12-15T08:00Z",
+      "saldo_inicial": 2500,
+      "tipo": "ahorro",
+      "uso_app": false
+    },
+    "tabla": "cuentas_app"
+  },
+  {
+    "creado_en": 1765785600000,
+    "fila_id": "20000000-0000-0000-0000-000000000004",
+    "intentos": 0,
+    "json": {
+      "archivada": true,
+      "color": 8,
+      "corto": null,
+      "deleted_at": null,
+      "entidad": null,
+      "historial": [],
+      "id": "20000000-0000-0000-0000-000000000004",
+      "liquidez": true,
+      "moneda": "EUR",
+      "nombre": "Cuenta archivada",
+      "parte_patrimonio": 10000,
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "saldo": 500,
+      "saldo_fecha": "2025-12-15T08:00Z",
+      "saldo_inicial": 500,
+      "tipo": "corriente",
+      "uso_app": true
+    },
+    "tabla": "cuentas_app"
+  }
+]
