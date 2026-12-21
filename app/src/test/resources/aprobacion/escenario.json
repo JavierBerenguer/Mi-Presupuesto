@@ -1,0 +1,272 @@
+{
+  "fecha_referencia": "2026-12-15",
+  "perfiles": [
+    {
+      "id": "10000000-0000-0000-0000-000000000001",
+      "user_id": "00000000-0000-0000-0000-000000000001",
+      "nombre": "Hogar inventado",
+      "orden": 0,
+      "editado_en": "2026-12-15T08:00:00+00:00",
+      "editado_por": "web"
+    }
+  ],
+  "cuentas_app": [
+    {
+      "id": "20000000-0000-0000-0000-000000000001",
+      "user_id": "00000000-0000-0000-0000-000000000001",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Cuenta compartida",
+      "corto": "Compartida",
+      "tipo": "corriente",
+      "entidad": "Banco Inventado",
+      "moneda": "EUR",
+      "saldo": "2400.00",
+      "saldo_fecha": "2026-12-15T07:30:00+00:00",
+      "saldo_inicial": "1800.00",
+      "color": 3,
+      "liquidez": true,
+      "uso_app": true,
+      "archivada": false,
+      "parte_patrimonio": 5000,
+      "multiplicador_redondeo": 2,
+      "ultimo_redondeo_estimado": "12.34",
+      "ultimo_redondeo_real": null,
+      "editado_en": "2026-12-15T08:00:00+00:00",
+      "editado_por": "movil"
+    },
+    {
+      "id": "20000000-0000-0000-0000-000000000002",
+      "user_id": "00000000-0000-0000-0000-000000000001",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Cuenta en dólares",
+      "corto": "USD",
+      "tipo": "ahorro",
+      "entidad": "Banco Inventado",
+      "moneda": "USD",
+      "saldo": "850.00",
+      "saldo_fecha": "2026-12-15T07:30:00+00:00",
+      "saldo_inicial": "700.00",
+      "color": 9,
+      "liquidez": true,
+      "uso_app": true,
+      "archivada": false,
+      "parte_patrimonio": 10000,
+      "multiplicador_redondeo": 0,
+      "editado_en": "2026-12-15T08:00:00+00:00",
+      "editado_por": "movil"
+    },
+    {
+      "id": "20000000-0000-0000-0000-000000000003",
+      "user_id": "00000000-0000-0000-0000-000000000001",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Cuenta manual",
+      "corto": "Manual",
+      "tipo": "ahorro",
+      "entidad": "Caja Inventada",
+      "moneda": "EUR",
+      "saldo": "3300.00",
+      "saldo_fecha": "2026-12-15T07:30:00+00:00",
+      "saldo_inicial": "2500.00",
+      "color": 4,
+      "liquidez": true,
+      "uso_app": false,
+      "archivada": false,
+      "parte_patrimonio": 10000,
+      "multiplicador_redondeo": 0,
+      "editado_en": "2026-12-15T08:00:00+00:00",
+      "editado_por": "web"
+    },
+    {
+      "id": "20000000-0000-0000-0000-000000000004",
+      "user_id": "00000000-0000-0000-0000-000000000001",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Cuenta archivada",
+      "tipo": "corriente",
+      "moneda": "EUR",
+      "saldo": "999.99",
+      "saldo_fecha": "2026-12-14T07:30:00+00:00",
+      "saldo_inicial": "500.00",
+      "color": 8,
+      "liquidez": true,
+      "uso_app": true,
+      "archivada": true,
+      "parte_patrimonio": 10000,
+      "multiplicador_redondeo": 0,
+      "editado_en": "2026-12-15T08:00:00+00:00",
+      "editado_por": "movil"
+    }
+  ],
+  "productos": [
+    {
+      "id": "30000000-0000-0000-0000-000000000001",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Acción Exterior Inventada",
+      "corto": "Acción USD",
+      "tipo": "accion",
+      "fuente": "yahoo",
+      "codigo": "RUMBOUSD",
+      "moneda": "USD",
+      "identificador": "US0000000001",
+      "extra": {
+        "clase": "Renta variable",
+        "entidad": "Bróker Inventado",
+        "slot": 1,
+        "ter": 0.0015,
+        "largoPlazo": true,
+        "exposicion": {"paises": [["Estados Unidos", 100]], "sectores": [["Tecnología", 100]], "rv": 1}
+      }
+    },
+    {
+      "id": "30000000-0000-0000-0000-000000000002",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Fondo Destino Inventado",
+      "corto": "Fondo destino",
+      "tipo": "fondo",
+      "fuente": "yahoo",
+      "codigo": "FONDOEUR",
+      "moneda": "EUR",
+      "identificador": "ES0000000002",
+      "extra": {
+        "clase": "RV Global",
+        "entidad": "Gestora Inventada",
+        "slot": 2,
+        "ter": 0.002,
+        "largoPlazo": true,
+        "exposicion": {"paises": [["Global", 100]], "sectores": [["Industria", 100]], "rv": 1}
+      }
+    },
+    {
+      "id": "30000000-0000-0000-0000-000000000003",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Fondo Monetario Inventado",
+      "corto": "Monetario",
+      "tipo": "fondo",
+      "fuente": "manual",
+      "moneda": "EUR",
+      "extra": {"clase": "Mercado Monetario", "entidad": "Gestora Inventada", "slot": 6, "liquidez": true}
+    },
+    {
+      "id": "30000000-0000-0000-0000-000000000004",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Cripto Inventada",
+      "corto": "Cripto 8d",
+      "tipo": "cripto",
+      "fuente": "coingecko",
+      "codigo": "rumbo-coin",
+      "moneda": "EUR",
+      "extra": {"clase": "Criptoactivos", "entidad": "Exchange Inventado", "slot": 7}
+    },
+    {
+      "id": "30000000-0000-0000-0000-000000000005",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Activo sin coste conocido",
+      "corto": "Sin aportado",
+      "tipo": "otro",
+      "fuente": "manual",
+      "moneda": "EUR",
+      "extra": {"clase": "Otros", "entidad": "Custodio Inventado", "slot": 10}
+    },
+    {
+      "id": "30000000-0000-0000-0000-000000000006",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "nombre": "Préstamo Inventado",
+      "corto": "Deuda",
+      "tipo": "deuda",
+      "fuente": "manual",
+      "moneda": "EUR",
+      "extra": {"clase": "Deudas", "entidad": "Banco Inventado", "slot": 8}
+    }
+  ],
+  "movimientos": [
+    {"id": "40000000-0000-0000-0000-000000000001", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000001", "fecha": "2026-01-15", "tipo": "compra", "unidades": "10.0000000000", "importe": "1000.00", "comision": "5.00", "cuenta_id": "20000000-0000-0000-0000-000000000001", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000002", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000001", "fecha": "2026-03-10", "tipo": "compra", "unidades": "5.0000000000", "importe": "600.00", "comision": "3.00", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000003", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000001", "fecha": "2026-06-20", "tipo": "venta", "unidades": "4.0000000000", "importe": "620.00", "comision": "4.00", "retencion": "7.50", "cuenta_id": "20000000-0000-0000-0000-000000000001", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000004", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000001", "fecha": "2026-09-15", "tipo": "dividendo", "unidades": "0", "importe": "42.50", "retencion": "8.50", "cuenta_id": "20000000-0000-0000-0000-000000000001", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000005", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000001", "fecha": "2026-10-01", "tipo": "comision", "unidades": "0", "importe": "2.25", "cuenta_id": "20000000-0000-0000-0000-000000000001", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000006", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000001", "fecha": "2026-08-01", "tipo": "traspaso", "unidades": "3.0000000000", "importe": "450.00", "destino_id": "30000000-0000-0000-0000-000000000002", "unidades_destino": "4.5000000000", "total": false, "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000007", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000002", "fecha": "2026-11-01", "tipo": "ajuste", "unidades": "5.0000000000", "importe": "0", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000008", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000003", "fecha": "2026-02-01", "tipo": "compra", "unidades": "0", "importe": "2000.00", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000009", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000003", "fecha": "2026-07-01", "tipo": "compra", "unidades": "0", "importe": "500.00", "origen": "escritorio", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000010", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000004", "fecha": "2026-04-05", "tipo": "compra", "unidades": "0.1234567800", "importe": "400.00", "comision": "1.50", "origen": "movil", "extra": {}},
+    {"id": "40000000-0000-0000-0000-000000000011", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000004", "fecha": "2026-12-01", "tipo": "compra", "unidades": "0.0100000000", "importe": "35.00", "origen": "notificacion", "extra": {}}
+  ],
+  "valoraciones": [
+    {"id": "50000000-0000-0000-0000-000000000001", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000003", "fecha": "2026-02-01", "valor": "2000.00", "aportado": "2000.00"},
+    {"id": "50000000-0000-0000-0000-000000000002", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000003", "fecha": "2026-07-01", "valor": "2520.00", "aportado": "2500.00"},
+    {"id": "50000000-0000-0000-0000-000000000003", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000003", "fecha": "2026-12-15", "valor": "2575.00", "aportado": "2500.00"},
+    {"id": "50000000-0000-0000-0000-000000000004", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000005", "fecha": "2026-05-01", "valor": "700.00"},
+    {"id": "50000000-0000-0000-0000-000000000005", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000005", "fecha": "2026-12-15", "valor": "735.00"},
+    {"id": "50000000-0000-0000-0000-000000000006", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000006", "fecha": "2026-01-01", "valor": "5200.00"},
+    {"id": "50000000-0000-0000-0000-000000000007", "perfil_id": "10000000-0000-0000-0000-000000000001", "producto_id": "30000000-0000-0000-0000-000000000006", "fecha": "2026-12-15", "valor": "4700.00"}
+  ],
+  "ajustes_cartera": [
+    {
+      "id": "60000000-0000-0000-0000-000000000001",
+      "perfil_id": "10000000-0000-0000-0000-000000000001",
+      "titular": "Caso inventado",
+      "moneda": "EUR",
+      "datos": {
+        "colchon": {"modo": "importe", "importe": 5000, "gastoMensual": 1500},
+        "hitos": [5000, 10000],
+        "objetivo": 25000,
+        "objetivoReparto": {"por": "clase", "pesos": {"Renta variable": 50, "Monetario": 20, "Efectivo": 20, "Criptoactivos": 5, "Otros": 5}, "vigilar": 3, "rebalancear": 7, "conEfectivo": true},
+        "comparador": [{"id": "real", "nombre": "Cartera inventada", "real": true}],
+        "periodicas": [{"producto": "30000000-0000-0000-0000-000000000002", "importe": 125, "dia": 15, "ultima": "2026-11-15"}]
+      }
+    }
+  ],
+  "saldos_cuenta": [
+    {"id": "70000000-0000-0000-0000-000000000001", "cuenta_id": "20000000-0000-0000-0000-000000000003", "fecha": "2026-01-01", "saldo": "2500.00", "editado_en": "2026-01-01T10:00:00+00:00", "editado_por": "web"},
+    {"id": "70000000-0000-0000-0000-000000000002", "cuenta_id": "20000000-0000-0000-0000-000000000003", "fecha": "2026-06-30", "saldo": "2900.00", "editado_en": "2026-06-30T10:00:00+00:00", "editado_por": "movil"},
+    {"id": "70000000-0000-0000-0000-000000000003", "cuenta_id": "20000000-0000-0000-0000-000000000003", "fecha": "2026-12-15", "saldo": "3300.00", "editado_en": "2026-12-15T10:00:00+00:00", "editado_por": "web"}
+  ],
+  "series": {
+    "precios": {
+      "RUMBOUSD": {"2026-01-15": 105, "2026-03-10": 118, "2026-06-20": 155, "2026-08-01": 160, "2026-09-15": 166, "2026-12-15": 172},
+      "FONDOEUR": {"2026-08-01": 100, "2026-09-01": 102, "2026-11-01": 104, "2026-12-15": 108},
+      "rumbo-coin": {"2026-04-05": 3240, "2026-07-01": 3500, "2026-10-01": 3700, "2026-12-01": 3900, "2026-12-15": 4100}
+    },
+    "tipos_cambio": {
+      "USDEUR=X": {"2026-01-15": 0.91, "2026-03-10": 0.92, "2026-06-20": 0.93, "2026-08-01": 0.925, "2026-09-15": 0.92, "2026-12-15": 0.94}
+    }
+  },
+  "movil": {
+    "categorias": [
+      {"id": "80000000-0000-0000-0000-000000000001", "perfil_id": "10000000-0000-0000-0000-000000000001", "nombre": "Hogar", "padre_id": null, "color_argb": 4283215696, "archivada": false, "orden": 1, "icono": "home", "editado_en": "2026-12-10T09:00:00+00:00", "editado_por": "movil"},
+      {"id": "80000000-0000-0000-0000-000000000002", "perfil_id": "10000000-0000-0000-0000-000000000001", "nombre": "Suministros", "padre_id": "80000000-0000-0000-0000-000000000001", "color_argb": 4283215696, "archivada": false, "orden": 2, "icono": "bolt", "editado_en": "2026-12-10T09:00:00+00:00", "editado_por": "movil"}
+    ],
+    "apuntes": [
+      {"id": "81000000-0000-0000-0000-000000000001", "perfil_id": "10000000-0000-0000-0000-000000000001", "tipo": "GASTO", "importe": "80.00", "moneda": "EUR", "fecha": "2026-12-05", "cuenta_id": "20000000-0000-0000-0000-000000000001", "categoria_id": "80000000-0000-0000-0000-000000000001", "descripcion": "Factura agrupada", "comercio": "Comercio Inventado", "notas": "", "origen": "MANUAL", "grupo_padre_id": null, "editado_en": "2026-12-05T12:00:00+00:00", "editado_por": "movil"},
+      {"id": "81000000-0000-0000-0000-000000000002", "perfil_id": "10000000-0000-0000-0000-000000000001", "tipo": "GASTO", "importe": "30.00", "moneda": "EUR", "fecha": "2026-12-05", "cuenta_id": "20000000-0000-0000-0000-000000000001", "categoria_id": "80000000-0000-0000-0000-000000000002", "descripcion": "Electricidad", "comercio": "Comercio Inventado", "notas": "", "origen": "MANUAL", "grupo_padre_id": "81000000-0000-0000-0000-000000000001", "editado_en": "2026-12-05T12:00:00+00:00", "editado_por": "movil"}
+    ],
+    "transferencias": [
+      {"id": "82000000-0000-0000-0000-000000000001", "perfil_id": "10000000-0000-0000-0000-000000000001", "cuenta_origen_id": "20000000-0000-0000-0000-000000000001", "cuenta_destino_id": "20000000-0000-0000-0000-000000000002", "importe_origen": "100.00", "importe_destino": "108.00", "fecha": "2026-11-20", "descripcion": "Cambio inventado", "categoria_id": null, "editado_en": "2026-11-20T13:00:00+00:00", "editado_por": "movil"}
+    ],
+    "presupuestos": [
+      {"id": "83000000-0000-0000-0000-000000000001", "perfil_id": "10000000-0000-0000-0000-000000000001", "categoria_id": null, "periodo": "MENSUAL", "limite": "500.00", "moneda": "EUR", "archivado": false, "nombre": "Casa y suministros", "fecha_inicio": "2026-01-01", "fecha_fin": null, "umbral_alerta_porcentaje": 85, "editado_en": "2026-12-01T09:00:00+00:00", "editado_por": "movil"}
+    ],
+    "presupuesto_categorias": [
+      {"id": "84000000-0000-0000-0000-000000000001", "presupuesto_id": "83000000-0000-0000-0000-000000000001", "categoria_id": "80000000-0000-0000-0000-000000000001", "incluye_subcategorias": true, "editado_en": "2026-12-01T09:00:00+00:00", "editado_por": "movil"},
+      {"id": "84000000-0000-0000-0000-000000000002", "presupuesto_id": "83000000-0000-0000-0000-000000000001", "categoria_id": "80000000-0000-0000-0000-000000000002", "incluye_subcategorias": false, "editado_en": "2026-12-01T09:00:00+00:00", "editado_por": "movil"}
+    ],
+    "cuentas_redondeo": ["20000000-0000-0000-0000-000000000001"]
+  },
+  "js": {
+    "datos": {
+      "fechas": ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15"],
+      "fechaExtracto": "2026-12-15",
+      "aportacionesMensuales": {"meses": ["2026-11", "2026-12"], "porProducto": {"js-inversion": [100, 50], "js-monetario": [0, 25]}},
+      "resumenMensual": [{"mes": "2026-12", "inicio": 5050, "fin": 5190, "ahorro": 50, "invertido": 75, "mercado": 15, "nuevo": 125, "rentabilidad": 0.003}],
+      "indiceCartera": [100, 98, 101, 103],
+      "total": {"tir": 0.072}
+    },
+    "productos": [
+      {"id": "js-inversion", "nombre": "Inversión JS", "corto": "Inversión", "tipoClave": "fondo", "tipo": "Fondo", "clase": "Renta variable", "valor": 2190, "aportado": 2000, "realizado": 42.5, "enIndice": true, "liquidez": false, "largoPlazo": true, "serie": [2100, 2050, 2150, 2190], "serieAportado": [1950, 1950, 2000, 2000], "serieInvertido": [1950, 1950, 2000, 2000], "serieAhorro": [0, 0, 0, 0], "serieNuevo": [0, 0, 50, 50], "serieMercado": [150, 100, 100, 140], "serieFueraAhorro": [0, 0, 0, 0], "serieFueraInvertido": [0, 0, 0, 0], "serieFueraMercado": [0, 0, 0, 0], "flujos": [["2026-01-15", -1900], ["2026-09-15", 42.5]], "flujosIndice": [["2026-12-14", 50]], "aportaciones": [{"fecha": "2026-11-15", "importe": 100}, {"fecha": "2026-12-14", "importe": 50}], "expoManual": {"paises": [["Estados Unidos", 60], ["España", 40]], "sectores": [["Tecnología", 70], ["Industria", 30]]}},
+      {"id": "js-monetario", "nombre": "Monetario JS", "corto": "Monetario", "tipoClave": "fondo", "tipo": "Fondo monetario", "clase": "Monetario", "valor": 1000, "aportado": 975, "realizado": 0, "enIndice": true, "liquidez": true, "largoPlazo": false, "serie": [975, 980, 990, 1000], "serieAportado": [950, 950, 975, 975], "serieInvertido": [950, 950, 975, 975], "serieAhorro": [0, 0, 0, 0], "serieNuevo": [0, 0, 25, 25], "serieMercado": [25, 30, 15, 25], "serieFueraAhorro": [0, 0, 0, 0], "serieFueraInvertido": [0, 0, 0, 0], "serieFueraMercado": [0, 0, 0, 0], "flujos": [["2026-02-01", -950]], "flujosIndice": [["2026-12-14", 25]], "aportaciones": [{"fecha": "2026-12-14", "importe": 25}]},
+      {"id": "js-cuenta", "nombre": "Cuenta JS", "corto": "Cuenta", "tipoClave": "efectivo", "tipo": "Efectivo", "clase": "Efectivo", "valor": 2000, "aportado": null, "realizado": 0, "enIndice": false, "liquidez": true, "serie": [2000, 2000, 2000, 2000], "serieAportado": [null, null, null, null], "serieInvertido": [0, 0, 0, 0], "serieAhorro": [0, 0, 0, 0], "serieNuevo": [2000, 2000, 2000, 2000], "serieMercado": [0, 0, 0, 0], "flujos": [], "flujosIndice": [], "aportaciones": []}
+    ],
+    "colchon": {"modo": "importe", "importe": 2500, "gastoMensual": 1000},
+    "reparto": {"por": "clase", "pesos": {"Renta variable": 55, "Monetario": 25, "Efectivo": 20}, "vigilar": 3, "rebalancear": 7, "conEfectivo": true},
+    "importe_textos": ["1.900", "1900,5", "1.900,50", "1900.5", "no-numero"]
+  }
+}
