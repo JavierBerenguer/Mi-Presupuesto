@@ -44,6 +44,30 @@ class MarketPricesTest {
         assertEquals(SourcedPrice(BigDecimal("2"), "yahoo"), combineMorningstar(emptyMap(), mapOf(next to BigDecimal("2")))[next])
     }
 
+    @Test fun `alternativas respetan orden y solo rellenan huecos del principal`() {
+        val next = friday.plusDays(3)
+        val later = next.plusDays(1)
+        val combined = combineSeries(
+            SeriesKey(PriceSource.YAHOO, "MAIN"), mapOf(friday to BigDecimal("10")),
+            listOf(
+                SeriesKey(PriceSource.YAHOO, "FIRST") to mapOf(friday to BigDecimal("20"), next to BigDecimal("21")),
+                SeriesKey(PriceSource.YAHOO, "SECOND") to mapOf(next to BigDecimal("30"), later to BigDecimal("31")),
+            ),
+        )
+        assertEquals(BigDecimal("10"), combined[friday]?.price)
+        assertEquals(BigDecimal("21"), combined[next]?.price)
+        assertEquals(BigDecimal("31"), combined[later]?.price)
+
+        val morningstar = combineSeries(
+            SeriesKey(PriceSource.MORNINGSTAR, "MAIN"), mapOf(friday to BigDecimal("10")),
+            listOf(
+                SeriesKey(PriceSource.YAHOO, "FIRST") to emptyMap(),
+                SeriesKey(PriceSource.YAHOO, "SECOND") to mapOf(friday to BigDecimal("10.0001")),
+            ),
+        )
+        assertEquals(SourcedPrice(BigDecimal("10"), "morningstar"), morningstar[friday])
+    }
+
     @Test fun `respaldo prevalece si difiere mas del tres por ciento`() {
         val product = MarketProduct("id", PriceSource.YAHOO, "A", "USD", "B", "EUR")
         val rates = mapOf("USD" to mapOf(friday to BigDecimal("0.9")))

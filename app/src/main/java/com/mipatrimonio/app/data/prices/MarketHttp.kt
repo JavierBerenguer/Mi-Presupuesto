@@ -54,7 +54,7 @@ class RestrictedMarketHttp(
     }
 
     companion object {
-        private val HOSTS = setOf("query1.finance.yahoo.com", "lt.morningstar.com", "api.coingecko.com")
+        private val HOSTS = PriceSource.entries.mapTo(mutableSetOf()) { it.host }
         private const val MAX_BYTES = 2_000_000
         private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
     }

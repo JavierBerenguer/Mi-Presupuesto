@@ -2,7 +2,6 @@ package com.mipatrimonio.app.data.prices
 
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
-import com.mipatrimonio.app.data.sync.encodePathSegment
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -58,17 +57,13 @@ class PriceRefreshRepository(
         val rows = products.flatMap { product ->
             val series = product.series()
             val mainValues = downloaded[series.principal].orEmpty()
-            val principal = when (product.source) {
-                PriceSource.MORNINGSTAR -> combineMorningstar(mainValues, series.complementary?.let { downloaded[it] }.orEmpty())
-                else -> mainValues.mapValues { SourcedPrice(it.value, product.source.id) }
-            }
+            val principal = combineSeries(series.principal, mainValues, series.alternatives.map { it to downloaded[it].orEmpty() })
             val backup = series.backup?.let { downloaded[it] }.orEmpty()
             val missingComparisonRate = series.backup != null && (
                 principal.any { (date, value) -> euroValue(normalizedQuote(date, value.price, product.currency, value.source), rates) == null } ||
                     backup.any { (date, value) -> euroValue(normalizedQuote(date, value, product.backupCurrency, PriceSource.YAHOO.id), rates) == null }
                 )
-            if ((product.source == PriceSource.MORNINGSTAR && mainValues.isEmpty()) ||
-                (series.backup != null && backup.isEmpty()) || missingComparisonRate) {
+            if ((series.backup != null && backup.isEmpty()) || missingComparisonRate) {
                 failed += product.id
                 emptyList()
             } else {
@@ -89,16 +84,8 @@ class PriceRefreshRepository(
             async {
                 permits.withPermit {
                     try {
-                        val body = market.get(when (key.source) {
-                            PriceSource.YAHOO -> yahooUrl(key.code, refreshTime)
-                            PriceSource.MORNINGSTAR -> morningstarUrl(key.code, refreshTime)
-                            PriceSource.COINGECKO -> coinGeckoUrl(key.code)
-                        })
-                        when (key.source) {
-                            PriceSource.YAHOO -> parseYahoo(body)
-                            PriceSource.MORNINGSTAR -> parseMorningstar(body)
-                            PriceSource.COINGECKO -> parseCoinGecko(body)
-                        }
+                        val body = market.get(key.source.url(key.code, refreshTime, DOWNLOAD_DAYS))
+                        key.source.read(body)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) { emptyMap() }
@@ -127,8 +114,7 @@ class PriceRefreshRepository(
                 if (code.isBlank()) continue
                 result += MarketProduct(
                     id = row.getString("id"), source = source, code = code,
-                    currency = if (source == PriceSource.MORNINGSTAR || source == PriceSource.COINGECKO) "EUR"
-                        else row.textOrEmpty("moneda").ifBlank { "EUR" },
+                    currency = source.fixedCurrency ?: row.textOrEmpty("moneda").ifBlank { "EUR" },
                     backup = extra?.textOrEmpty("respaldo")?.takeIf { it.isNotBlank() },
                     backupCurrency = extra?.textOrEmpty("respaldoMoneda")?.ifBlank { "EUR" } ?: "EUR",
                 )
@@ -179,19 +165,6 @@ class PriceRefreshRepository(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) { PostResult.UNAVAILABLE }
-
-    private fun yahooUrl(code: String, refreshTime: Instant): String {
-        val end = refreshTime.epochSecond
-        return "https://query1.finance.yahoo.com/v8/finance/chart/${encodePathSegment(code)}?period1=${end - DOWNLOAD_DAYS * 86400}&period2=$end&interval=1d"
-    }
-
-    private fun morningstarUrl(code: String, refreshTime: Instant): String {
-        val today = refreshTime.atZone(ZoneOffset.UTC).toLocalDate()
-        return "https://lt.morningstar.com/api/rest.svc/timeseries_price/t92wz0sj7c?currencyId=EUR&idtype=Morningstar&frequency=daily&startDate=${today.minusDays(DOWNLOAD_DAYS)}&endDate=$today&outputType=COMPACTJSON&id=${encodePathSegment(code + "]2]0]FOESP\$\$ALL")}"
-    }
-
-    private fun coinGeckoUrl(code: String) =
-        "https://api.coingecko.com/api/v3/coins/${encodePathSegment(code)}/market_chart?vs_currency=eur&days=$DOWNLOAD_DAYS&interval=daily"
 
     private fun fxKey(currency: String) = SeriesKey(PriceSource.YAHOO, "${currency}EUR=X")
 

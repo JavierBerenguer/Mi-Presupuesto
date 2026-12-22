@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.prices
 
+import com.mipatrimonio.app.data.sync.encodePathSegment
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.DayOfWeek
@@ -14,10 +15,37 @@ import org.json.JSONObject
 data class MarketQuote(val date: LocalDate, val price: BigDecimal, val currency: String, val source: String)
 data class SourcedPrice(val price: BigDecimal, val source: String)
 
-enum class PriceSource(val id: String) { YAHOO("yahoo"), MORNINGSTAR("morningstar"), COINGECKO("coingecko") }
+// Una fuente nueva define aquí su destino y lector; series() decide cuándo consultarla.
+enum class PriceSource(val id: String, val host: String, val fixedCurrency: String? = null) {
+    YAHOO("yahoo", "query1.finance.yahoo.com") {
+        override fun url(code: String, instant: Instant, days: Long): String {
+            val end = instant.epochSecond
+            return "https://$host/v8/finance/chart/${encodePathSegment(code)}?period1=${end - days * 86400}&period2=$end&interval=1d"
+        }
+
+        override fun read(body: String) = parseYahoo(body)
+    },
+    MORNINGSTAR("morningstar", "lt.morningstar.com", "EUR") {
+        override fun url(code: String, instant: Instant, days: Long): String {
+            val today = instant.atZone(ZoneOffset.UTC).toLocalDate()
+            return "https://$host/api/rest.svc/timeseries_price/t92wz0sj7c?currencyId=EUR&idtype=Morningstar&frequency=daily&startDate=${today.minusDays(days)}&endDate=$today&outputType=COMPACTJSON&id=${encodePathSegment(code + "]2]0]FOESP\$\$ALL")}"
+        }
+
+        override fun read(body: String) = parseMorningstar(body)
+    },
+    COINGECKO("coingecko", "api.coingecko.com", "EUR") {
+        override fun url(code: String, instant: Instant, days: Long) =
+            "https://$host/api/v3/coins/${encodePathSegment(code)}/market_chart?vs_currency=eur&days=$days&interval=daily"
+
+        override fun read(body: String) = parseCoinGecko(body)
+    };
+
+    abstract fun url(code: String, instant: Instant, days: Long): String
+    abstract fun read(body: String): Map<LocalDate, BigDecimal>
+}
 data class SeriesKey(val source: PriceSource, val code: String)
-data class ProductSeries(val principal: SeriesKey, val complementary: SeriesKey?, val backup: SeriesKey?) {
-    val all: Set<SeriesKey> get() = listOfNotNull(principal, complementary, backup).toSet()
+data class ProductSeries(val principal: SeriesKey, val alternatives: List<SeriesKey>, val backup: SeriesKey?) {
+    val all: Set<SeriesKey> get() = (listOf(principal) + alternatives + listOfNotNull(backup)).toSet()
 }
 
 data class MarketProduct(
@@ -31,7 +59,7 @@ data class MarketProduct(
 
 fun MarketProduct.series(): ProductSeries = ProductSeries(
     SeriesKey(source, code),
-    if (source == PriceSource.MORNINGSTAR && code.startsWith("0P")) SeriesKey(PriceSource.YAHOO, "$code.F") else null,
+    if (source == PriceSource.MORNINGSTAR && code.startsWith("0P")) listOf(SeriesKey(PriceSource.YAHOO, "$code.F")) else emptyList(),
     backup?.let { SeriesKey(PriceSource.YAHOO, it) },
 )
 
@@ -76,13 +104,25 @@ fun parseCoinGecko(body: String): Map<LocalDate, BigDecimal> {
     }.toMap()
 }
 
-fun combineMorningstar(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<LocalDate, BigDecimal>): Map<LocalDate, SourcedPrice> =
-    (morningstar.keys + yahoo.keys).associateWith { date ->
-        val m = morningstar[date]
-        val y = yahoo[date]
-        if (m != null && y != null && (m - y).abs() <= MORNINGSTAR_TOLERANCE) SourcedPrice(y, PriceSource.YAHOO.id)
-        else if (m != null) SourcedPrice(m, PriceSource.MORNINGSTAR.id) else SourcedPrice(requireNotNull(y), PriceSource.YAHOO.id)
+fun combineSeries(
+    principal: SeriesKey,
+    main: Map<LocalDate, BigDecimal>,
+    alternatives: List<Pair<SeriesKey, Map<LocalDate, BigDecimal>>>,
+): Map<LocalDate, SourcedPrice> =
+    (main.keys + alternatives.flatMap { it.second.keys }).associateWith { date ->
+        val mainPrice = main[date]
+        val alternative = alternatives.firstNotNullOfOrNull { (key, values) -> values[date]?.let { key.source to it } }
+        val firstAlternative = alternatives.firstOrNull()?.let { (key, values) -> values[date]?.let { key.source to it } }
+        when {
+            mainPrice == null -> SourcedPrice(requireNotNull(alternative).second, alternative.first.id)
+            firstAlternative != null && principal.source == PriceSource.MORNINGSTAR && firstAlternative.first == PriceSource.YAHOO &&
+                (mainPrice - firstAlternative.second).abs() <= MORNINGSTAR_TOLERANCE -> SourcedPrice(firstAlternative.second, firstAlternative.first.id)
+            else -> SourcedPrice(mainPrice, principal.source.id)
+        }
     }
+
+fun combineMorningstar(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<LocalDate, BigDecimal>): Map<LocalDate, SourcedPrice> =
+    combineSeries(SeriesKey(PriceSource.MORNINGSTAR, ""), morningstar, listOf(SeriesKey(PriceSource.YAHOO, "") to yahoo))
 
 private val MORNINGSTAR_TOLERANCE = BigDecimal("0.0006")
 private val BACKUP_DIFFERENCE = BigDecimal("0.03")

@@ -273,14 +273,31 @@ class PriceRefreshRepositoryTest {
         assertTrue(posts.none { it.pathAndQuery.contains("/precios?") })
     }
 
-    @Test fun `Morningstar vacio no se sustituye por Yahoo complementario`() = runTest {
+    @Test fun `Yahoo sustituye Morningstar vacio y error de autorizacion XML`() = runTest {
+        for (morningstarBody in listOf("[]", """<WebServiceException><Code>102</Code><Message>Authorization failed</Message></WebServiceException>""")) {
+            val posts = mutableListOf<SyncHttpRequest>()
+            val auth = client { request ->
+                if (request.method == "GET") SyncHttpResponse(200, """[{"id":"a","fuente":"morningstar","codigo":"0PABC","moneda":"EUR","extra":{}}]""")
+                else { posts += request; SyncHttpResponse(201, "") }
+            }
+            val result = PriceRefreshRepository({ auth }, MarketHttp { url ->
+                if (url.contains("lt.morningstar.com")) morningstarBody else yahooBody("10")
+            }, { fixedNow }).refresh()
+            assertEquals(0, result.failedProducts)
+            val row = JSONArray(requireNotNull(posts.single().body)).getJSONObject(0)
+            assertEquals("yahoo", row.getString("fuente"))
+            assertEquals("10", row.get("precio").toString())
+        }
+    }
+
+    @Test fun `Morningstar y Yahoo vacios cuentan producto fallido`() = runTest {
         val posts = mutableListOf<SyncHttpRequest>()
         val auth = client { request ->
             if (request.method == "GET") SyncHttpResponse(200, """[{"id":"a","fuente":"morningstar","codigo":"0PABC","moneda":"EUR","extra":{}}]""")
             else { posts += request; SyncHttpResponse(201, "") }
         }
         val result = PriceRefreshRepository({ auth }, MarketHttp { url ->
-            if (url.contains("lt.morningstar.com")) "[]" else yahooBody("10")
+            if (url.contains("lt.morningstar.com")) "[]" else yahooBody("null")
         }, { fixedNow }).refresh()
         assertEquals(1, result.failedProducts)
         assertTrue(posts.isEmpty())
