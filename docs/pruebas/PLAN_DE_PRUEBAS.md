@@ -3,7 +3,7 @@
 Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo ya probado se quita. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones actuales:**
-- **App:** v1.13.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.13.0).
+- **App:** publicada, v1.17.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.17.0). Para probar, v1.20.0 (sin publicar).
 - **Rumbo:** rama `main` de `JavierBerenguer/Rumbo-Patrimonio`, en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Tras actualizarlo, reinícialo con `Iniciar.bat`.
 
 *El 02/11 Claude y Codex pasaron lo que no escribe en la nube (informes T-113 del escritorio y T-114 del móvil) y se quitó lo comprobado. Lo que queda escribe en la nube, necesita notificaciones reales de TR o tus datos reales en el móvil.*
@@ -191,6 +191,16 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AA5. Cierra la app del todo y ábrela: la selección se conserva.
 - [ ] AA6. Desmárcalo todo: sale «No hay movimientos de las cuentas elegidas.» y el botón «Mostrar todas las cuentas» lo recupera.
 - [ ] AA7. En un mes pasado, la tarjeta muestra el saldo al cierre de ese mes, como antes.
+
+## AB. Versión 1.20.0: historial en la nube y precios del día (T-139, T-141 y T-144, 22/12)
+*Antes de instalar:* crea una copia de seguridad desde el móvil. Instala la 1.20.0 **encima** de la actual, sin desinstalar (sirve igual desde la 1.17.0, la 1.18.0 o la 1.19.0).
+- [ ] AB1. Al abrirla, cuentas, saldos, apuntes, presupuestos y reglas siguen como estaban.
+- [ ] AB2. **Precios:** Cartera › actualizar. Sale «Precios: <fecha y hora>», cambian valor, ganancia y reparto, y la TIR dice «según el ordenador». En el detalle de un producto se ve la fecha de su precio.
+- [ ] AB3. **Inicio** muestra el mismo valor de inversiones que Cartera, y la evolución acaba en esa cifra.
+- [ ] AB4. Cierra la app del todo y ábrela en modo avión: Cartera conserva los precios.
+- [ ] AB5. **Historial:** en Sincronización, activa «Sincronizar apuntes y presupuestos», espera a que termine y **avisa a Claude**, que comparará recuentos y saldos con tu copia.
+- [ ] AB6. Después de AB5, tus saldos y apuntes del móvil no han cambiado y no hay duplicados.
+- [ ] AB7. Abre la web y deja que descargue precios. Sincroniza el móvil: vuelve a mandar el resumen del ordenador y la línea «Precios: …» desaparece hasta el siguiente refresco.
 
 ---
 
