@@ -233,6 +233,71 @@ class PriceRefreshRepositoryTest {
         assertTrue(posts.isEmpty())
     }
 
+    @Test fun `descarga treinta dias pero sube catorce con referencia anterior y cambio filtrado`() = runTest {
+        val posts = mutableListOf<SyncHttpRequest>()
+        val urls = mutableListOf<String>()
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, """[{"id":"a","fuente":"yahoo","codigo":"A","moneda":"USD","extra":{"respaldo":"B","respaldoMoneda":"EUR"}}]""")
+            else { posts += request; SyncHttpResponse(201, "") }
+        }
+        val dates = listOf("2026-12-01", "2026-12-10", "2026-12-18")
+        val market = MarketHttp { url ->
+            urls += url
+            val values = when {
+                url.contains("USDEUR") -> listOf("1", "1", "1")
+                url.contains("/chart/B?") -> listOf("100", "null", "null")
+                else -> listOf("100", "130", "100")
+            }
+            yahooBody(dates, values)
+        }
+        assertEquals(0, PriceRefreshRepository({ auth }, market, { fixedNow }).refresh().failedProducts)
+        assertTrue(urls.filter { it.contains("/chart/") }.all { it.contains("period1=${fixedNow.epochSecond - 30L * 86400}") })
+        val prices = JSONArray(requireNotNull(posts.single { it.pathAndQuery.contains("/precios?") }.body))
+        assertEquals(1, prices.length())
+        assertEquals("2026-12-18", prices.getJSONObject(0).getString("fecha"))
+        val rates = JSONArray(requireNotNull(posts.single { it.pathAndQuery.contains("/tipos_cambio?") }.body))
+        assertEquals(2, rates.length())
+        assertEquals("2026-12-10", rates.getJSONObject(0).getString("fecha"))
+    }
+
+    @Test fun `respaldo sin cambio necesario no sube producto`() = runTest {
+        val posts = mutableListOf<SyncHttpRequest>()
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, """[{"id":"a","fuente":"yahoo","codigo":"A","moneda":"USD","extra":{"respaldo":"B","respaldoMoneda":"EUR"}}]""")
+            else { posts += request; SyncHttpResponse(201, "") }
+        }
+        val result = PriceRefreshRepository({ auth }, MarketHttp { url ->
+            if (url.contains("USDEUR")) throw IOException("Sin cambio") else yahooBody("10")
+        }, { fixedNow }).refresh()
+        assertEquals(1, result.failedProducts)
+        assertTrue(posts.none { it.pathAndQuery.contains("/precios?") })
+    }
+
+    @Test fun `Morningstar vacio no se sustituye por Yahoo complementario`() = runTest {
+        val posts = mutableListOf<SyncHttpRequest>()
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, """[{"id":"a","fuente":"morningstar","codigo":"0PABC","moneda":"EUR","extra":{}}]""")
+            else { posts += request; SyncHttpResponse(201, "") }
+        }
+        val result = PriceRefreshRepository({ auth }, MarketHttp { url ->
+            if (url.contains("lt.morningstar.com")) "[]" else yahooBody("10")
+        }, { fixedNow }).refresh()
+        assertEquals(1, result.failedProducts)
+        assertTrue(posts.isEmpty())
+    }
+
+    @Test fun `cinco rechazos de filas seguidas cortan la subida`() = runTest {
+        val posts = mutableListOf<SyncHttpRequest>()
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, products((1..6).map { "P$it" }))
+            else { posts += request; SyncHttpResponse(400, "") }
+        }
+        val result = PriceRefreshRepository({ auth }, MarketHttp { yahooBody("10") }, { fixedNow }).refresh()
+        assertEquals(6, result.failedProducts)
+        assertEquals(6, posts.size)
+        assertEquals(1, posts.count { JSONArray(requireNotNull(it.body)).length() == 6 })
+    }
+
     @Test fun `segundo refresco corrige cierre provisional del dia anterior`() = runTest {
         val posts = mutableListOf<SyncHttpRequest>()
         var refresh = 0
@@ -324,6 +389,11 @@ class PriceRefreshRepositoryTest {
         }, MemorySession("refresh"))
 
     private fun yahooBody(price: String): String = """{"chart":{"result":[{"meta":{"dataGranularity":"1d"},"timestamp":[1797552000],"indicators":{"quote":[{"close":[$price]}]}}]}}"""
+
+    private fun yahooBody(dates: List<String>, values: List<String>): String {
+        val timestamps = dates.map { java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond() }
+        return """{"chart":{"result":[{"meta":{"dataGranularity":"1d"},"timestamp":${timestamps.joinToString(prefix = "[", postfix = "]")},"indicators":{"quote":[{"close":${values.joinToString(prefix = "[", postfix = "]")}}]}}]}}"""
+    }
 
     private class MemorySession(private var token: String?) : SessionStore {
         override suspend fun readRefreshToken() = token

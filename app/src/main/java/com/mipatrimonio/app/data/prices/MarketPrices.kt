@@ -14,7 +14,7 @@ import org.json.JSONObject
 data class MarketQuote(val date: LocalDate, val price: BigDecimal, val currency: String, val source: String)
 data class SourcedPrice(val price: BigDecimal, val source: String)
 
-enum class PriceSource { YAHOO, MORNINGSTAR, COINGECKO }
+enum class PriceSource(val id: String) { YAHOO("yahoo"), MORNINGSTAR("morningstar"), COINGECKO("coingecko") }
 data class SeriesKey(val source: PriceSource, val code: String)
 data class ProductSeries(val principal: SeriesKey, val complementary: SeriesKey?, val backup: SeriesKey?) {
     val all: Set<SeriesKey> get() = listOfNotNull(principal, complementary, backup).toSet()
@@ -80,8 +80,8 @@ fun combineMorningstar(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<Local
     (morningstar.keys + yahoo.keys).associateWith { date ->
         val m = morningstar[date]
         val y = yahoo[date]
-        if (m != null && y != null && (m - y).abs() <= MORNINGSTAR_TOLERANCE) SourcedPrice(y, "yahoo")
-        else if (m != null) SourcedPrice(m, "morningstar") else SourcedPrice(requireNotNull(y), "yahoo")
+        if (m != null && y != null && (m - y).abs() <= MORNINGSTAR_TOLERANCE) SourcedPrice(y, PriceSource.YAHOO.id)
+        else if (m != null) SourcedPrice(m, PriceSource.MORNINGSTAR.id) else SourcedPrice(requireNotNull(y), PriceSource.YAHOO.id)
     }
 
 private val MORNINGSTAR_TOLERANCE = BigDecimal("0.0006")
@@ -106,7 +106,7 @@ fun acceptedQuotes(
     product: MarketProduct, rates: Map<String, Map<LocalDate, BigDecimal>>,
 ): List<MarketQuote> {
     val mainQuotes = principal.mapValues { (date, value) -> normalizedQuote(date, value.price, product.currency, value.source) }
-    val backupQuotes = backup.mapValues { (date, price) -> normalizedQuote(date, price, product.backupCurrency, "yahoo") }
+    val backupQuotes = backup.mapValues { (date, price) -> normalizedQuote(date, price, product.backupCurrency, PriceSource.YAHOO.id) }
     var lastEuro: BigDecimal? = null
     val accepted = mutableListOf<MarketQuote>()
     for (date in (mainQuotes.keys + backupQuotes.keys).sorted()) {

@@ -24,7 +24,7 @@ class RestrictedMarketHttp(
         }
         val connection = openConnection(uri)
         suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { connection.disconnect() }
+            continuation.invokeOnCancellation { runCatching { connection.disconnect() } }
             try {
                 connection.requestMethod = "GET"
                 connection.instanceFollowRedirects = false
