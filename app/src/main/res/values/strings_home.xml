@@ -68,7 +68,7 @@
     <string name="ini_gain_and_return">Ganancia: %1$s · %2$s</string>
     <string name="ini_class_weight">%1$d %%</string>
     <string name="ini_rumbo_updated">Datos del escritorio: %1$s</string>
-    <string name="ini_rumbo_updated_prices">Datos del escritorio: %1$s · Precios: %2$s</string>
+    <string name="ini_rumbo_updated_prices">Datos del escritorio: %1$s · Precios del móvil: %2$s</string>
     <string name="ini_open_portfolio">Ver cartera ›</string>
     <string name="ini_analysis">Análisis</string>
     <string name="ini_invested_in_period">Invertido: %1$s. No es un gasto: sigue siendo tu patrimonio. Elige «Liquidez» arriba para contarlo como gasto.</string>

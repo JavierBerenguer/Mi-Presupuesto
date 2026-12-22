@@ -56,6 +56,7 @@ import com.mipatrimonio.app.ui.common.charts.DonutChart
 import com.mipatrimonio.app.ui.common.charts.DonutSlice
 import com.mipatrimonio.app.ui.common.charts.GroupedBarChart
 import com.mipatrimonio.app.ui.common.monthLabel
+import com.mipatrimonio.app.ui.portfolio.formatDesktopTime
 import com.mipatrimonio.app.ui.portfolio.formatPortfolioPriceTime
 import com.mipatrimonio.app.ui.common.resolvedIconKey
 import com.mipatrimonio.app.ui.components.PillTabs
@@ -275,8 +276,8 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
         if (state.hasInvestmentHistory) {
             Text(
                 state.investmentPricesAt?.let { downloaded ->
-                    stringResource(R.string.ini_chart_networth_note_prices, state.investmentHistoryUpdated.orEmpty(), formatPortfolioPriceTime(downloaded))
-                } ?: stringResource(R.string.ini_chart_networth_note, state.investmentHistoryUpdated.orEmpty()),
+                    stringResource(R.string.ini_chart_networth_note_prices, formatDesktopTime(state.investmentHistoryUpdated), formatPortfolioPriceTime(downloaded))
+                } ?: stringResource(R.string.ini_chart_networth_note, formatDesktopTime(state.investmentHistoryUpdated)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -418,8 +419,8 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
         }
         Text(
             summary.localPricesAt?.let { downloaded ->
-                stringResource(R.string.ini_rumbo_updated_prices, summary.generated, formatPortfolioPriceTime(downloaded))
-            } ?: stringResource(R.string.ini_rumbo_updated, summary.generated),
+                stringResource(R.string.ini_rumbo_updated_prices, formatDesktopTime(summary.generated), formatPortfolioPriceTime(downloaded))
+            } ?: stringResource(R.string.ini_rumbo_updated, formatDesktopTime(summary.generated)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

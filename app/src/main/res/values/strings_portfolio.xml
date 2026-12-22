@@ -8,8 +8,8 @@
     <string name="cartera_no_summary">Abre Mi Patrimonio en el ordenador para generar el primer resumen.</string>
     <string name="cartera_sync_now">Sincronizar ahora</string>
     <string name="cartera_summary_error">No se ha podido leer el resumen de la cartera.</string>
-    <string name="cartera_updated">Actualizado: %1$s</string>
-    <string name="cartera_prices_at">Precios: %1$s</string>
+    <string name="cartera_updated">Resumen del ordenador: %1$s</string>
+    <string name="cartera_prices_at">Precios del móvil: %1$s</string>
     <string name="cartera_price_on">%1$s · %2$s</string>
     <string name="cartera_value">Valor de la cartera</string>
     <string name="cartera_gain">Ganancia</string>

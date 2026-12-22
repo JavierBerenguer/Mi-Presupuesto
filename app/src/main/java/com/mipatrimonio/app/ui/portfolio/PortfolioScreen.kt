@@ -58,6 +58,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -65,6 +66,18 @@ import java.util.Locale
 
 fun formatPortfolioPriceTime(instant: Instant): String = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
     .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.forLanguageTag("es-ES")))
+
+/** Hora publicada por el ordenador (con o sin zona, o solo fecha) en formato legible; si no se entiende, tal cual. */
+fun formatDesktopTime(raw: String?): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return text
+    val locale = Locale.forLanguageTag("es-ES")
+    val withTime = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", locale)
+    runCatching { return OffsetDateTime.parse(text).atZoneSameInstant(ZoneId.systemDefault()).format(withTime) }
+    runCatching { return LocalDateTime.parse(text).format(withTime) }
+    runCatching { return LocalDate.parse(text).format(DateTimeFormatter.ofPattern("dd/MM/yyyy", locale)) }
+    return text
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,7 +116,7 @@ fun PortfolioScreen(
                                 Text(stringResource(R.string.cartera_title), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
                                 IconButton(onClick = viewModel::refresh) { Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now)) }
                             }
-                            Text(stringResource(R.string.cartera_updated, summary.generated), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)), style = MaterialTheme.typography.bodySmall)
                             summary.localPricesAt?.let { downloaded ->
                                 Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)), style = MaterialTheme.typography.bodySmall)
                             }
