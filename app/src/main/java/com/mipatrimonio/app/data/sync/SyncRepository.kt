@@ -72,6 +72,8 @@ class SyncRepository(
 
     suspend fun hasSession(): Boolean = configuredAuth()?.hasSession() == true
 
+    suspend fun priceClient(): SyncAuthClient? = configuredAuth()?.takeIf { it.hasSession() }
+
     suspend fun signOut() {
         configuredAuth()?.signOut()
         auth = null

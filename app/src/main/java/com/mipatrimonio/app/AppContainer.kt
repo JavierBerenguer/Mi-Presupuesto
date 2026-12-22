@@ -11,6 +11,7 @@ import com.mipatrimonio.app.data.export.CsvExportRepository
 import com.mipatrimonio.app.data.export.CsvExportService
 import com.mipatrimonio.app.data.importer.ImportFileStore
 import com.mipatrimonio.app.data.importer.TradeRepublicImportRepository
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
@@ -56,6 +57,7 @@ class AppContainer(context: Context) {
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
     )
+    val prices = PriceRefreshRepository(authProvider = sync::priceClient)
     val neverlessUpload = NeverlessUploadRepository(
         settings = settings,
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },

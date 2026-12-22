@@ -1,0 +1,69 @@
+package com.mipatrimonio.app.data.prices
+
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class MarketPricesTest {
+    private val friday = LocalDate.parse("2026-12-18")
+
+    @Test fun `Yahoo ignora cierre nulo y granularidad mensual`() {
+        val body = """{"chart":{"result":[{"meta":{"dataGranularity":"1d"},"timestamp":[1797552000,1797638400],"indicators":{"quote":[{"close":[12.5,null]}]}}]}}"""
+        assertEquals(mapOf(friday to BigDecimal("12.5")), parseYahoo(body, ZoneOffset.UTC))
+        assertTrue(parseYahoo(body.replace("\"1d\"", "\"1mo\""), ZoneOffset.UTC).isEmpty())
+    }
+
+    @Test fun `lector rechaza HTML y JSON inesperado`() {
+        assertThrows(Exception::class.java) { parseYahoo("<html>error</html>") }
+        assertThrows(Exception::class.java) { parseCoinGecko("{}") }
+    }
+
+    @Test fun `Morningstar mueve el domingo al viernes sin pisar el viernes`() {
+        val sundayMillis = LocalDate.parse("2026-12-20").atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val fridayMillis = friday.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertEquals(BigDecimal("10"), parseMorningstar("[[$sundayMillis,10]]")[friday])
+        assertEquals(BigDecimal("11"), parseMorningstar("[[$fridayMillis,11],[$sundayMillis,10]]")[friday])
+    }
+
+    @Test fun `CoinGecko usa UTC y descarta importes invalidos`() {
+        val millis = friday.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertEquals(mapOf(friday to BigDecimal("42")), parseCoinGecko("""{"prices":[[$millis,42],[$millis,0]]}"""))
+    }
+
+    @Test fun `combina VL con umbral exacto y huecos`() {
+        val next = friday.plusDays(3)
+        assertEquals(BigDecimal("1.2345"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.2345")))[friday])
+        assertEquals(BigDecimal("1.234"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.235"), next to BigDecimal("2")))[friday])
+        assertEquals(BigDecimal("2"), combineMorningstar(emptyMap(), mapOf(next to BigDecimal("2")))[next])
+    }
+
+    @Test fun `respaldo prevalece si difiere mas del tres por ciento`() {
+        val product = MarketProduct("id", "yahoo", "A", "USD", "B", "EUR")
+        val rates = mapOf("USD" to mapOf(friday to BigDecimal("0.9")))
+        assertEquals(BigDecimal("120"), latestQuote(mapOf(friday to BigDecimal("100")), mapOf(friday to BigDecimal("120")), product, rates)?.price)
+        assertEquals("EUR", latestQuote(mapOf(friday to BigDecimal("100")), mapOf(friday to BigDecimal("120")), product, rates)?.currency)
+        assertEquals(BigDecimal("100"), latestQuote(mapOf(friday to BigDecimal("100")), mapOf(friday to BigDecimal("120")), product, emptyMap())?.price)
+    }
+
+    @Test fun `salto aislado se descarta y peniques se guardan en GBP`() {
+        val product = MarketProduct("id", "yahoo", "A", "GBp", "B", "GBX")
+        val next = friday.plusDays(3)
+        val quote = latestQuote(
+            mapOf(friday to BigDecimal("100"), next to BigDecimal("150")),
+            mapOf(friday to BigDecimal("100")), product,
+            mapOf("GBP" to mapOf(friday to BigDecimal("1.2"), next to BigDecimal("1.2"))),
+        )
+        assertEquals(friday, quote?.date)
+        assertEquals(BigDecimal("1.00"), quote?.price)
+        assertEquals("GBP", quote?.currency)
+        assertNull(latestQuote(emptyMap(), emptyMap(), product, emptyMap()))
+    }
+}

@@ -1,0 +1,120 @@
+package com.mipatrimonio.app.data.prices
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class MarketQuote(val date: LocalDate, val price: BigDecimal, val currency: String, val source: String)
+
+data class MarketProduct(
+    val id: String,
+    val source: String,
+    val code: String,
+    val currency: String,
+    val backup: String? = null,
+    val backupCurrency: String = "EUR",
+)
+
+internal fun positiveDecimal(value: Any?): BigDecimal? = runCatching {
+    if (value == null || value == JSONObject.NULL) null else BigDecimal(value.toString()).takeIf { it.signum() > 0 }
+}.getOrNull()
+
+fun parseYahoo(body: String, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, BigDecimal> {
+    val result = JSONObject(body).getJSONObject("chart").getJSONArray("result").getJSONObject(0)
+    if ((result.optJSONObject("meta")?.optString("dataGranularity", "1d") ?: "1d") != "1d") return emptyMap()
+    val dates = result.getJSONArray("timestamp")
+    val closes = result.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).getJSONArray("close")
+    return (0 until minOf(dates.length(), closes.length())).mapNotNull { index ->
+        positiveDecimal(closes.opt(index))?.let { price ->
+            Instant.ofEpochSecond(dates.getLong(index)).atZone(zone).toLocalDate() to price
+        }
+    }.toMap()
+}
+
+fun parseMorningstar(body: String): Map<LocalDate, BigDecimal> {
+    val rows = JSONArray(body)
+    val result = mutableMapOf<LocalDate, BigDecimal>()
+    for (index in 0 until rows.length()) {
+        val row = rows.optJSONArray(index) ?: continue
+        val value = positiveDecimal(row.opt(1)) ?: continue
+        val date = Instant.ofEpochMilli(row.getLong(0)).atZone(ZoneOffset.UTC).toLocalDate()
+        if (date.dayOfWeek.value < DayOfWeek.SATURDAY.value) result[date] = value
+    }
+    for (index in 0 until rows.length()) {
+        val row = rows.optJSONArray(index) ?: continue
+        val value = positiveDecimal(row.opt(1)) ?: continue
+        val date = Instant.ofEpochMilli(row.getLong(0)).atZone(ZoneOffset.UTC).toLocalDate()
+        if (date.dayOfWeek.value >= DayOfWeek.SATURDAY.value) {
+            result.putIfAbsent(date.minusDays((date.dayOfWeek.value - 5).toLong()), value)
+        }
+    }
+    return result
+}
+
+fun parseCoinGecko(body: String): Map<LocalDate, BigDecimal> {
+    val rows = JSONObject(body).getJSONArray("prices")
+    return (0 until rows.length()).mapNotNull { index ->
+        val row = rows.optJSONArray(index) ?: return@mapNotNull null
+        positiveDecimal(row.opt(1))?.let { value ->
+            Instant.ofEpochMilli(row.getLong(0)).atZone(ZoneOffset.UTC).toLocalDate() to value
+        }
+    }.toMap()
+}
+
+fun combineMorningstar(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<LocalDate, BigDecimal>): Map<LocalDate, BigDecimal> =
+    (morningstar.keys + yahoo.keys).associateWith { date ->
+        val m = morningstar[date]
+        val y = yahoo[date]
+        if (m != null && y != null && (m - y).abs() <= BigDecimal("0.0006")) y else m ?: requireNotNull(y)
+    }
+
+fun normalizedCurrency(currency: String): String = if (currency == "GBp" || currency == "GBX") "GBP" else currency.uppercase(Locale.ROOT)
+
+fun normalizedQuote(date: LocalDate, price: BigDecimal, currency: String, source: String): MarketQuote =
+    MarketQuote(date, if (currency == "GBp" || currency == "GBX") price.movePointLeft(2) else price, normalizedCurrency(currency), source)
+
+private fun euroValue(quote: MarketQuote, rates: Map<String, Map<LocalDate, BigDecimal>>): BigDecimal? {
+    if (quote.currency == "EUR") return quote.price
+    val rate = rates[quote.currency].orEmpty().filterKeys { it <= quote.date && it >= quote.date.minusDays(5) }.maxByOrNull { it.key }?.value
+    return rate?.let { quote.price.multiply(it) }
+}
+
+fun latestQuote(
+    principal: Map<LocalDate, BigDecimal>, backup: Map<LocalDate, BigDecimal>,
+    product: MarketProduct, rates: Map<String, Map<LocalDate, BigDecimal>>,
+): MarketQuote? {
+    val mainQuotes = principal.mapValues { (date, price) -> normalizedQuote(date, price, product.currency, product.source) }
+    val backupQuotes = backup.mapValues { (date, price) -> normalizedQuote(date, price, product.backupCurrency, "yahoo") }
+    var lastEuro: BigDecimal? = null
+    var latest: MarketQuote? = null
+    for (date in (mainQuotes.keys + backupQuotes.keys).sorted()) {
+        val main = mainQuotes[date]
+        val reserve = backupQuotes[date]
+        val selected = when {
+            main == null -> reserve
+            reserve == null -> {
+                val euro = euroValue(main, rates)
+                if (backup.isNotEmpty() && lastEuro != null && euro != null &&
+                    (euro.divide(lastEuro, 12, RoundingMode.HALF_UP) - BigDecimal.ONE).abs() > BigDecimal("0.15")) null else main
+            }
+            else -> {
+                val mainEuro = euroValue(main, rates)
+                val reserveEuro = euroValue(reserve, rates)
+                if (mainEuro != null && reserveEuro != null &&
+                    (mainEuro.divide(reserveEuro, 12, RoundingMode.HALF_UP) - BigDecimal.ONE).abs() > BigDecimal("0.03")) reserve else main
+            }
+        }
+        if (selected != null) {
+            latest = selected
+            lastEuro = euroValue(selected, rates)
+        }
+    }
+    return latest
+}
