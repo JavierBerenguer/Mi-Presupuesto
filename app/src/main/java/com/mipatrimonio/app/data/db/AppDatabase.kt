@@ -57,6 +57,7 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_27_28
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
+    val priceClearGeneration = java.util.concurrent.atomic.AtomicLong()
     abstract fun accountDao(): AccountDao
     abstract fun accountBalanceDao(): AccountBalanceDao
     abstract fun categoryDao(): CategoryDao

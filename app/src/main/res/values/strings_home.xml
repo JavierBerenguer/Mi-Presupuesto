@@ -20,6 +20,7 @@
     <string name="ini_budget_remaining">Presupuesto restante del mes</string>
     <string name="ini_chart_networth">Evolución del patrimonio</string>
     <string name="ini_chart_networth_note">La liquidez está al día con tus apuntes; las inversiones, según la última actualización del escritorio (%1$s).</string>
+    <string name="ini_chart_networth_note_prices">La liquidez está al día con tus apuntes; las inversiones, según el escritorio (%1$s) y los precios descargados (%2$s).</string>
     <string name="ini_evolution_liquidity">Liquidez</string>
     <string name="ini_evolution_investment">Inversión</string>
     <string name="ini_evolution_total">Total</string>
@@ -60,12 +61,14 @@
     <string name="ini_gain">Ganancia</string>
     <string name="ini_return">Rentabilidad</string>
     <string name="ini_irr">TIR</string>
+    <string name="ini_irr_desktop">TIR (según el ordenador)</string>
     <string name="ini_not_available">No disponible</string>
     <string name="ini_percent_value">%1$s %%</string>
     <string name="ini_gain_only">Ganancia: %1$s</string>
     <string name="ini_gain_and_return">Ganancia: %1$s · %2$s</string>
     <string name="ini_class_weight">%1$d %%</string>
     <string name="ini_rumbo_updated">Datos del escritorio: %1$s</string>
+    <string name="ini_rumbo_updated_prices">Datos del escritorio: %1$s · Precios: %2$s</string>
     <string name="ini_open_portfolio">Ver cartera ›</string>
     <string name="ini_analysis">Análisis</string>
     <string name="ini_invested_in_period">Invertido: %1$s. No es un gasto: sigue siendo tu patrimonio. Elige «Liquidez» arriba para contarlo como gasto.</string>

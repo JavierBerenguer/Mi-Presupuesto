@@ -58,9 +58,13 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+fun formatPortfolioPriceTime(instant: Instant): String = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.forLanguageTag("es-ES")))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,9 +105,7 @@ fun PortfolioScreen(
                             }
                             Text(stringResource(R.string.cartera_updated, summary.generated), style = MaterialTheme.typography.bodySmall)
                             summary.localPricesAt?.let { downloaded ->
-                                val formatted = LocalDateTime.ofInstant(downloaded, ZoneId.systemDefault())
-                                    .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.forLanguageTag("es-ES")))
-                                Text(stringResource(R.string.cartera_prices_at, formatted), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         item { PortfolioHeader(summary) }

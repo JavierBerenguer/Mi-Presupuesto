@@ -66,9 +66,11 @@ class InvestmentMovementSyncRepositoryTest {
         val json = """{"version":1,"generado":"$generated","moneda":"EUR","total":{"valor":10,"aportado":8,"ganancia":2,"rentabilidad":0.25,"tir":null,"realizado":0},"porClase":[{"clase":"Fondos","valor":10}],"productos":[{"id":"p","nombre":"Fondo","tipo":"fondo","valor":10,"aportado":8,"ganancia":2,"rentabilidad":0.25,"tir":null,"unidades":2,"precio":5,"peso":1}],"serie":{"fechas":["$yesterday"],"inversion":[10]},"avisos":[]}"""
         db.syncDao().upsertResumen(SyncResumenEntity("profile", json, generated, generated))
         val downloadedAt = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        db.syncDao().upsertProducto(SyncProductoEntity("p", "profile", "Fondo", null, "fondo", "EUR", null,
+            null, yesterday.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().toString(), "yahoo"))
         db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("p", today.toString(), "6", "Fondos", downloadedAt.toString())))
         val home = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
-        val gateway = SyncPortfolioGateway(sync, PriceRefreshRepository({ null }, dao = db.syncDao()))
+        val gateway = SyncPortfolioGateway(sync, PriceRefreshRepository({ null }, dao = db.syncDao(), db = db))
         val portfolio = (gateway.summary.first() as PortfolioSummaryResult.Success).summary
         assertEquals(1_200L, portfolio.total.valueMinor)
         assertEquals(portfolio.total.valueMinor, home.toInvestmentSummary().valueMinor)

@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.db.SyncDao
+import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.sync.SessionStore
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
@@ -46,8 +46,8 @@ class PriceRefreshRepositoryTest {
 
     private fun repository(
         authProvider: suspend () -> SyncAuthClient?, market: MarketHttp, now: () -> Instant,
-        dao: SyncDao = db.syncDao(),
-    ) = PriceRefreshRepository(authProvider, market, now, dao)
+        database: AppDatabase = db,
+    ) = PriceRefreshRepository(authProvider, database.syncDao(), database, market, now)
 
     @Test fun `guarda precio convertido aunque falle subida y conserva anterior si falla descarga`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
@@ -61,7 +61,7 @@ class PriceRefreshRepositoryTest {
             val repository = repository({ auth }, MarketHttp { url ->
                 if (marketFails) throw IOException("Sin red")
                 yahooBody(if (url.contains("GBPEUR")) "1.2" else "100")
-            }, { fixedNow }, db.syncDao())
+            }, { fixedNow }, db)
             repository.refresh()
             val saved = db.syncDao().observePrecios().first().single()
             assertEquals(0, BigDecimal("1.2").compareTo(BigDecimal(saved.precioEur)))
@@ -99,6 +99,66 @@ class PriceRefreshRepositoryTest {
             if (url.contains("USDEUR")) throw IOException("Sin cambio") else yahooBody("10")
         }, { fixedNow }).refresh()
         assertEquals(previous, db.syncDao().observePrecios().first().single())
+    }
+
+    @Test fun `cotizacion fuera de ventana y anterior a la guardada no renueva hora`() = runTest {
+        val previous = SyncPrecioEntity("a", "2026-12-19", "8", "Fondos", "2026-12-21T12:00:00Z")
+        db.syncDao().upsertPrecios(listOf(previous))
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, products(listOf("a"))) else SyncHttpResponse(201, "")
+        }
+        repository({ auth }, MarketHttp { yahooBody(listOf("2026-12-01"), listOf("10")) }, { fixedNow }).refresh()
+        assertEquals(previous, db.syncDao().allPrecios().single())
+        repository({ auth }, MarketHttp { yahooBody(listOf("2026-12-18"), listOf("10")) }, { fixedNow }).refresh()
+        assertEquals(previous, db.syncDao().allPrecios().single())
+    }
+
+    @Test fun `divisa con serie incompleta conserva la fila anterior`() = runTest {
+        val previous = SyncPrecioEntity("a", "2026-12-19", "8", "Fondos", "2026-12-21T12:00:00Z")
+        db.syncDao().upsertPrecios(listOf(previous))
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200,
+                """[{"id":"a","tipo":"accion","fuente":"yahoo","codigo":"A","moneda":"USD","extra":{}}]""")
+            else SyncHttpResponse(201, "")
+        }
+        repository({ auth }, MarketHttp { url ->
+            if (url.contains("USDEUR")) yahooBody(listOf("2026-12-10"), listOf("0.9"))
+            else yahooBody(listOf("2026-12-18", "2026-12-20"), listOf("10", "11"))
+        }, { fixedNow }).refresh()
+        assertEquals(previous, db.syncDao().allPrecios().single())
+    }
+
+    @Test fun `catalogo valido borra precios de productos ya no descargables`() = runTest {
+        db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("gone", "2026-12-18", "8", "Fondos", "2026-12-21T12:00:00Z")))
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, "[]") else SyncHttpResponse(201, "")
+        }
+        repository({ auth }, MarketHttp { error("No debe descargar") }, { fixedNow }).refresh()
+        assertTrue(db.syncDao().allPrecios().isEmpty())
+    }
+
+    @Test fun `vaciado durante descarga impide repoblar precios`() = runTest {
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, products(listOf("a"))) else SyncHttpResponse(201, "")
+        }
+        val job = launch { repository({ auth }, MarketHttp { delay(1_000); yahooBody("10") }, { fixedNow }).refresh() }
+        runCurrent()
+        db.syncDao().clearPrecios()
+        db.priceClearGeneration.incrementAndGet()
+        job.join()
+        assertTrue(db.syncDao().allPrecios().isEmpty())
+    }
+
+    @Test fun `clase explicita vacia y tipo desconocido son Otros`() = runTest {
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200,
+                """[{"id":"a","tipo":"accion","fuente":"yahoo","codigo":"A","extra":{"clase":"  "}},
+                   {"id":"b","tipo":"desconocido","fuente":"yahoo","codigo":"B","extra":{}},
+                   {"id":"c","tipo":"fondo","fuente":"yahoo","codigo":"C","extra":{"clase":null}}]""")
+            else SyncHttpResponse(201, "")
+        }
+        repository({ auth }, MarketHttp { yahooBody("10") }, { fixedNow }).refresh()
+        assertEquals(listOf("Otros", "Otros", "Fondos"), db.syncDao().allPrecios().sortedBy { it.productoId }.map { it.clase })
     }
 
     @Test fun `sin sesion no hace peticiones`() = runTest {

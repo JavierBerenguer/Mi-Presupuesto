@@ -1,11 +1,13 @@
 package com.mipatrimonio.app.data.prices
 
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioTotal
+import com.mipatrimonio.app.data.sync.revaluePortfolio
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -28,39 +30,65 @@ class PortfolioRevaluationTest {
     private fun price(at: String = "2026-12-22T10:00:01Z", value: String = "6", product: String = "p1", type: String = "Renta variable") =
         SyncPrecioEntity(product, "2026-12-22", value, type, at)
 
+    private fun revalue(base: PortfolioSummary, prices: List<SyncPrecioEntity>, zone: ZoneId): PortfolioSummary =
+        revaluePortfolio(base, prices, base.products.map { product ->
+            SyncProductoEntity(product.id, "perfil", product.name, null, product.type, "EUR", null,
+                null, "2026-12-22T09:00:00Z", "yahoo")
+        }, zone)
+
     @Test fun `sin precios y con fecha anterior mantiene el resumen exacto`() {
-        assertSame(summary, revaluePortfolio(summary, emptyList(), zone))
-        assertSame(summary, revaluePortfolio(summary, listOf(price(at = "2026-12-22T08:59:59Z")), zone))
+        assertSame(summary, revalue(summary, emptyList(), zone))
+        assertSame(summary, revalue(summary, listOf(price(at = "2026-12-22T08:59:59Z")), zone))
         val illegible = summary.copy(pricesUpdated = "ilegible")
-        assertSame(illegible, revaluePortfolio(illegible, listOf(price()), zone))
+        assertSame(illegible, revalue(illegible, listOf(price()), zone))
         val newer = summary.copy(pricesUpdated = "2026-12-23T00:00:00Z")
-        assertSame(newer, revaluePortfolio(newer, listOf(price()), zone))
+        assertSame(newer, revalue(newer, listOf(price()), zone))
     }
 
     @Test fun `precio vigente revaloriza total producto clase peso e historico`() {
-        val result = revaluePortfolio(summary, listOf(price()), zone)
-        assertEquals(12_00, result.total.valueMinor)
-        assertEquals(4_00, result.total.gainMinor)
-        assertEquals(BigDecimal("0.5000"), result.total.returnRate)
-        assertEquals(BigDecimal("0.12"), result.total.irr)
-        assertEquals(12_00, result.products.single().valueMinor)
+        val result = revalue(summary, listOf(price()), zone)
+        assertEquals(12_00L, result.total.valueMinor)
+        assertEquals(4_00L, result.total.gainMinor)
+        assertEquals(0, BigDecimal("0.5000").compareTo(result.total.returnRate))
+        assertEquals(0, BigDecimal("0.12").compareTo(requireNotNull(result.total.irr)))
+        assertEquals(12_00L, result.products.single().valueMinor)
         assertEquals(6_00L, result.products.single().priceMinor)
-        assertEquals(12_00, result.classes.single().valueMinor)
+        assertEquals(12_00L, result.classes.single().valueMinor)
         assertEquals(12_00L, result.history?.last()?.investmentMinor)
         assertEquals(LocalDate.of(2026, 12, 22), result.localMarketDates["p1"])
     }
 
     @Test fun `historico ausente sigue ausente tras revalorizar`() {
-        val result = revaluePortfolio(summary.copy(history = null), listOf(price()), zone)
-        assertEquals(12_00, result.total.valueMinor)
+        val result = revalue(summary.copy(history = null), listOf(price()), zone)
+        assertEquals(12_00L, result.total.valueMinor)
         assertEquals(null, result.history)
+    }
+
+    @Test fun `historico descarta puntos publicados desde la descarga`() {
+        val base = summary.copy(history = listOf(
+            PortfolioHistoryPoint(LocalDate.of(2026, 12, 21), 9_00L),
+            PortfolioHistoryPoint(LocalDate.of(2026, 12, 22), 10_00L),
+            PortfolioHistoryPoint(LocalDate.of(2026, 12, 23), 11_00L),
+        ))
+        val result = revalue(base, listOf(price()), zone)
+        assertEquals(listOf(LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 22)), result.history?.map { it.date })
+        assertEquals(12_00L, result.history?.last()?.investmentMinor)
+    }
+
+    @Test fun `producto editado ilegible ausente o manual no usa precio local`() {
+        val catalog = listOf(SyncProductoEntity("p1", "perfil", "Acción", null, "accion", "EUR", null,
+            null, "2026-12-22T11:00:00Z", "yahoo"))
+        assertSame(summary, revaluePortfolio(summary, listOf(price()), catalog, zone))
+        assertSame(summary, revaluePortfolio(summary, listOf(price()), catalog.map { it.copy(updatedAt = "ilegible") }, zone))
+        assertSame(summary, revaluePortfolio(summary, listOf(price()), emptyList(), zone))
+        assertSame(summary, revaluePortfolio(summary, listOf(price()), catalog.map { it.copy(updatedAt = "2026-12-22T09:00:00Z", fuente = "manual") }, zone))
     }
 
     @Test fun `orden de productos publicado se conserva aunque cambien sus valores`() {
         val first = summary.products.single().copy(id = "menor", valueMinor = 2_00, units = BigDecimal.ONE)
         val second = summary.products.single().copy(id = "mayor", valueMinor = 8_00, units = BigDecimal.ONE)
         val base = summary.copy(products = listOf(first, second))
-        val result = revaluePortfolio(base, listOf(price(product = "menor", value = "20")), zone)
+        val result = revalue(base, listOf(price(product = "menor", value = "20")), zone)
         assertEquals(listOf("menor", "mayor"), result.products.map { it.id })
     }
 
@@ -71,11 +99,11 @@ class PortfolioRevaluationTest {
             total = summary.total.copy(contributedMinor = 0, returnRate = BigDecimal("0.7")),
             products = listOf(summary.products.single().copy(contributedMinor = 0, returnRate = BigDecimal("0.3")), other),
         )
-        val result = revaluePortfolio(base, listOf(price(type = " Criptoactivos "), price(product = "manual")), zone)
-        assertEquals(BigDecimal("0.7"), result.total.returnRate)
-        assertEquals(BigDecimal("0.3"), result.products.first { it.id == "p1" }.returnRate)
+        val result = revalue(base, listOf(price(type = " Criptoactivos "), price(product = "manual")), zone)
+        assertEquals(0, BigDecimal("0.7").compareTo(result.total.returnRate))
+        assertEquals(0, BigDecimal("0.3").compareTo(result.products.first { it.id == "p1" }.returnRate))
         assertEquals(other, result.products.first { it.id == "manual" }.copy(weight = other.weight))
-        assertEquals(2_00, result.classes.first { it.name == "Criptoactivos" }.valueMinor)
+        assertEquals(2_00L, result.classes.first { it.name == "Criptoactivos" }.valueMinor)
         assertEquals(Instant.parse("2026-12-22T10:00:01Z"), result.localPricesAt)
     }
 
@@ -88,10 +116,10 @@ class PortfolioRevaluationTest {
             products = summary.products + second,
             classes = summary.classes + PortfolioClass("Fondos", 5_00, BigDecimal("0.3333333333")),
         )
-        val result = revaluePortfolio(base, listOf(price()), zone)
-        assertEquals(17_00, result.total.valueMinor)
+        val result = revalue(base, listOf(price()), zone)
+        assertEquals(17_00L, result.total.valueMinor)
         assertEquals(result.total.valueMinor, result.products.sumOf { it.valueMinor })
         assertEquals(result.total.valueMinor, result.classes.sumOf { it.valueMinor })
-        assertEquals(BigDecimal.ONE.setScale(10), result.products.map { it.weight }.reduce(BigDecimal::add))
+        assertEquals(0, BigDecimal.ONE.compareTo(result.products.map { it.weight }.reduce(BigDecimal::add)))
     }
 }

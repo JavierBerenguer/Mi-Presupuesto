@@ -89,7 +89,7 @@ object PortfolioSummaryParser {
         onFailure = { PortfolioSummaryResult.Error(it.message ?: "El resumen de la cartera está incompleto") },
     )
 
-    private fun weight(value: Long, total: Long): BigDecimal = if (total == 0L) BigDecimal.ZERO else
+    internal fun weight(value: Long, total: Long): BigDecimal = if (total == 0L) BigDecimal.ZERO else
         BigDecimal.valueOf(value).divide(BigDecimal.valueOf(total), 10, RoundingMode.HALF_EVEN)
     private fun JSONObject.moneyMinor(name: String) = MoneyMath.toMinor(decimal(name), "EUR")
     private fun JSONObject.decimal(name: String) = BigDecimal(get(name).toString())

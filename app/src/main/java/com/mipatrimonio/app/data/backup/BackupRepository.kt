@@ -43,6 +43,7 @@ class BackupRepository(
             sync.clearOutbox()
             sync.clearResumen()
             sync.clearPrecios()
+            db.priceClearGeneration.incrementAndGet()
             sync.clearMovimientos()
             sync.clearProductos()
             sync.clearPerfiles()

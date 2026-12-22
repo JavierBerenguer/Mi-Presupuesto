@@ -12,6 +12,8 @@ interface SyncDao {
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
     @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId") fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
     @Query("SELECT * FROM sync_precio") fun observePrecios(): Flow<List<SyncPrecioEntity>>
+    @Query("SELECT * FROM sync_precio") suspend fun allPrecios(): List<SyncPrecioEntity>
+    @Query("SELECT * FROM sync_producto") fun observeAllProductos(): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE id = :id") suspend fun movimiento(id: String): SyncMovimientoEntity?
     @Query("SELECT * FROM sync_movimiento") suspend fun allMovimientos(): List<SyncMovimientoEntity>
     @Query("SELECT * FROM sync_movimiento WHERE cuentaId = :remoteAccountId AND deletedAt IS NULL")
@@ -80,6 +82,7 @@ interface SyncDao {
     @Query("DELETE FROM sync_movimiento") suspend fun clearMovimientos()
     @Query("DELETE FROM sync_resumen") suspend fun clearResumen()
     @Query("DELETE FROM sync_precio") suspend fun clearPrecios()
+    @Query("DELETE FROM sync_precio WHERE productoId NOT IN (:ids)") suspend fun deletePreciosNotIn(ids: List<String>)
     @Query("DELETE FROM sync_outbox") suspend fun clearOutbox()
     @Query("DELETE FROM sync_cursor") suspend fun clearCursors()
     @Query("DELETE FROM sync_cursor WHERE tabla = :tabla") suspend fun deleteCursor(tabla: String)

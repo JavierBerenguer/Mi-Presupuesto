@@ -2,7 +2,6 @@ package com.mipatrimonio.app.data.sync
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.*
-import com.mipatrimonio.app.data.prices.revaluePortfolio
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
@@ -57,9 +56,9 @@ class SyncRepository(
     val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
     }
-    val portfolioSummary: Flow<PortfolioSummaryResult?> = combine(resumen, dao.observePrecios()) { raw, prices ->
+    val portfolioSummary: Flow<PortfolioSummaryResult?> = combine(resumen, dao.observePrecios(), dao.observeAllProductos()) { raw, prices, products ->
         when (val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }) {
-            is PortfolioSummaryResult.Success -> PortfolioSummaryResult.Success(revaluePortfolio(parsed.summary, prices))
+            is PortfolioSummaryResult.Success -> PortfolioSummaryResult.Success(revaluePortfolio(parsed.summary, prices, products))
             else -> parsed
         }
     }
@@ -88,6 +87,7 @@ class SyncRepository(
         RumboPanelCacheRegistry.clearAll(persistedRumboPanelDirectory())
         db.withTransaction {
             dao.clearOutbox(); dao.clearResumen(); dao.clearPrecios(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
+            db.priceClearGeneration.incrementAndGet()
             dao.clearCursors(); dao.clearFingerprints()
         }
         settings.setSyncProfile(null)
@@ -177,6 +177,7 @@ class SyncRepository(
         db.withTransaction {
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
             dao.clearPrecios()
+            db.priceClearGeneration.incrementAndGet()
             dao.outboxFor("movimientos").filter { JSONObject(it.json).optString("perfil_id") in vanished }.forEach { dao.deleteOutbox(it.id) }
             dao.clearCursors(); dao.clearFingerprints()
         }
