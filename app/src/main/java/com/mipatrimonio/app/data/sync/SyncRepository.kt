@@ -38,6 +38,7 @@ class SyncRepository(
     private val onOutboxEnqueued: () -> Unit = {},
 ) {
     private val dao = db.syncDao()
+    private val ledgerSync = LedgerSync(db, settings, clock)
     @Volatile private var auth: SyncAuthClient? = null
 
     val perfiles: Flow<List<SyncPerfilEntity>> = dao.observePerfiles()
@@ -55,6 +56,8 @@ class SyncRepository(
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
     }
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
+    /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
+    val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress
 
     suspend fun signIn(projectUrl: String, publishableKey: String, email: String, password: String): SyncSession {
         SupabaseHttpTransport.validateConfiguration(projectUrl, publishableKey)
@@ -101,6 +104,7 @@ class SyncRepository(
         pullTable("cuentas_app", client)
         dropStaleBalanceOutbox()
         pullTable("saldos_cuenta", client)
+        val ledgerPullError = runLedgerStep { pullLedger(client) }
         probeAccountHistorySupport(client)
         probeAccountShareSupport(client)
         val profiles = perfiles.first()
@@ -111,8 +115,29 @@ class SyncRepository(
         publishAccounts()
         publishAccountBalances()
         while (processNextOutbox() == OutboxResult.SENT) Unit
+        val ledgerPushError = runLedgerStep { publishLedger(client) }
         settings.setSyncLastSuccessAt(clock())
+        (ledgerPullError ?: ledgerPushError)?.let { throw it }
     }
+
+    /** Orden de las tablas del libro: categorías y presupuestos antes que lo que las referencia. */
+    suspend fun pullLedger(client: SyncAuthClient? = null) = LedgerSync.TABLES.forEach { pullTable(it, client) }
+
+    /**
+     * Envía lo pendiente de las tablas del libro por lotes. Los cortes de red o de sesión se propagan (lo enviado
+     * queda marcado y se reanuda); si el servidor rechaza filas sueltas, se terminan las demás y se avisa al final.
+     */
+    suspend fun publishLedger(client: SyncAuthClient? = null) {
+        val authClient = client ?: configuredAuth() ?: throw SyncSessionExpiredException()
+        val result = ledgerSync.push(authClient, ::remoteError)
+        if (result.errors > 0) throw LedgerSyncException("No se pudieron enviar ${result.errors} filas a Supabase: ${result.lastError}")
+    }
+
+    /** Un fallo de las tablas del libro (p. ej. aún sin crear en el servidor) no impide el resto de la sincronización. */
+    private suspend fun runLedgerStep(block: suspend () -> Unit): Exception? = try { block(); null }
+    catch (error: SyncConnectionException) { throw error }
+    catch (error: SyncSessionExpiredException) { throw error }
+    catch (error: Exception) { error }
 
     /**
      * Si un perfil local ya no existe en el servidor (p. ej. tras vaciar Supabase), se olvida con su réplica
@@ -148,11 +173,15 @@ class SyncRepository(
         require(table in PULL_TABLES)
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
+        val ledgerPull = if (table in LedgerSync.TABLES) ledgerSync.newPull() else null
+        val order = if (ledgerPull != null) "updated_at.asc,id.asc" else "updated_at.asc"
         var offset = 0
         var greatest = cursor
+        // Fila del libro a la que aún le falta algo (p. ej. su categoría): el cursor no la pasa y se reintenta.
+        var held: String? = null
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
-            val path = "/rest/v1/$table?select=*&updated_at=gte.$encoded&order=updated_at.asc&limit=$PAGE_SIZE&offset=$offset"
+            val path = "/rest/v1/$table?select=*&updated_at=gte.$encoded&order=$order&limit=$PAGE_SIZE&offset=$offset"
             val response = client.authorized(SyncHttpRequest("GET", path))
             if (response.status !in 200..299) throw remoteError(response)
             val rows = JSONArray(response.body)
@@ -161,10 +190,13 @@ class SyncRepository(
             db.withTransaction {
                 repeat(rows.length()) { index ->
                     val row = rows.getJSONObject(index)
-                    upsertDownloaded(table, row)
-                    greatest = maxOf(greatest, row.getString("updated_at"))
+                    val updated = row.getString("updated_at")
+                    if (ledgerPull == null) upsertDownloaded(table, row)
+                    else if (ledgerSync.apply(table, row, ledgerPull) == LedgerApply.HELD) held = minOf(held ?: updated, updated)
+                    greatest = maxOf(greatest, updated)
                 }
-                if (greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
+                val next = held?.let { minOf(greatest, it) } ?: greatest
+                if (next != cursor) dao.upsertCursor(SyncCursorEntity(table, next))
             }
             offset += rows.length()
         } while (rows.length() == PAGE_SIZE)
@@ -536,7 +568,9 @@ class SyncRepository(
                 dao.countMovementsForAccount(accountIdToRemoteId(account.id)) == 0 &&
                 db.notificationDao().countAuthorizationsForAccount(account.id) == 0 &&
                 db.notificationDao().countPendingProposalsForAccount(account.id) == 0 &&
-                db.recurringRuleDao().countForAccount(account.id) == 0
+                db.recurringRuleDao().countForAccount(account.id) == 0 &&
+                // T-139: la purga física borraría marcas de borrado que Supabase aún no ha recibido.
+                dao.countUnsentRowsOfAccountIncludingDeleted(account.id) == 0
         }
         ghosts.forEach { db.accountDao().deleteById(it.id) }
         if (ghosts.isNotEmpty()) android.util.Log.i("SyncRepository", "Cuentas fantasma eliminadas: ${ghosts.size}")
@@ -642,7 +676,7 @@ class SyncRepository(
     private fun isoToMillis(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()
 
     companion object {
-        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "resumen_cartera", "cuentas_app", "saldos_cuenta")
+        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "resumen_cartera", "cuentas_app", "saldos_cuenta") + LedgerSync.TABLES
         private const val PAGE_SIZE = 1000
         private const val MAX_ATTEMPTS = 10
         private const val EPOCH_CURSOR = "1970-01-01T00:00:00Z"

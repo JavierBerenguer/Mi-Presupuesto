@@ -27,6 +27,30 @@ interface SyncDao {
     @Query("SELECT * FROM sync_outbox ORDER BY id") fun observeOutbox(): Flow<List<SyncOutboxEntity>>
     @Query("SELECT * FROM sync_cursor WHERE tabla = :tabla") suspend fun cursor(tabla: String): SyncCursorEntity?
     @Query("SELECT * FROM sync_account_fingerprint WHERE accountId = :id") suspend fun fingerprint(id: String): SyncAccountFingerprintEntity?
+    // Tablas del libro (T-139): lecturas con filas marcadas, necesarias para enviar y recibir borrados.
+    @Query("SELECT * FROM txn WHERE id > :after ORDER BY id LIMIT :limit")
+    suspend fun transactionsAfterIncludingDeleted(after: String, limit: Int): List<TransactionEntity>
+    @Query("SELECT * FROM transfer WHERE id > :after ORDER BY id LIMIT :limit")
+    suspend fun transfersAfterIncludingDeleted(after: String, limit: Int): List<TransferEntity>
+    @Query("SELECT id FROM txn") suspend fun transactionIdsIncludingDeleted(): List<String>
+    @Query("SELECT id FROM transfer") suspend fun transferIdsIncludingDeleted(): List<String>
+    @Query("SELECT id FROM category") suspend fun categoryIdsIncludingDeleted(): List<String>
+    @Query("SELECT id FROM budget") suspend fun budgetIdsIncludingDeleted(): List<String>
+    @Query("SELECT * FROM category WHERE id = :id") suspend fun categoryIncludingDeleted(id: String): CategoryEntity?
+    @Query("SELECT * FROM budget WHERE id = :id") suspend fun budgetIncludingDeleted(id: String): BudgetEntity?
+    @Query("SELECT id FROM category WHERE investmentKind = :kind AND id != :id LIMIT 1")
+    suspend fun otherCategoryWithKindIncludingDeleted(kind: String, id: String): String?
+    /** Marcas de envío del libro: clave `env:<tabla>:<id local>` y huella de lo último enviado (reutiliza `sync_cursor`). */
+    @Query("SELECT * FROM sync_cursor WHERE tabla LIKE :prefix || '%'") suspend fun cursorsWithPrefix(prefix: String): List<SyncCursorEntity>
+    @Upsert suspend fun upsertCursors(values: List<SyncCursorEntity>)
+    /** Apuntes y transferencias de la cuenta, marcados o no, cuya fila no se ha enviado nunca. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM txn WHERE accountId = :accountId AND NOT EXISTS " +
+            "(SELECT 1 FROM sync_cursor WHERE tabla = 'env:apuntes:' || txn.id)) + " +
+            "(SELECT COUNT(*) FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND NOT EXISTS " +
+            "(SELECT 1 FROM sync_cursor WHERE tabla = 'env:transferencias:' || transfer.id))",
+    )
+    suspend fun countUnsentRowsOfAccountIncludingDeleted(accountId: String): Int
     @Query("SELECT * FROM sync_account_fingerprint") suspend fun allFingerprints(): List<SyncAccountFingerprintEntity>
     @Upsert suspend fun upsertPerfil(value: SyncPerfilEntity)
     @Upsert suspend fun upsertProducto(value: SyncProductoEntity)

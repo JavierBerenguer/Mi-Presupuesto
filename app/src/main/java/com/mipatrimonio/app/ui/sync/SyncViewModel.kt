@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.db.SyncPerfilEntity
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.LedgerProgress
 import com.mipatrimonio.app.data.sync.SyncRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,14 +17,14 @@ data class SyncUiState(
     val loading: Boolean = true, val connected: Boolean = false, val email: String? = null,
     val projectUrl: String = "", val publishableKey: String = "", val profiles: List<SyncPerfilEntity> = emptyList(),
     val selectedProfileId: String? = null, val lastSyncAt: Long? = null, val pending: List<SyncOutboxEntity> = emptyList(),
-    val busy: Boolean = false, val error: String? = null,
+    val busy: Boolean = false, val error: String? = null, val ledger: LedgerProgress = LedgerProgress(),
 )
 
 class SyncViewModel(private val repository: SyncRepository, settings: SettingsRepository) : ViewModel() {
     private val local = MutableStateFlow(SyncUiState())
-    val uiState = combine(local, settings.settings, repository.perfiles, repository.outbox) { own, config, profiles, outbox ->
+    val uiState = combine(local, settings.settings, repository.perfiles, repository.outbox, repository.ledgerProgress) { own, config, profiles, outbox, ledger ->
         own.copy(loading = false, email = own.email ?: config.syncEmail, projectUrl = config.syncProjectUrl, publishableKey = config.syncPublishableKey,
-            profiles = profiles, selectedProfileId = config.syncProfileId, lastSyncAt = config.syncLastSuccessAt, pending = outbox)
+            profiles = profiles, selectedProfileId = config.syncProfileId, lastSyncAt = config.syncLastSuccessAt, pending = outbox, ledger = ledger)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncUiState())
 
     init { viewModelScope.launch { local.value = local.value.copy(connected = repository.hasSession()) } }
