@@ -57,7 +57,7 @@ class PriceRefreshRepository(
         val rows = products.flatMap { product ->
             val series = product.series()
             val mainValues = downloaded[series.principal].orEmpty()
-            val principal = combineSeries(series.principal, mainValues, series.alternatives.map { it to downloaded[it].orEmpty() })
+            val principal = combineSeries(series.principal.source, mainValues, series.alternatives.map { it to downloaded[it].orEmpty() })
             val backup = series.backup?.let { downloaded[it] }.orEmpty()
             val missingComparisonRate = series.backup != null && (
                 principal.any { (date, value) -> euroValue(normalizedQuote(date, value.price, product.currency, value.source), rates) == null } ||

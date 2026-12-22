@@ -39,16 +39,18 @@ class MarketPricesTest {
 
     @Test fun `combina VL con umbral exacto y huecos`() {
         val next = friday.plusDays(3)
-        assertEquals(SourcedPrice(BigDecimal("1.2345"), "yahoo"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.2345")))[friday])
-        assertEquals(SourcedPrice(BigDecimal("1.234"), "morningstar"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.235"), next to BigDecimal("2")))[friday])
-        assertEquals(SourcedPrice(BigDecimal("2"), "yahoo"), combineMorningstar(emptyMap(), mapOf(next to BigDecimal("2")))[next])
+        fun combine(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<LocalDate, BigDecimal>) =
+            combineSeries(PriceSource.MORNINGSTAR, morningstar, listOf(SeriesKey(PriceSource.YAHOO, "0PABC.F") to yahoo))
+        assertEquals(SourcedPrice(BigDecimal("1.2345"), "yahoo"), combine(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.2345")))[friday])
+        assertEquals(SourcedPrice(BigDecimal("1.234"), "morningstar"), combine(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.235"), next to BigDecimal("2")))[friday])
+        assertEquals(SourcedPrice(BigDecimal("2"), "yahoo"), combine(emptyMap(), mapOf(next to BigDecimal("2")))[next])
     }
 
     @Test fun `alternativas respetan orden y solo rellenan huecos del principal`() {
         val next = friday.plusDays(3)
         val later = next.plusDays(1)
         val combined = combineSeries(
-            SeriesKey(PriceSource.YAHOO, "MAIN"), mapOf(friday to BigDecimal("10")),
+            PriceSource.YAHOO, mapOf(friday to BigDecimal("10")),
             listOf(
                 SeriesKey(PriceSource.YAHOO, "FIRST") to mapOf(friday to BigDecimal("20"), next to BigDecimal("21")),
                 SeriesKey(PriceSource.YAHOO, "SECOND") to mapOf(next to BigDecimal("30"), later to BigDecimal("31")),
@@ -59,13 +61,13 @@ class MarketPricesTest {
         assertEquals(BigDecimal("31"), combined[later]?.price)
 
         val morningstar = combineSeries(
-            SeriesKey(PriceSource.MORNINGSTAR, "MAIN"), mapOf(friday to BigDecimal("10")),
+            PriceSource.MORNINGSTAR, mapOf(friday to BigDecimal("10")),
             listOf(
                 SeriesKey(PriceSource.YAHOO, "FIRST") to emptyMap(),
                 SeriesKey(PriceSource.YAHOO, "SECOND") to mapOf(friday to BigDecimal("10.0001")),
             ),
         )
-        assertEquals(SourcedPrice(BigDecimal("10"), "morningstar"), morningstar[friday])
+        assertEquals(SourcedPrice(BigDecimal("10.0001"), "yahoo"), morningstar[friday])
     }
 
     @Test fun `respaldo prevalece si difiere mas del tres por ciento`() {

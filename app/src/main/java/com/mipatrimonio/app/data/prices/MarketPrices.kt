@@ -16,6 +16,7 @@ data class MarketQuote(val date: LocalDate, val price: BigDecimal, val currency:
 data class SourcedPrice(val price: BigDecimal, val source: String)
 
 // Una fuente nueva define aquí su destino y lector; series() decide cuándo consultarla.
+// Una alternativa debe cotizar en la moneda del producto; una fuente principal nueva también exige ampliar productos_fuente_check en la base.
 enum class PriceSource(val id: String, val host: String, val fixedCurrency: String? = null) {
     YAHOO("yahoo", "query1.finance.yahoo.com") {
         override fun url(code: String, instant: Instant, days: Long): String {
@@ -105,24 +106,20 @@ fun parseCoinGecko(body: String): Map<LocalDate, BigDecimal> {
 }
 
 fun combineSeries(
-    principal: SeriesKey,
+    principal: PriceSource,
     main: Map<LocalDate, BigDecimal>,
     alternatives: List<Pair<SeriesKey, Map<LocalDate, BigDecimal>>>,
 ): Map<LocalDate, SourcedPrice> =
     (main.keys + alternatives.flatMap { it.second.keys }).associateWith { date ->
         val mainPrice = main[date]
         val alternative = alternatives.firstNotNullOfOrNull { (key, values) -> values[date]?.let { key.source to it } }
-        val firstAlternative = alternatives.firstOrNull()?.let { (key, values) -> values[date]?.let { key.source to it } }
         when {
             mainPrice == null -> SourcedPrice(requireNotNull(alternative).second, alternative.first.id)
-            firstAlternative != null && principal.source == PriceSource.MORNINGSTAR && firstAlternative.first == PriceSource.YAHOO &&
-                (mainPrice - firstAlternative.second).abs() <= MORNINGSTAR_TOLERANCE -> SourcedPrice(firstAlternative.second, firstAlternative.first.id)
-            else -> SourcedPrice(mainPrice, principal.source.id)
+            alternative?.first == PriceSource.YAHOO && principal == PriceSource.MORNINGSTAR &&
+                (mainPrice - alternative.second).abs() <= MORNINGSTAR_TOLERANCE -> SourcedPrice(alternative.second, alternative.first.id)
+            else -> SourcedPrice(mainPrice, principal.id)
         }
     }
-
-fun combineMorningstar(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<LocalDate, BigDecimal>): Map<LocalDate, SourcedPrice> =
-    combineSeries(SeriesKey(PriceSource.MORNINGSTAR, ""), morningstar, listOf(SeriesKey(PriceSource.YAHOO, "") to yahoo))
 
 private val MORNINGSTAR_TOLERANCE = BigDecimal("0.0006")
 private val BACKUP_DIFFERENCE = BigDecimal("0.03")
