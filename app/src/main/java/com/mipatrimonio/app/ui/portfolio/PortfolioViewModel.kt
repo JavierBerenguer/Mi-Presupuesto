@@ -4,13 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
-import com.mipatrimonio.app.data.db.SyncResumenEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.data.sync.PortfolioSummary
-import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.domain.model.Account
@@ -31,7 +29,7 @@ import kotlinx.coroutines.CancellationException
 interface PortfolioGateway {
     val products: Flow<List<SyncProductoEntity>>
     val movements: Flow<List<SyncMovimientoEntity>>
-    val summary: Flow<SyncResumenEntity?>
+    val summary: Flow<PortfolioSummaryResult?>
     suspend fun hasSession(): Boolean
     suspend fun synchronize()
     suspend fun refreshPrices(): PriceRefreshResult
@@ -43,7 +41,7 @@ interface PortfolioGateway {
 class SyncPortfolioGateway(private val repository: SyncRepository, private val prices: PriceRefreshRepository) : PortfolioGateway {
     override val products = repository.productos
     override val movements = repository.movimientos
-    override val summary = repository.resumen
+    override val summary = repository.portfolioSummary
     override suspend fun hasSession() = repository.hasSession()
     override suspend fun synchronize() = repository.synchronize()
     override suspend fun refreshPrices(): PriceRefreshResult = prices.refresh()
@@ -130,18 +128,17 @@ class PortfolioViewModel(
         val products = values[1] as List<SyncProductoEntity>
         @Suppress("UNCHECKED_CAST")
         val movements = values[2] as List<SyncMovimientoEntity>
-        val rawSummary = values[3] as SyncResumenEntity?
+        val parsed = values[3] as PortfolioSummaryResult?
         @Suppress("UNCHECKED_CAST")
         val accounts = values[4] as List<Account>
         @Suppress("UNCHECKED_CAST")
         val local = values[5] as PortfolioLocalState
         @Suppress("UNCHECKED_CAST")
         val notificationRecords = values[6] as List<NotificationRecord>
-        val parsed = rawSummary?.let { PortfolioSummaryParser.parse(it.datosJson) }
         val status = when {
             values[0] == null -> PortfolioStatus.NO_SESSION
             values[0] == false -> PortfolioStatus.NO_SESSION
-            rawSummary == null -> PortfolioStatus.NO_SUMMARY
+            parsed == null -> PortfolioStatus.NO_SUMMARY
             parsed is PortfolioSummaryResult.Error -> PortfolioStatus.ERROR
             else -> PortfolioStatus.READY
         }

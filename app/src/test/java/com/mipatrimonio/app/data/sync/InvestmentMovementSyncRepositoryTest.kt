@@ -6,12 +6,21 @@ import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.db.SyncResumenEntity
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
+import com.mipatrimonio.app.ui.home.EvolutionSeries
+import com.mipatrimonio.app.ui.home.buildEvolutionSeries
+import com.mipatrimonio.app.ui.home.toInvestmentSummary
+import com.mipatrimonio.app.ui.portfolio.SyncPortfolioGateway
+import com.mipatrimonio.app.domain.usecase.NetWorthPoint
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -49,6 +58,25 @@ class InvestmentMovementSyncRepositoryTest {
     }
 
     @After fun tearDown() = db.close()
+
+    @Test fun `Inicio y Cartera comparten total revalorizado y evolucion termina en el mismo valor`() = runBlocking {
+        val today = LocalDate.now()
+        val yesterday = today.minusDays(1)
+        val generated = yesterday.atStartOfDay().toString()
+        val json = """{"version":1,"generado":"$generated","moneda":"EUR","total":{"valor":10,"aportado":8,"ganancia":2,"rentabilidad":0.25,"tir":null,"realizado":0},"porClase":[{"clase":"Fondos","valor":10}],"productos":[{"id":"p","nombre":"Fondo","tipo":"fondo","valor":10,"aportado":8,"ganancia":2,"rentabilidad":0.25,"tir":null,"unidades":2,"precio":5,"peso":1}],"serie":{"fechas":["$yesterday"],"inversion":[10]},"avisos":[]}"""
+        db.syncDao().upsertResumen(SyncResumenEntity("profile", json, generated, generated))
+        val downloadedAt = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        db.syncDao().upsertProducto(SyncProductoEntity("p", "profile", "Fondo", null, "fondo", "EUR", null,
+            null, yesterday.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().toString(), "yahoo"))
+        db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("p", today.toString(), "6", "Fondos", downloadedAt.toString())))
+        val home = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
+        val gateway = SyncPortfolioGateway(sync, PriceRefreshRepository({ null }, db = db))
+        val portfolio = (gateway.summary.first() as PortfolioSummaryResult.Success).summary
+        assertEquals(1_200L, portfolio.total.valueMinor)
+        assertEquals(portfolio.total.valueMinor, home.toInvestmentSummary().valueMinor)
+        val evolution = buildEvolutionSeries(listOf(NetWorthPoint(yesterday, 0), NetWorthPoint(today, 0)), home.history, EvolutionSeries.INVESTMENT)
+        assertEquals(portfolio.total.valueMinor, evolution.last().totalMinor)
+    }
 
     @Test fun `crea cuatro tipos con json limitado a columnas conocidas`() = runBlocking {
         sync.crearMovimientoInversion("compra", "p", date, 100, BigDecimal.ONE, 2, "a", "nota")

@@ -9,9 +9,12 @@
     <string name="cartera_sync_now">Sincronizar ahora</string>
     <string name="cartera_summary_error">No se ha podido leer el resumen de la cartera.</string>
     <string name="cartera_updated">Actualizado: %1$s</string>
+    <string name="cartera_prices_at">Precios: %1$s</string>
+    <string name="cartera_price_on">%1$s · %2$s</string>
     <string name="cartera_value">Valor de la cartera</string>
     <string name="cartera_gain">Ganancia</string>
     <string name="cartera_irr">TIR</string>
+    <string name="cartera_irr_desktop">TIR (según el ordenador)</string>
     <string name="cartera_realized">Realizado</string>
     <string name="cartera_not_available">No disponible</string>
     <string name="cartera_distribution">Reparto por clase</string>

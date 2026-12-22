@@ -57,6 +57,14 @@ import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+fun formatPortfolioPriceTime(instant: Instant): String = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.forLanguageTag("es-ES")))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +104,9 @@ fun PortfolioScreen(
                                 IconButton(onClick = viewModel::refresh) { Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now)) }
                             }
                             Text(stringResource(R.string.cartera_updated, summary.generated), style = MaterialTheme.typography.bodySmall)
+                            summary.localPricesAt?.let { downloaded ->
+                                Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         item { PortfolioHeader(summary) }
                         if (state.prices.catalogUnavailable) item {
@@ -161,7 +172,7 @@ private fun PortfolioHeader(summary: com.mipatrimonio.app.data.sync.PortfolioSum
     SectionCard(title = stringResource(R.string.cartera_value)) {
         MoneyText(summary.total.valueMinor, summary.currency, style = MaterialTheme.typography.headlineLarge)
         MetricRow(stringResource(R.string.cartera_gain), MoneyMath.format(summary.total.gainMinor, summary.currency) + " · " + percent(summary.total.returnRate))
-        MetricRow(stringResource(R.string.cartera_irr), summary.total.irr?.let(::percent) ?: stringResource(R.string.cartera_not_available))
+        MetricRow(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), summary.total.irr?.let(::percent) ?: stringResource(R.string.cartera_not_available))
         MetricRow(stringResource(R.string.cartera_realized), MoneyMath.format(summary.total.realizedMinor, summary.currency))
     }
 }

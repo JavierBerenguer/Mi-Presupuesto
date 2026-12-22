@@ -57,7 +57,7 @@ class AppContainer(context: Context) {
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
     )
-    val prices = PriceRefreshRepository(authProvider = sync::authenticatedClient)
+    val prices = PriceRefreshRepository(authProvider = sync::authenticatedClient, db = database)
     val neverlessUpload = NeverlessUploadRepository(
         settings = settings,
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },

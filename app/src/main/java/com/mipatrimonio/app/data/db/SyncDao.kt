@@ -11,6 +11,9 @@ interface SyncDao {
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY nombre") fun observeProductos(perfilId: String): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
     @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId") fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
+    @Query("SELECT * FROM sync_precio") fun observePrecios(): Flow<List<SyncPrecioEntity>>
+    @Query("SELECT * FROM sync_precio") suspend fun allPrecios(): List<SyncPrecioEntity>
+    @Query("SELECT * FROM sync_producto") fun observeAllProductos(): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE id = :id") suspend fun movimiento(id: String): SyncMovimientoEntity?
     @Query("SELECT * FROM sync_movimiento") suspend fun allMovimientos(): List<SyncMovimientoEntity>
     @Query("SELECT * FROM sync_movimiento WHERE cuentaId = :remoteAccountId AND deletedAt IS NULL")
@@ -56,6 +59,7 @@ interface SyncDao {
     @Upsert suspend fun upsertProducto(value: SyncProductoEntity)
     @Upsert suspend fun upsertMovimiento(value: SyncMovimientoEntity)
     @Upsert suspend fun upsertResumen(value: SyncResumenEntity)
+    @Upsert suspend fun upsertPrecios(values: List<SyncPrecioEntity>)
     @Upsert suspend fun upsertCursor(value: SyncCursorEntity)
     @Upsert suspend fun upsertFingerprint(value: SyncAccountFingerprintEntity)
     @Upsert suspend fun upsertOutbox(value: SyncOutboxEntity)
@@ -77,6 +81,8 @@ interface SyncDao {
     @Query("DELETE FROM sync_producto") suspend fun clearProductos()
     @Query("DELETE FROM sync_movimiento") suspend fun clearMovimientos()
     @Query("DELETE FROM sync_resumen") suspend fun clearResumen()
+    @Query("DELETE FROM sync_precio") suspend fun clearPrecios()
+    @Query("DELETE FROM sync_precio WHERE productoId IN (:ids)") suspend fun deletePrecios(ids: List<String>)
     @Query("DELETE FROM sync_outbox") suspend fun clearOutbox()
     @Query("DELETE FROM sync_cursor") suspend fun clearCursors()
     @Query("DELETE FROM sync_cursor WHERE tabla = :tabla") suspend fun deleteCursor(tabla: String)

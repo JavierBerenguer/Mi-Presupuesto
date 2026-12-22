@@ -36,6 +36,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.Normalizer
 import java.time.LocalDate
+import java.time.Instant
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -51,6 +52,7 @@ data class InvestmentSummary(
     val irr: BigDecimal?,
     val classes: List<InvestmentClassSummary>,
     val generated: String,
+    val localPricesAt: Instant? = null,
 )
 
 data class AssetAllocation(val cashPercent: Int, val investmentsPercent: Int)
@@ -80,6 +82,7 @@ data class HomeState(
     val selectedEvolutionSeries: EvolutionSeries,
     val hasInvestmentHistory: Boolean,
     val investmentHistoryUpdated: String?,
+    val investmentPricesAt: Instant? = null,
     val monthlySeries: List<MonthTotals>,
     val expenseByCategory: List<CategorySpend>,
     val hideAmounts: Boolean,
@@ -205,6 +208,7 @@ fun buildHomeState(
         selectedEvolutionSeries = selectedSeries,
         hasInvestmentHistory = investmentHistory != null,
         investmentHistoryUpdated = portfolioSummary?.generated?.substringBefore('T'),
+        investmentPricesAt = portfolioSummary?.localPricesAt,
         monthlySeries = StatsCalculator.monthlySeries(
             statisticsTransactions, baseCurrency, thisMonth, period.barMonths(today, firstActivity), today, categories,
         ),
@@ -289,6 +293,7 @@ internal fun PortfolioSummary.toInvestmentSummary(): InvestmentSummary {
             InvestmentClassSummary(item.name, item.valueMinor, percentage(item.valueMinor, includedValue) ?: 0)
         },
         generated = generated,
+        localPricesAt = localPricesAt,
     )
 }
 
