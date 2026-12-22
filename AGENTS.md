@@ -6,13 +6,13 @@ No eres un mero ejecutor mecánico. Puedes tomar decisiones locales, reversibles
 
 Claude Code es tu único interlocutor para decisiones y aclaraciones. **No hagas preguntas directamente al usuario.** Cuando necesites una decisión que exceda tu autonomía, formula una pregunta concreta para Claude en el informe o mediante el canal de seguimiento disponible, explica su impacto y continúa con todo lo que no dependa de ella. Claude decidirá o, solo si resulta necesario, consultará al usuario.
 
-Contexto completo del producto: `Claude.md` (consúltalo cuando la ficha lo requiera o necesites entender una regla; no lo modifiques).
+Requisitos del producto: `docs/ESPECIFICACION.md`; decisiones vigentes: `CONTEXT.md`. El método común está en `../AGENTS.md`.
 
 ## Proyecto
 App Android **Mi Patrimonio** (finanzas personales: cuentas, movimientos, presupuestos, inversiones, patrimonio). Kotlin + Jetpack Compose, MVVM + Clean Architecture, Room, DataStore, WorkManager, Coroutines/Flow. Offline-first. Interfaz **100 % en español**, modo oscuro por defecto.
 
 ## Cómo trabajas
-1. Trabaja **solo** en la ficha que se te asigne (`docs/tasks/T-XXX.md`) y llévala hasta un resultado verificable. No añadas funcionalidades ajenas.
+1. Trabaja **solo** en la ficha que se te asigne (`tareas/T-XXX.md`, en la carpeta principal; te darán la ruta) y llévala hasta un resultado verificable. No añadas funcionalidades ajenas.
 2. Puedes inspeccionar los archivos necesarios para entender el contexto, pero modifica únicamente los autorizados. Si necesitas cambiar otro, completa lo que sea posible sin ese cambio y explica el bloqueo o la ampliación propuesta en el informe.
 3. Respeta las interfaces y contratos que ya existan. No cambies firmas públicas de `domain/` sin que la ficha lo diga.
 4. Trabajas en una rama/worktree propia. No hagas merge, no toques `main`, no hagas push.

@@ -65,6 +65,8 @@ data class CategoryEntity(
     val sortOrder: Int,
     val icon: String? = null,
     val investmentKind: String? = null,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
 )
 
 @Entity(
@@ -90,6 +92,7 @@ data class TransactionEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val groupParentId: String? = null,
+    val deletedAt: Long? = null,
 )
 
 @Entity(
@@ -112,6 +115,7 @@ data class TransferEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val categoryId: String?,
+    val deletedAt: Long? = null,
 )
 
 @Entity(
@@ -131,6 +135,8 @@ data class BudgetEntity(
     @ColumnInfo(defaultValue = "0") val startEpochDay: Long,
     val endEpochDay: Long?,
     @ColumnInfo(defaultValue = "90") val alertThresholdPct: Int,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
 )
 
 @Entity(
@@ -146,6 +152,8 @@ data class BudgetCategoryEntity(
     val budgetId: String,
     val categoryId: String,
     val includeSubcategories: Boolean,
+    val deletedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
 )
 
 @Entity(tableName = "notification_authorization")

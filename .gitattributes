@@ -3,3 +3,6 @@
 gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+
+# Pruebas de aprobación: siempre LF para que las huellas coincidan con la web.
+app/src/test/resources/aprobacion/** text eol=lf

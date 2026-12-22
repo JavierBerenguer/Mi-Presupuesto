@@ -1,0 +1,273 @@
+{
+  "appVersion": "aprobacion",
+  "counts": {
+    "account": 4,
+    "account_balance": 3,
+    "budget": 1,
+    "budget_category": 2,
+    "category": 2,
+    "notification_account_mapping": 0,
+    "notification_authorization": 0,
+    "notification_record": 0,
+    "notification_rule": 0,
+    "notification_structure": 0,
+    "pending_proposal": 0,
+    "recurring_rule": 0,
+    "transfer": 1,
+    "txn": 2
+  },
+  "createdAt": 1765785600000,
+  "dbVersion": 27,
+  "format": "mipatrimonio-backup",
+  "formatVersion": 1,
+  "settings": {
+    "base_currency": "EUR",
+    "category_catalog_version": 0,
+    "dark_mode": true,
+    "hide_amounts": false,
+    "movements_all_accounts": true,
+    "movements_included_account_ids": [],
+    "net_worth_include_accounts": true,
+    "pending_automation_alerts_enabled": true
+  },
+  "tables": {
+    "account": [
+      {
+        "archived": false,
+        "color": 3,
+        "createdAt": 1797321600000,
+        "currency": "EUR",
+        "deletedAt": null,
+        "id": "20000000-0000-0000-0000-000000000001",
+        "initialBalanceMinor": 180000,
+        "institution": "Banco Inventado",
+        "liquidity": true,
+        "name": "Cuenta compartida",
+        "remoteUpdatedAt": "2026-12-15T08:00:00+00:00",
+        "roundUpLastEstimatedMinor": 1234,
+        "roundUpLastRealMinor": null,
+        "roundUpMultiplier": 2,
+        "roundUpSettledAt": null,
+        "shareBasisPoints": 5000,
+        "shortName": "Compartida",
+        "type": "CORRIENTE",
+        "updatedAt": 1797321600000,
+        "useInApp": true
+      },
+      {
+        "archived": false,
+        "color": 9,
+        "createdAt": 1797321600000,
+        "currency": "USD",
+        "deletedAt": null,
+        "id": "20000000-0000-0000-0000-000000000002",
+        "initialBalanceMinor": 70000,
+        "institution": "Banco Inventado",
+        "liquidity": true,
+        "name": "Cuenta en dólares",
+        "remoteUpdatedAt": "2026-12-15T08:00:00+00:00",
+        "roundUpLastEstimatedMinor": null,
+        "roundUpLastRealMinor": null,
+        "roundUpMultiplier": 0,
+        "roundUpSettledAt": null,
+        "shareBasisPoints": 10000,
+        "shortName": "USD",
+        "type": "AHORRO",
+        "updatedAt": 1797321600000,
+        "useInApp": true
+      },
+      {
+        "archived": false,
+        "color": 4,
+        "createdAt": 1797321600000,
+        "currency": "EUR",
+        "deletedAt": null,
+        "id": "20000000-0000-0000-0000-000000000003",
+        "initialBalanceMinor": 250000,
+        "institution": "Caja Inventada",
+        "liquidity": true,
+        "name": "Cuenta manual",
+        "remoteUpdatedAt": "2026-12-15T08:00:00+00:00",
+        "roundUpLastEstimatedMinor": null,
+        "roundUpLastRealMinor": null,
+        "roundUpMultiplier": 0,
+        "roundUpSettledAt": null,
+        "shareBasisPoints": 10000,
+        "shortName": "Manual",
+        "type": "AHORRO",
+        "updatedAt": 1797321600000,
+        "useInApp": false
+      },
+      {
+        "archived": true,
+        "color": 8,
+        "createdAt": 1797321600000,
+        "currency": "EUR",
+        "deletedAt": null,
+        "id": "20000000-0000-0000-0000-000000000004",
+        "initialBalanceMinor": 50000,
+        "institution": null,
+        "liquidity": true,
+        "name": "Cuenta archivada",
+        "remoteUpdatedAt": "2026-12-15T08:00:00+00:00",
+        "roundUpLastEstimatedMinor": null,
+        "roundUpLastRealMinor": null,
+        "roundUpMultiplier": 0,
+        "roundUpSettledAt": null,
+        "shareBasisPoints": 10000,
+        "shortName": null,
+        "type": "CORRIENTE",
+        "updatedAt": 1797321600000,
+        "useInApp": true
+      }
+    ],
+    "account_balance": [
+      {
+        "accountId": "20000000-0000-0000-0000-000000000003",
+        "balanceMinor": 250000,
+        "deletedAt": null,
+        "epochDay": 20454,
+        "id": "70000000-0000-0000-0000-000000000001",
+        "remoteUpdatedAt": "2026-01-01T10:00:00+00:00",
+        "updatedAt": 1767261600000
+      },
+      {
+        "accountId": "20000000-0000-0000-0000-000000000003",
+        "balanceMinor": 290000,
+        "deletedAt": null,
+        "epochDay": 20634,
+        "id": "70000000-0000-0000-0000-000000000002",
+        "remoteUpdatedAt": "2026-06-30T10:00:00+00:00",
+        "updatedAt": 1782813600000
+      },
+      {
+        "accountId": "20000000-0000-0000-0000-000000000003",
+        "balanceMinor": 330000,
+        "deletedAt": null,
+        "epochDay": 20802,
+        "id": "70000000-0000-0000-0000-000000000003",
+        "remoteUpdatedAt": "2026-12-15T10:00:00+00:00",
+        "updatedAt": 1797328800000
+      }
+    ],
+    "budget": [
+      {
+        "alertThresholdPct": 85,
+        "archived": false,
+        "categoryId": null,
+        "createdAt": 1796115600000,
+        "currency": "EUR",
+        "deletedAt": null,
+        "endEpochDay": null,
+        "id": "83000000-0000-0000-0000-000000000001",
+        "limitMinor": 50000,
+        "name": "Casa y suministros",
+        "period": "MENSUAL",
+        "startEpochDay": 20454,
+        "updatedAt": 0
+      }
+    ],
+    "budget_category": [
+      {
+        "budgetId": "83000000-0000-0000-0000-000000000001",
+        "categoryId": "80000000-0000-0000-0000-000000000001",
+        "deletedAt": null,
+        "includeSubcategories": true,
+        "updatedAt": 0
+      },
+      {
+        "budgetId": "83000000-0000-0000-0000-000000000001",
+        "categoryId": "80000000-0000-0000-0000-000000000002",
+        "deletedAt": null,
+        "includeSubcategories": false,
+        "updatedAt": 0
+      }
+    ],
+    "category": [
+      {
+        "archived": false,
+        "colorArgb": 4283215696,
+        "deletedAt": null,
+        "icon": "home",
+        "id": "80000000-0000-0000-0000-000000000001",
+        "investmentKind": null,
+        "kind": "GASTO",
+        "name": "Hogar",
+        "parentId": null,
+        "sortOrder": 1,
+        "updatedAt": 0
+      },
+      {
+        "archived": false,
+        "colorArgb": 4283215696,
+        "deletedAt": null,
+        "icon": "bolt",
+        "id": "80000000-0000-0000-0000-000000000002",
+        "investmentKind": null,
+        "kind": "GASTO",
+        "name": "Suministros",
+        "parentId": "80000000-0000-0000-0000-000000000001",
+        "sortOrder": 2,
+        "updatedAt": 0
+      }
+    ],
+    "notification_account_mapping": [],
+    "notification_authorization": [],
+    "notification_record": [],
+    "notification_rule": [],
+    "notification_structure": [],
+    "pending_proposal": [],
+    "recurring_rule": [],
+    "transfer": [
+      {
+        "categoryId": null,
+        "createdAt": 1795179600000,
+        "deletedAt": null,
+        "description": "Cambio inventado",
+        "epochDay": 20777,
+        "fromAccountId": "20000000-0000-0000-0000-000000000001",
+        "fromAmountMinor": 10000,
+        "id": "82000000-0000-0000-0000-000000000001",
+        "toAccountId": "20000000-0000-0000-0000-000000000002",
+        "toAmountMinor": 10800,
+        "updatedAt": 1795179600000
+      }
+    ],
+    "txn": [
+      {
+        "accountId": "20000000-0000-0000-0000-000000000001",
+        "amountMinor": 8000,
+        "categoryId": "80000000-0000-0000-0000-000000000001",
+        "createdAt": 1796472000000,
+        "currency": "EUR",
+        "deletedAt": null,
+        "description": "Factura agrupada",
+        "epochDay": 20792,
+        "groupParentId": null,
+        "id": "81000000-0000-0000-0000-000000000001",
+        "merchant": "Comercio Inventado",
+        "notes": "",
+        "source": "MANUAL",
+        "type": "GASTO",
+        "updatedAt": 1796472000000
+      },
+      {
+        "accountId": "20000000-0000-0000-0000-000000000001",
+        "amountMinor": 3000,
+        "categoryId": "80000000-0000-0000-0000-000000000002",
+        "createdAt": 1796472000000,
+        "currency": "EUR",
+        "deletedAt": null,
+        "description": "Electricidad",
+        "epochDay": 20792,
+        "groupParentId": "81000000-0000-0000-0000-000000000001",
+        "id": "81000000-0000-0000-0000-000000000002",
+        "merchant": "Comercio Inventado",
+        "notes": "",
+        "source": "MANUAL",
+        "type": "GASTO",
+        "updatedAt": 1796472000000
+      }
+    ]
+  }
+}

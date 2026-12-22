@@ -20,11 +20,11 @@ class BackupRepository(
                 settings = exportedSettings,
                 accounts = db.accountDao().getAllForBackup(),
                 accountBalances = db.accountBalanceDao().getAllForBackup(),
-                categories = db.categoryDao().getAllForBackup(),
-                transactions = db.transactionDao().getAllForBackup(),
-                transfers = db.transferDao().getAllForBackup(),
-                budgets = db.budgetDao().getAllForBackup(),
-                budgetCategories = db.budgetDao().getAllRulesForBackup(),
+                categories = db.categoryDao().getAllIncludingDeleted(),
+                transactions = db.transactionDao().getAllIncludingDeleted(),
+                transfers = db.transferDao().getAllIncludingDeleted(),
+                budgets = db.budgetDao().getAllIncludingDeleted(),
+                budgetCategories = db.budgetDao().getAllRulesIncludingDeleted(),
                 recurringRules = db.recurringRuleDao().getAllForBackup(),
                 authorizations = db.notificationDao().getAllAuthorizationsForBackup(),
                 notificationAccountMappings = db.notificationDao().getAllAccountMappingsForBackup(),
@@ -42,6 +42,7 @@ class BackupRepository(
             val sync = db.syncDao()
             sync.clearOutbox()
             sync.clearResumen()
+            db.clearPriceCache()
             sync.clearMovimientos()
             sync.clearProductos()
             sync.clearPerfiles()
@@ -82,6 +83,8 @@ class BackupRepository(
             notification.insertAllRecordsForRestore(data.notificationRecords)
         }
         settings.applyBackup(data.settings)
+        // Lo restaurado no debe fusionarse con Supabase sin querer: el usuario vuelve a encender la puerta.
+        settings.setSyncLedgerEnabled(false)
     }
 }
 

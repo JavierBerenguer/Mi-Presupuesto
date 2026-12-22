@@ -106,28 +106,30 @@ class BackupJson {
         "id" to v.id, "name" to v.name, "kind" to v.kind, "parentId" to v.parentId,
         "colorArgb" to v.colorArgb, "archived" to v.archived, "sortOrder" to v.sortOrder, "icon" to v.icon,
         "investmentKind" to v.investmentKind,
+        "deletedAt" to v.deletedAt, "updatedAt" to v.updatedAt,
     )
     private fun transaction(v: TransactionEntity) = row(
         "id" to v.id, "type" to v.type, "amountMinor" to v.amountMinor, "currency" to v.currency,
         "epochDay" to v.epochDay, "accountId" to v.accountId, "categoryId" to v.categoryId,
         "description" to v.description, "merchant" to v.merchant, "notes" to v.notes,
         "source" to v.source, "createdAt" to v.createdAt, "updatedAt" to v.updatedAt,
-        "groupParentId" to v.groupParentId,
+        "groupParentId" to v.groupParentId, "deletedAt" to v.deletedAt,
     )
     private fun transfer(v: TransferEntity) = row(
         "id" to v.id, "fromAccountId" to v.fromAccountId, "toAccountId" to v.toAccountId,
         "fromAmountMinor" to v.fromAmountMinor, "toAmountMinor" to v.toAmountMinor,
         "epochDay" to v.epochDay, "description" to v.description, "createdAt" to v.createdAt,
-        "updatedAt" to v.updatedAt, "categoryId" to v.categoryId,
+        "updatedAt" to v.updatedAt, "categoryId" to v.categoryId, "deletedAt" to v.deletedAt,
     )
     private fun budget(v: BudgetEntity) = row(
         "id" to v.id, "categoryId" to v.categoryId, "period" to v.period, "limitMinor" to v.limitMinor,
         "currency" to v.currency, "archived" to v.archived, "createdAt" to v.createdAt, "name" to v.name,
         "startEpochDay" to v.startEpochDay, "endEpochDay" to v.endEpochDay,
-        "alertThresholdPct" to v.alertThresholdPct,
+        "alertThresholdPct" to v.alertThresholdPct, "deletedAt" to v.deletedAt, "updatedAt" to v.updatedAt,
     )
     private fun budgetCategory(v: BudgetCategoryEntity) = row(
         "budgetId" to v.budgetId, "categoryId" to v.categoryId, "includeSubcategories" to v.includeSubcategories,
+        "deletedAt" to v.deletedAt, "updatedAt" to v.updatedAt,
     )
     private fun recurring(v: RecurringRuleEntity) = row(
         "id" to v.id, "kind" to v.kind, "amountMinor" to v.amountMinor, "currency" to v.currency,
@@ -187,11 +189,11 @@ class BackupJson {
         j.s("id"), j.s("accountId"), j.l("epochDay"), j.l("balanceMinor"),
         j.l("updatedAt"), j.nl("deletedAt"), j.ns("remoteUpdatedAt"),
     )
-    private fun readCategory(j: JSONObject) = CategoryEntity(j.s("id"), j.s("name"), j.s("kind"), j.ns("parentId"), j.l("colorArgb"), j.b("archived"), j.i("sortOrder"), j.ns("icon"), j.ns("investmentKind"))
-    private fun readTransaction(j: JSONObject) = TransactionEntity(j.s("id"), j.s("type"), j.l("amountMinor"), j.s("currency"), j.l("epochDay"), j.s("accountId"), j.ns("categoryId"), j.s("description"), j.s("merchant"), j.s("notes"), j.s("source"), j.l("createdAt"), j.l("updatedAt"), j.ns("groupParentId"))
-    private fun readTransfer(j: JSONObject) = TransferEntity(j.s("id"), j.s("fromAccountId"), j.s("toAccountId"), j.l("fromAmountMinor"), j.l("toAmountMinor"), j.l("epochDay"), j.s("description"), j.l("createdAt"), j.l("updatedAt"), j.ns("categoryId"))
-    private fun readBudget(j: JSONObject) = BudgetEntity(j.s("id"), j.ns("categoryId"), j.s("period"), j.l("limitMinor"), j.s("currency"), j.b("archived"), j.l("createdAt"), j.os("name", ""), j.ol("startEpochDay", 0), j.nl("endEpochDay"), j.oi("alertThresholdPct", 90))
-    private fun readBudgetCategory(j: JSONObject) = BudgetCategoryEntity(j.s("budgetId"), j.s("categoryId"), j.b("includeSubcategories"))
+    private fun readCategory(j: JSONObject) = CategoryEntity(j.s("id"), j.s("name"), j.s("kind"), j.ns("parentId"), j.l("colorArgb"), j.b("archived"), j.i("sortOrder"), j.ns("icon"), j.ns("investmentKind"), j.nl("deletedAt"), j.ol("updatedAt", 0))
+    private fun readTransaction(j: JSONObject) = TransactionEntity(j.s("id"), j.s("type"), j.l("amountMinor"), j.s("currency"), j.l("epochDay"), j.s("accountId"), j.ns("categoryId"), j.s("description"), j.s("merchant"), j.s("notes"), j.s("source"), j.l("createdAt"), j.l("updatedAt"), j.ns("groupParentId"), j.nl("deletedAt"))
+    private fun readTransfer(j: JSONObject) = TransferEntity(j.s("id"), j.s("fromAccountId"), j.s("toAccountId"), j.l("fromAmountMinor"), j.l("toAmountMinor"), j.l("epochDay"), j.s("description"), j.l("createdAt"), j.l("updatedAt"), j.ns("categoryId"), j.nl("deletedAt"))
+    private fun readBudget(j: JSONObject) = BudgetEntity(j.s("id"), j.ns("categoryId"), j.s("period"), j.l("limitMinor"), j.s("currency"), j.b("archived"), j.l("createdAt"), j.os("name", ""), j.ol("startEpochDay", 0), j.nl("endEpochDay"), j.oi("alertThresholdPct", 90), j.nl("deletedAt"), j.ol("updatedAt", j.l("createdAt")))
+    private fun readBudgetCategory(j: JSONObject) = BudgetCategoryEntity(j.s("budgetId"), j.s("categoryId"), j.b("includeSubcategories"), j.nl("deletedAt"), j.ol("updatedAt", 0))
     private fun readRecurring(j: JSONObject) = RecurringRuleEntity(j.s("id"), j.s("kind"), j.l("amountMinor"), j.s("currency"), j.s("accountId"), j.ns("destinationAccountId"), j.ns("categoryId"), j.s("description"), j.s("merchant"), j.l("startEpochDay"), j.i("periodQuantity"), j.s("periodUnit"), j.nl("endEpochDay"), j.s("reminder"), j.ni("reminderCustomDays"), j.nl("lastGeneratedEpochDay"), j.ob("archived", false), j.l("createdAt"), j.l("updatedAt"), j.ns("productId"), j.ns("units"), j.nl("commissionMinor"), j.nl("withholdingMinor"))
     private fun readAuthorization(j: JSONObject) = NotificationAuthorizationEntity(j.s("packageName"), j.b("authorized"), j.ns("accountId"), j.l("createdAt"), j.os("autoConfirmMode", "OFF"), j.ob("multiAccount", false))
     private fun readAccountMapping(j: JSONObject) = NotificationAccountMappingEntity(

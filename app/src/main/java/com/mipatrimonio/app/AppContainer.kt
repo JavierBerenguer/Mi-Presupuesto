@@ -11,6 +11,7 @@ import com.mipatrimonio.app.data.export.CsvExportRepository
 import com.mipatrimonio.app.data.export.CsvExportService
 import com.mipatrimonio.app.data.importer.ImportFileStore
 import com.mipatrimonio.app.data.importer.TradeRepublicImportRepository
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
@@ -56,6 +57,7 @@ class AppContainer(context: Context) {
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
     )
+    val prices = PriceRefreshRepository(authProvider = sync::authenticatedClient, db = database)
     val neverlessUpload = NeverlessUploadRepository(
         settings = settings,
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
@@ -187,7 +189,7 @@ class AppContainer(context: Context) {
             recurringReminderScheduler.scheduleAll()
         }
         scope.launch {
-            combine(ledger.accounts, ledger.transactions, ledger.transfers) { _, _, _ -> Unit }
+            combine(ledger.accounts, ledger.transactions, ledger.transfers, ledger.categories, ledger.budgets) { _, _, _, _, _ -> Unit }
                 .drop(1).debounce(30_000).collect { SyncScheduler.enqueueAccountPublish(context.applicationContext) }
         }
     }

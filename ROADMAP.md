@@ -1,28 +1,43 @@
 # Roadmap
 
-Leyenda: ✅ completado y verificado · 🔄 en curso · ⏳ pendiente
+Última revisión documental: 2026-12-20. Código de referencia: versión 1.17.0 (`versionCode` 40), Room v26.
 
-Última revisión: 2026-09-28 (rama `claude/fase-3-mvp`, Room v13, 486 tests).
+## Hecho
 
-| Fase | Contenido | Estado |
-|---|---|---|
-| 0 | Análisis del entorno | ✅ |
-| 1 | JDK 17 + Android SDK | ✅ |
-| 2 | Proyecto base, tema, navegación, Room | ✅ |
-| 3 | MVP financiero: cuentas, movimientos, transferencias, categorías independientes del tipo, presupuestos (con subcategorías y umbrales), inicio, patrimonio | ✅ |
-| 4 | Inversiones básicas: carteras, activos (incl. préstamos P2P), compra/venta por importe, fecha y hora, precios manuales, rentabilidad detallada | ✅ |
-| 5 | Primer APK verificado (APK de depuración en `.local/apk/`) | ✅ |
-| 6 | Notificaciones bancarias: `NotificationListenerService`, apps autorizadas, reglas, autoanotación y propuestas pendientes | ✅ |
-| 7 | Órdenes permanentes con recordatorios ✅ · estado ejecutado/previsto por fecha ✅ · saldo por cuentas y modos de cálculo en Movimientos ✅ · dividendos ✅ · inversiones con cuenta visibles en Movimientos ✅ · notificaciones solo como gasto/ingreso ✅ · gestión de carteras ✅ · categorías de Mi Presupuesto por defecto ✅ · eliminar categorías con traspaso ✅ · «Más» compacto sin duplicados ✅ · dividendos importados en la cartera ✅ · Comprar/Vender y traspaso de cripto entre carteras ✅ · multidivisa real (tipos de cambio) ⏳ · objetivos ⏳ · alertas de presupuesto ⏳ | 🔄 |
-| 8 | Copias de seguridad cifradas y restauración ✅ · exportación CSV ✅ · importación de Trade Republic con vista previa y reglas del usuario (CASH/TRADING, carteras TR, Ignorar/Aceptar todo) ✅ · importación genérica configurable/XLSX ⏳ | 🔄 |
-| 9 | Cotizaciones automáticas (EODHD global, Twelve Data EE. UU., CoinGecko cripto; configuración en bloque) ✅ · alta de activos por ISIN (OpenFIGI) ✅ · tipos de cambio ⏳ · sincronización con Supabase (RLS) ⏳ | 🔄 |
-| 10 | Calidad: revisión de seguridad, bloqueo biométrico opcional, optimización, APK firmado, documentación | ⏳ |
+- Proyecto Android nativo con Kotlin, Compose, Material 3, navegación, tema oscuro y claro, Room, DataStore, WorkManager e inyección manual.
+- Libro local con cuentas, saldos derivados o fechados según el tipo de cuenta, apuntes, transferencias, agrupación, categorías, presupuestos, órdenes permanentes y porcentaje retroactivo de patrimonio por cuenta.
+- Inicio con estadísticas, evolución, presupuestos, tasa de ahorro, colchón de liquidez y combinación de efectivo local con el resumen de inversiones de Rumbo.
+- Movimientos con cuentas visibles configurables, futuros identificados, saldo diario, filtros y operaciones de inversión enlazadas.
+- Automatización de notificaciones con aplicaciones autorizadas, estructuras enseñadas, reglas por comercio, cuentas múltiples, propuestas pendientes, auto-confirmación, compras, dividendos, reinversión y redondeos.
+- Cartera compartida con `rumbo-main/`: autenticación de usuario, réplica local, edición offline mediante outbox, sincronización periódica, productos y resúmenes de cartera, panel de Rumbo almacenado para consulta offline.
+- Sincronización de cuentas, saldos e histórico compatible con Supabase, incluido `shareBasisPoints`.
+- Copias locales cifradas, restauración validada, verificación tras escritura y una copia cifrada en Supabase por usuario.
+- Exportación CSV, importación de caja y dividendos desde Trade Republic con vista previa y deduplicación, y envío del extracto de Neverless a Rumbo.
+- Migraciones explícitas de Room desde v1 hasta v26, pruebas de dominio, repositorios, sincronización, copias, importación y migraciones.
+- APK de distribución firmado y versiones publicadas hasta la 1.17.0.
 
-## Pendiente de verificación manual
-- Prueba real de cotizaciones y alta por ISIN con las claves del usuario (Twelve Data obligatoria; OpenFIGI y CoinGecko opcionales).
-- Recordatorios de órdenes permanentes en dispositivo con el permiso de notificaciones concedido y denegado.
+## Pendiente
 
-## Funcionalidades bloqueadas o dependientes de decisiones
-- APK de distribución firmado: requiere que el usuario cree o aporte el keystore.
-- Supabase: requiere un proyecto y credenciales del usuario; la app funciona completa sin él.
-- Clasificación de cartera por sector/país/industria: aplazada por decisión del usuario (no hay fuente gratuita fiable de composición de ETF/fondos).
+No hay una ficha activa que defina la implementación de estos puntos:
+
+- tipos de cambio automáticos y consolidación multidivisa;
+- objetivos financieros;
+- avisos del sistema al alcanzar umbrales de presupuesto;
+- bloqueo biométrico opcional;
+- importación genérica con mapeo de columnas o ficheros XLSX.
+
+La memoria del proyecto conserva pruebas manuales pendientes para funciones ya publicadas:
+
+- dividendos y reinversión creados desde notificaciones;
+- rediseño de estructuras y selectores de automatización;
+- envío de Neverless y copia cifrada contra Supabase real;
+- selección multicuenta en notificaciones;
+- porcentaje de patrimonio de cuenta;
+- cuentas visibles y cálculo fijo del saldo en Movimientos.
+
+## Decisiones abiertas
+
+- Mercado y bolsa son una dirección futura, no un plan aprobado. El código actual no contiene proveedores de cotizaciones, alta de activos por OpenFIGI ni almacenamiento de claves de mercado. Antes de retomarlo hay que definir alcance, fuentes, costes, límites de uso y qué parte pertenece a Rumbo o al móvil.
+- La app no define todavía proveedor, fecha de valoración ni política de histórico para tipos de cambio. Hasta que exista ese contrato, las divisas distintas de la base se excluyen de los totales.
+- La importación genérica y XLSX necesita un contrato de columnas, validación, deduplicación y responsabilidad entre móvil y escritorio.
+- Objetivos, alertas de presupuesto y biometría necesitan fichas propias con comportamiento, datos y criterios de aceptación. No se presupone su diseño.

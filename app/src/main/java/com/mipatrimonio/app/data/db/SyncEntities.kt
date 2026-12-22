@@ -25,6 +25,12 @@ data class SyncMovimientoEntity(
 @Entity(tableName = "sync_resumen")
 data class SyncResumenEntity(@PrimaryKey val perfilId: String, val datosJson: String, val generadoAt: String, val updatedAt: String)
 
+@Entity(tableName = "sync_precio")
+data class SyncPrecioEntity(
+    @PrimaryKey val productoId: String, val fecha: String, val precioEur: String,
+    val clase: String, val descargadoAt: String,
+)
+
 @Entity(tableName = "sync_outbox")
 data class SyncOutboxEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val tabla: String, val filaId: String,

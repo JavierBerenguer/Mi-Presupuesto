@@ -14,6 +14,7 @@ import com.mipatrimonio.app.data.db.NotificationRuleEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.SyncPerfilEntity
+import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.data.repository.LedgerRepository
@@ -70,12 +71,14 @@ class BackupTest {
 
     @Test fun `copia v15 se restaura y no incluye tablas sync`() = runBlocking {
         db.syncDao().upsertPerfil(SyncPerfilEntity("p", "Antiguo", 0, null, "2026-01-01T00:00:00Z"))
+        db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("a", "2026-12-22", "1.25", "Fondos", "2026-12-22T12:00:00Z")))
         val source = legacyV14().replace("\"dbVersion\":14", "\"dbVersion\":15")
         val decoded = BackupJson().decode(source.toByteArray())
         BackupRepository(db, settingsRule.repository, "test").restore(decoded)
         assertEquals(listOf("a"), db.accountDao().getAllForBackup().map { it.id })
         assertFalse(BACKUP_TABLE_NAMES.any { it.startsWith("sync_") })
         assertTrue(db.syncDao().observePerfiles().first().isEmpty())
+        assertTrue(db.syncDao().observePrecios().first().isEmpty())
     }
 
     @Test fun `copia v16 restaura campos de inversion con valores por defecto`() = runBlocking {
@@ -196,7 +199,7 @@ class BackupTest {
 
         assertEquals(
             InvestmentKind.entries.toSet(),
-            db.categoryDao().getAllForBackup().mapNotNull { it.investmentKind?.let(InvestmentKind::valueOf) }.toSet(),
+            db.categoryDao().getAllLive().mapNotNull { it.investmentKind?.let(InvestmentKind::valueOf) }.toSet(),
         )
     }
 
@@ -208,7 +211,7 @@ class BackupTest {
 
         repository.restore(BackupJson().decode(BackupJson().encode(repository.export())))
 
-        assertEquals("COMPRA", db.categoryDao().getAllForBackup().single().investmentKind)
+        assertEquals("COMPRA", db.categoryDao().getAllLive().single().investmentKind)
     }
 
     @Test fun `copia v21 restaura campos recurrentes de inversion como nulos`() = runBlocking {
@@ -395,14 +398,14 @@ class BackupTest {
         val (bytes, expected) = sourceService.create(password.toCharArray())
         sourceService.verify(bytes, password.toCharArray(), expected)
         val inspected = sourceService.inspect(bytes, password.toCharArray())
-        val sourceTransactions = db.transactionDao().getAllForBackup().sortedBy { it.id }
+        val sourceTransactions = db.transactionDao().getAllLive().sortedBy { it.id }
 
         val target = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java,
         ).allowMainThreadQueries().build()
         try {
             BackupService(BackupRepository(target, settingsRule.repository, "test")).restore(inspected)
-            assertEquals(sourceTransactions, target.transactionDao().getAllForBackup().sortedBy { it.id })
+            assertEquals(sourceTransactions, target.transactionDao().getAllLive().sortedBy { it.id })
         } finally {
             bytes.fill(0)
             target.close()

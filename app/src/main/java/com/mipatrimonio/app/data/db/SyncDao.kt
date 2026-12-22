@@ -11,6 +11,9 @@ interface SyncDao {
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY nombre") fun observeProductos(perfilId: String): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
     @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId") fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
+    @Query("SELECT * FROM sync_precio") fun observePrecios(): Flow<List<SyncPrecioEntity>>
+    @Query("SELECT * FROM sync_precio") suspend fun allPrecios(): List<SyncPrecioEntity>
+    @Query("SELECT * FROM sync_producto") fun observeAllProductos(): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE id = :id") suspend fun movimiento(id: String): SyncMovimientoEntity?
     @Query("SELECT * FROM sync_movimiento") suspend fun allMovimientos(): List<SyncMovimientoEntity>
     @Query("SELECT * FROM sync_movimiento WHERE cuentaId = :remoteAccountId AND deletedAt IS NULL")
@@ -27,11 +30,36 @@ interface SyncDao {
     @Query("SELECT * FROM sync_outbox ORDER BY id") fun observeOutbox(): Flow<List<SyncOutboxEntity>>
     @Query("SELECT * FROM sync_cursor WHERE tabla = :tabla") suspend fun cursor(tabla: String): SyncCursorEntity?
     @Query("SELECT * FROM sync_account_fingerprint WHERE accountId = :id") suspend fun fingerprint(id: String): SyncAccountFingerprintEntity?
+    // Tablas del libro (T-139): lecturas con filas marcadas, necesarias para enviar y recibir borrados.
+    @Query("SELECT * FROM txn WHERE id > :after ORDER BY id LIMIT :limit")
+    suspend fun transactionsAfterIncludingDeleted(after: String, limit: Int): List<TransactionEntity>
+    @Query("SELECT * FROM transfer WHERE id > :after ORDER BY id LIMIT :limit")
+    suspend fun transfersAfterIncludingDeleted(after: String, limit: Int): List<TransferEntity>
+    @Query("SELECT id FROM txn") suspend fun transactionIdsIncludingDeleted(): List<String>
+    @Query("SELECT id FROM transfer") suspend fun transferIdsIncludingDeleted(): List<String>
+    @Query("SELECT id FROM category") suspend fun categoryIdsIncludingDeleted(): List<String>
+    @Query("SELECT id FROM budget") suspend fun budgetIdsIncludingDeleted(): List<String>
+    @Query("SELECT * FROM category WHERE id = :id") suspend fun categoryIncludingDeleted(id: String): CategoryEntity?
+    @Query("SELECT * FROM budget WHERE id = :id") suspend fun budgetIncludingDeleted(id: String): BudgetEntity?
+    @Query("SELECT id FROM category WHERE investmentKind = :kind AND id != :id LIMIT 1")
+    suspend fun otherCategoryWithKindIncludingDeleted(kind: String, id: String): String?
+    /** Marcas de envío del libro: clave `env:<tabla>:<id local>` y huella de lo último enviado (reutiliza `sync_cursor`). */
+    @Query("SELECT * FROM sync_cursor WHERE substr(tabla, 1, length(:prefix)) = :prefix") suspend fun cursorsWithPrefix(prefix: String): List<SyncCursorEntity>
+    @Upsert suspend fun upsertCursors(values: List<SyncCursorEntity>)
+    /** Apuntes y transferencias de la cuenta, marcados o no, cuya fila no se ha enviado nunca. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM txn WHERE accountId = :accountId AND NOT EXISTS " +
+            "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.APUNTES + ":' || txn.id)) + " +
+            "(SELECT COUNT(*) FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND NOT EXISTS " +
+            "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.TRANSFERENCIAS + ":' || transfer.id))",
+    )
+    suspend fun countUnsentRowsOfAccountIncludingDeleted(accountId: String): Int
     @Query("SELECT * FROM sync_account_fingerprint") suspend fun allFingerprints(): List<SyncAccountFingerprintEntity>
     @Upsert suspend fun upsertPerfil(value: SyncPerfilEntity)
     @Upsert suspend fun upsertProducto(value: SyncProductoEntity)
     @Upsert suspend fun upsertMovimiento(value: SyncMovimientoEntity)
     @Upsert suspend fun upsertResumen(value: SyncResumenEntity)
+    @Upsert suspend fun upsertPrecios(values: List<SyncPrecioEntity>)
     @Upsert suspend fun upsertCursor(value: SyncCursorEntity)
     @Upsert suspend fun upsertFingerprint(value: SyncAccountFingerprintEntity)
     @Upsert suspend fun upsertOutbox(value: SyncOutboxEntity)
@@ -53,6 +81,8 @@ interface SyncDao {
     @Query("DELETE FROM sync_producto") suspend fun clearProductos()
     @Query("DELETE FROM sync_movimiento") suspend fun clearMovimientos()
     @Query("DELETE FROM sync_resumen") suspend fun clearResumen()
+    @Query("DELETE FROM sync_precio") suspend fun clearPrecios()
+    @Query("DELETE FROM sync_precio WHERE productoId IN (:ids)") suspend fun deletePrecios(ids: List<String>)
     @Query("DELETE FROM sync_outbox") suspend fun clearOutbox()
     @Query("DELETE FROM sync_cursor") suspend fun clearCursors()
     @Query("DELETE FROM sync_cursor WHERE tabla = :tabla") suspend fun deleteCursor(tabla: String)

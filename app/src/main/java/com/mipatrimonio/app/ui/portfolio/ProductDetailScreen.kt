@@ -53,7 +53,7 @@ import java.time.LocalDate
 @Composable
 fun ProductDetailScreen(
     productId: String,
-    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync), c.ledger, notifications = c.notifications) },
+    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, notifications = c.notifications) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var buying by remember { mutableStateOf(false) }
@@ -76,10 +76,15 @@ fun ProductDetailScreen(
                 SectionCard {
                     DetailRow(stringResource(R.string.cartera_value), MoneyMath.format(product.valueMinor, state.summary?.currency ?: "EUR"))
                     DetailRow(stringResource(R.string.cartera_units), product.units.stripTrailingZeros().toPlainString())
-                    DetailRow(stringResource(R.string.cartera_price), product.priceMinor?.let { MoneyMath.format(it, "EUR") } ?: stringResource(R.string.cartera_not_available))
+                    DetailRow(stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
+                        val formatted = MoneyMath.format(price, "EUR")
+                        state.summary?.localMarketDates?.get(product.id)?.let { date ->
+                            stringResource(R.string.cartera_price_on, formatted, formatDate(date))
+                        } ?: formatted
+                    } ?: stringResource(R.string.cartera_not_available))
                     DetailRow(stringResource(R.string.cartera_contributed), MoneyMath.format(product.contributedMinor, "EUR"))
                     DetailRow(stringResource(R.string.cartera_gain), MoneyMath.format(product.gainMinor, "EUR") + " · " + percentage(product.returnRate))
-                    DetailRow(stringResource(R.string.cartera_irr), product.irr?.let(::percentage) ?: stringResource(R.string.cartera_not_available))
+                    DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::percentage) ?: stringResource(R.string.cartera_not_available))
                 }
                 Text(stringResource(R.string.cartera_movements), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
             }

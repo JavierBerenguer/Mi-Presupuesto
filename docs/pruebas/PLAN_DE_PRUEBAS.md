@@ -3,7 +3,7 @@
 Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo ya probado se quita. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones actuales:**
-- **App:** v1.13.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.13.0).
+- **App:** publicada, v1.17.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.17.0). En GitHub Releases, v1.20.1 como versión de prueba, ya verificada (2026-12-23) y sin fusionar en `main`.
 - **Rumbo:** rama `main` de `JavierBerenguer/Rumbo-Patrimonio`, en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Tras actualizarlo, reinícialo con `Iniciar.bat`.
 
 *El 02/11 Claude y Codex pasaron lo que no escribe en la nube (informes T-113 del escritorio y T-114 del móvil) y se quitó lo comprobado. Lo que queda escribe en la nube, necesita notificaciones reales de TR o tus datos reales en el móvil.*
@@ -183,7 +183,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] Z7. **Sincronización** en modo avión › Sincronizar: el error sale en una ventana.
 
 ## AA. Cuentas visibles en Movimientos (T-131, 19/12)
-*Requisitos:* la versión que incluya T-131 (posterior a la v1.16.1).
+*Requisitos:* app **v1.17.0**.
 - [ ] AA1. El botón central de Movimientos (antes una calculadora) abre «Cuentas visibles», con «Todas las cuentas» y tus cuentas. Ya no hay modos de cálculo.
 - [ ] AA2. Desmarca «Todas», marca solo la común: la lista y el «Saldo del día» muestran solo lo suyo, el saldo de la tarjeta verde **no cambia** y el icono sale en color. Marca también Trade Republic: se ven las dos.
 - [ ] AA3. Cambia las cuentas en la tarjeta verde: cambia el saldo principal, pero no la lista.

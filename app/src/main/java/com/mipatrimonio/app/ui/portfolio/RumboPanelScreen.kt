@@ -76,7 +76,7 @@ fun RumboPanelScreen(
             ) {
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
                     Text(
-                        stringResource(R.string.rumbo_panel_updated, state.panel?.uploadedAt.orEmpty()),
+                        stringResource(R.string.rumbo_panel_updated, formatDesktopTime(state.panel?.uploadedAt)),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )

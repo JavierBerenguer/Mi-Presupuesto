@@ -20,7 +20,7 @@ class BackupService(
                 password.fill('\u0000')
             }
         }
-        return bytes to BackupSummary(data.createdAt, data.counts())
+        return bytes to BackupSummary(data.createdAt, data.visibleCounts(), data.counts())
     }
 
     suspend fun inspect(bytes: ByteArray, password: CharArray): BackupData = withContext(Dispatchers.Default) {
@@ -40,7 +40,7 @@ class BackupService(
 
     suspend fun verify(bytes: ByteArray, password: CharArray, expected: BackupSummary): BackupSummary {
         val data = inspect(bytes, password)
-        val actual = BackupSummary(data.createdAt, data.counts())
+        val actual = BackupSummary(data.createdAt, data.visibleCounts(), data.counts())
         if (actual != expected) throw BackupException.InvalidData("La copia escrita no coincide con los datos exportados")
         return actual
     }

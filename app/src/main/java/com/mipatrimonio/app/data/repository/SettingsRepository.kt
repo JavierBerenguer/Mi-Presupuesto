@@ -35,6 +35,8 @@ data class Settings(
     val syncEmail: String? = null,
     val syncAccountHistorySupported: Boolean = false,
     val syncAccountShareSupported: Boolean = false,
+    /** Puerta de T-139: apagada por defecto, ni se envían ni se reciben apuntes, transferencias, categorías y presupuestos. */
+    val syncLedgerEnabled: Boolean = false,
 )
 
 class SettingsRepository(private val store: DataStore<Preferences>) {
@@ -58,6 +60,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val syncEmailKey = stringPreferencesKey("sync_email")
     private val syncAccountHistorySupportedKey = booleanPreferencesKey("sync_account_history_supported")
     private val syncAccountShareSupportedKey = booleanPreferencesKey("sync_account_share_supported")
+    private val syncLedgerEnabledKey = booleanPreferencesKey("sync_ledger_enabled")
 
     /** Modo oscuro activado por defecto; divisa base EUR por defecto. */
     val settings: Flow<Settings> = store.data.map { p ->
@@ -80,6 +83,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             syncEmail = p[syncEmailKey]?.takeIf(String::isNotBlank),
             syncAccountHistorySupported = p[syncAccountHistorySupportedKey] ?: false,
             syncAccountShareSupported = p[syncAccountShareSupportedKey] ?: false,
+            syncLedgerEnabled = p[syncLedgerEnabledKey] ?: false,
         )
     }
 
@@ -148,6 +152,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setSyncAccountHistorySupported(supported: Boolean) {
         store.edit { it[syncAccountHistorySupportedKey] = supported }
+    }
+
+    suspend fun setSyncLedgerEnabled(enabled: Boolean) {
+        store.edit { it[syncLedgerEnabledKey] = enabled }
     }
 
     suspend fun setSyncAccountShareSupported(supported: Boolean) {

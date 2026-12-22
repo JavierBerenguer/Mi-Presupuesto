@@ -56,6 +56,8 @@ import com.mipatrimonio.app.ui.common.charts.DonutChart
 import com.mipatrimonio.app.ui.common.charts.DonutSlice
 import com.mipatrimonio.app.ui.common.charts.GroupedBarChart
 import com.mipatrimonio.app.ui.common.monthLabel
+import com.mipatrimonio.app.ui.portfolio.formatDesktopTime
+import com.mipatrimonio.app.ui.portfolio.formatPortfolioPriceTime
 import com.mipatrimonio.app.ui.common.resolvedIconKey
 import com.mipatrimonio.app.ui.components.PillTabs
 import com.mipatrimonio.app.ui.components.ProgressBar
@@ -273,7 +275,9 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
         )
         if (state.hasInvestmentHistory) {
             Text(
-                stringResource(R.string.ini_chart_networth_note, state.investmentHistoryUpdated.orEmpty()),
+                state.investmentPricesAt?.let { downloaded ->
+                    stringResource(R.string.ini_chart_networth_note_prices, formatDesktopTime(state.investmentHistoryUpdated), formatPortfolioPriceTime(downloaded))
+                } ?: stringResource(R.string.ini_chart_networth_note, formatDesktopTime(state.investmentHistoryUpdated)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -401,7 +405,7 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
             gainColor(summary.gainMinor),
         )
         LabeledAmount(
-            stringResource(R.string.ini_irr),
+            stringResource(if (summary.localPricesAt == null) R.string.ini_irr else R.string.ini_irr_desktop),
             summary.irr?.let { stringResource(R.string.ini_percent_value, percentageNumber(it)) }
                 ?: stringResource(R.string.ini_not_available),
             MaterialTheme.colorScheme.onSurface,
@@ -414,7 +418,9 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
             }
         }
         Text(
-            stringResource(R.string.ini_rumbo_updated, summary.generated),
+            summary.localPricesAt?.let { downloaded ->
+                stringResource(R.string.ini_rumbo_updated_prices, formatDesktopTime(summary.generated), formatPortfolioPriceTime(downloaded))
+            } ?: stringResource(R.string.ini_rumbo_updated, formatDesktopTime(summary.generated)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

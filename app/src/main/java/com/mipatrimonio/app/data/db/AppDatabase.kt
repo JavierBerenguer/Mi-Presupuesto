@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_1_2
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_2_3
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_3_4
@@ -29,6 +30,8 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_22_23
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_23_24
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_24_25
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_25_26
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_26_27
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_27_28
 
 @Database(
     entities = [
@@ -48,13 +51,14 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_25_26
         NotificationRuleEntity::class,
         NotificationRecordEntity::class,
         SyncPerfilEntity::class, SyncProductoEntity::class, SyncMovimientoEntity::class,
-        SyncResumenEntity::class, SyncOutboxEntity::class, SyncCursorEntity::class,
+        SyncResumenEntity::class, SyncPrecioEntity::class, SyncOutboxEntity::class, SyncCursorEntity::class,
         SyncAccountFingerprintEntity::class,
     ],
-    version = 26,
+    version = 28,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
+    private val priceClearGeneration = java.util.concurrent.atomic.AtomicLong()
     abstract fun accountDao(): AccountDao
     abstract fun accountBalanceDao(): AccountBalanceDao
     abstract fun categoryDao(): CategoryDao
@@ -64,6 +68,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun notificationDao(): NotificationDao
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun syncDao(): SyncDao
+
+    fun priceClearGeneration(): Long = priceClearGeneration.get()
+
+    suspend fun clearPriceCache() = withTransaction {
+        syncDao().clearPrecios()
+        priceClearGeneration.incrementAndGet()
+    }
 
     companion object {
         const val NAME = "mi_patrimonio.db"
@@ -97,6 +108,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_23_24,
                     MIGRATION_24_25,
                     MIGRATION_25_26,
+                    MIGRATION_26_27,
+                    MIGRATION_27_28,
                 )
                 .build()
     }

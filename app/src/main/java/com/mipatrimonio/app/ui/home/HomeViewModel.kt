@@ -7,7 +7,6 @@ import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.mapLiquidityMovements
 import com.mipatrimonio.app.data.sync.mapInvestmentCashFlows
-import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
@@ -60,7 +59,7 @@ class HomeViewModel(
         LedgerData(core.accounts, core.transactions, core.transfers, core.categories, core.budgets, balances, records, structures)
     }
     private val remoteMovements = sync?.movimientos ?: kotlinx.coroutines.flow.flowOf(emptyList())
-    private val remoteSummary = sync?.resumen ?: kotlinx.coroutines.flow.flowOf(null)
+    private val remoteSummary = sync?.portfolioSummary ?: kotlinx.coroutines.flow.flowOf(null)
     private val summarySelection = combine(remoteSummary, selectedEvolutionSeries) { summary, selection ->
         summary to selection
     }
@@ -71,7 +70,7 @@ class HomeViewModel(
         val (rawSummary, evolutionSelection) = summaryAndSelection
         val liquidity = mapLiquidityMovements(movements, l.accounts).entries
         val investmentCashFlows = mapInvestmentCashFlows(movements, l.accounts)
-        val summary = rawSummary?.let { PortfolioSummaryParser.parse(it.datosJson) as? PortfolioSummaryResult.Success }?.summary
+        val summary = (rawSummary as? PortfolioSummaryResult.Success)?.summary
         buildHomeState(
             baseCurrency = config.baseCurrency,
             accounts = l.accounts,

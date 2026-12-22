@@ -28,6 +28,7 @@ import com.mipatrimonio.app.domain.notifications.NotificationTemplate
 import com.mipatrimonio.app.domain.usecase.Period
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,6 +38,15 @@ import org.junit.Test
 class HomeAggregatorTest {
     private val today = LocalDate.of(2026, 3, 20)
     private val cats = listOf(category("comida"), category("super", parentId = "comida"), category("ocio"))
+
+    @Test fun `Inicio propaga hora local solo cuando hay precios aplicados`() {
+        val base = portfolio(history = listOf(PortfolioHistoryPoint(today, 1_000_00L)))
+        val downloaded = Instant.parse("2026-03-20T12:30:00Z")
+        assertNull(state(portfolio = base).investmentPricesAt)
+        assertNull(base.toInvestmentSummary().localPricesAt)
+        assertEquals(downloaded, state(portfolio = base.copy(localPricesAt = downloaded)).investmentPricesAt)
+        assertEquals(downloaded, base.copy(localPricesAt = downloaded).toInvestmentSummary().localPricesAt)
+    }
 
     private fun state(
         txs: List<com.mipatrimonio.app.domain.model.Transaction> = emptyList(),

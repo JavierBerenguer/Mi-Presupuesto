@@ -1,0 +1,57 @@
+{
+  "crear": 3,
+  "entradas_minor": 960,
+  "filas": [
+    {
+      "efecto_caja_minor": -2345,
+      "estado": "CREATE",
+      "id": "tr-tarjeta",
+      "motivo": null,
+      "registro": {
+        "categoria_id": "mp-otros",
+        "id": "import:tr:tr-tarjeta",
+        "importe_minor": 2345,
+        "movimiento_tipo": "GASTO",
+        "tipo": "apunte"
+      }
+    },
+    {
+      "efecto_caja_minor": 150,
+      "estado": "CREATE",
+      "id": "tr-interes",
+      "motivo": null,
+      "registro": {
+        "categoria_id": "mp-ingresos-intereses",
+        "id": "import:tr:tr-interes",
+        "importe_minor": 150,
+        "movimiento_tipo": "INGRESO",
+        "tipo": "apunte"
+      }
+    },
+    {
+      "efecto_caja_minor": 810,
+      "estado": "CREATE",
+      "id": "tr-dividendo",
+      "motivo": null,
+      "registro": {
+        "id": "58254930-2ba7-37e7-83e4-bac83835650f",
+        "neto_minor": 810,
+        "producto_id": "30000000-0000-0000-0000-000000000001",
+        "retencion_minor": 190,
+        "tipo": "dividendo"
+      }
+    },
+    {
+      "efecto_caja_minor": 0,
+      "estado": "IGNORED",
+      "id": "tr-inversion",
+      "motivo": "Inversión: se gestiona en el escritorio",
+      "registro": null
+    }
+  ],
+  "ignoradas": 1,
+  "incidencias": [],
+  "revisar": 0,
+  "salidas_minor": 2345,
+  "ya_importadas": 0
+}

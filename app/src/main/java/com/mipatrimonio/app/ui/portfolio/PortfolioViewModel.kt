@@ -4,11 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
-import com.mipatrimonio.app.data.db.SyncResumenEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
+import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.data.sync.PortfolioSummary
-import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.domain.model.Account
@@ -24,24 +24,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 interface PortfolioGateway {
     val products: Flow<List<SyncProductoEntity>>
     val movements: Flow<List<SyncMovimientoEntity>>
-    val summary: Flow<SyncResumenEntity?>
+    val summary: Flow<PortfolioSummaryResult?>
     suspend fun hasSession(): Boolean
     suspend fun synchronize()
+    suspend fun refreshPrices(): PriceRefreshResult
     suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?)
     suspend fun editMovement(id: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?)
     suspend fun deleteMovement(id: String)
 }
 
-class SyncPortfolioGateway(private val repository: SyncRepository) : PortfolioGateway {
+class SyncPortfolioGateway(private val repository: SyncRepository, private val prices: PriceRefreshRepository) : PortfolioGateway {
     override val products = repository.productos
     override val movements = repository.movimientos
-    override val summary = repository.resumen
+    override val summary = repository.portfolioSummary
     override suspend fun hasSession() = repository.hasSession()
     override suspend fun synchronize() = repository.synchronize()
+    override suspend fun refreshPrices(): PriceRefreshResult = prices.refresh()
     override suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?) {
         repository.crearCompra(productId, date, amountMinor, units, commissionMinor, accountId, "movil", note)
     }
@@ -61,8 +64,11 @@ data class PortfolioUiState(
     val accounts: List<Account> = emptyList(),
     val syncing: Boolean = false,
     val error: String? = null,
+    val prices: PriceRefreshResult = PriceRefreshResult(),
     val originalNotifications: Map<String, String> = emptyMap(),
 )
+
+private data class PortfolioLocalState(val syncing: Boolean, val error: String?, val prices: PriceRefreshResult)
 
 data class PurchaseValues(
     val productId: String,
@@ -111,28 +117,28 @@ class PortfolioViewModel(
     private val session = MutableStateFlow<Boolean?>(null)
     private val syncing = MutableStateFlow(false)
     private val actionError = MutableStateFlow<String?>(null)
+    private val priceResult = MutableStateFlow(PriceRefreshResult())
 
     val uiState: StateFlow<PortfolioUiState> = combine(
         session, gateway.products, gateway.movements, gateway.summary, ledger.accounts,
-        combine(syncing, actionError, ::Pair),
+        combine(syncing, actionError, priceResult) { busy, error, result -> PortfolioLocalState(busy, error, result) },
         notifications?.records(NotificationRecordStatus.AUTOMATIZADA) ?: kotlinx.coroutines.flow.flowOf(emptyList<com.mipatrimonio.app.domain.notifications.NotificationRecord>()),
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val products = values[1] as List<SyncProductoEntity>
         @Suppress("UNCHECKED_CAST")
         val movements = values[2] as List<SyncMovimientoEntity>
-        val rawSummary = values[3] as SyncResumenEntity?
+        val parsed = values[3] as PortfolioSummaryResult?
         @Suppress("UNCHECKED_CAST")
         val accounts = values[4] as List<Account>
         @Suppress("UNCHECKED_CAST")
-        val local = values[5] as Pair<Boolean, String?>
+        val local = values[5] as PortfolioLocalState
         @Suppress("UNCHECKED_CAST")
         val notificationRecords = values[6] as List<NotificationRecord>
-        val parsed = rawSummary?.let { PortfolioSummaryParser.parse(it.datosJson) }
         val status = when {
             values[0] == null -> PortfolioStatus.NO_SESSION
             values[0] == false -> PortfolioStatus.NO_SESSION
-            rawSummary == null -> PortfolioStatus.NO_SUMMARY
+            parsed == null -> PortfolioStatus.NO_SUMMARY
             parsed is PortfolioSummaryResult.Error -> PortfolioStatus.ERROR
             else -> PortfolioStatus.READY
         }
@@ -140,8 +146,9 @@ class PortfolioViewModel(
             loading = values[0] == null, status = status,
             summary = (parsed as? PortfolioSummaryResult.Success)?.summary,
             products = products.filter { it.tipo != "deuda" },
-            movements = movements, accounts = accounts, syncing = local.first,
-            error = local.second ?: (parsed as? PortfolioSummaryResult.Error)?.message,
+            movements = movements, accounts = accounts, syncing = local.syncing,
+            error = local.error ?: (parsed as? PortfolioSummaryResult.Error)?.message,
+            prices = local.prices,
             originalNotifications = notificationRecords.mapNotNull { record ->
                 record.syncMovementId?.let { it to record.text }
             }.toMap(),
@@ -150,11 +157,22 @@ class PortfolioViewModel(
 
     init { viewModelScope.launch { session.value = runCatching { gateway.hasSession() }.getOrDefault(false) } }
 
-    fun refresh() = viewModelScope.launch {
+    fun refresh() {
+        if (syncing.value) return
         syncing.value = true
-        runCatching { gateway.synchronize() }.onFailure { actionError.value = it.message ?: "No se pudo sincronizar" }
-        session.value = runCatching { gateway.hasSession() }.getOrDefault(false)
-        syncing.value = false
+        viewModelScope.launch {
+            try {
+                try { gateway.synchronize(); actionError.value = null }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { actionError.value = error.message ?: "No se pudo sincronizar" }
+                priceResult.value = try { gateway.refreshPrices() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { PriceRefreshResult(catalogUnavailable = true) }
+                session.value = try { gateway.hasSession() } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { false }
+            } finally { syncing.value = false }
+        }
     }
 
     fun savePurchase(productId: String?, date: LocalDate, amount: String, units: String, commission: String, accountId: String?, note: String, onSaved: () -> Unit) {

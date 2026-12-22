@@ -12,6 +12,7 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -38,6 +39,7 @@ class SyncRepository(
     private val onOutboxEnqueued: () -> Unit = {},
 ) {
     private val dao = db.syncDao()
+    private val ledgerSync = LedgerSync(db, settings, clock)
     @Volatile private var auth: SyncAuthClient? = null
 
     val perfiles: Flow<List<SyncPerfilEntity>> = dao.observePerfiles()
@@ -54,7 +56,15 @@ class SyncRepository(
     val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
     }
+    val portfolioSummary: Flow<PortfolioSummaryResult?> = combine(resumen, dao.observePrecios(), dao.observeAllProductos()) { raw, prices, products ->
+        when (val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }) {
+            is PortfolioSummaryResult.Success -> PortfolioSummaryResult.Success(revaluePortfolio(parsed.summary, prices, products))
+            else -> parsed
+        }
+    }
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
+    /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
+    val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress
 
     suspend fun signIn(projectUrl: String, publishableKey: String, email: String, password: String): SyncSession {
         SupabaseHttpTransport.validateConfiguration(projectUrl, publishableKey)
@@ -69,16 +79,20 @@ class SyncRepository(
 
     suspend fun hasSession(): Boolean = configuredAuth()?.hasSession() == true
 
+    suspend fun authenticatedClient(): SyncAuthClient? = configuredAuth()?.takeIf { it.hasSession() }
+
     suspend fun signOut() {
         configuredAuth()?.signOut()
         auth = null
         RumboPanelCacheRegistry.clearAll(persistedRumboPanelDirectory())
         db.withTransaction {
-            dao.clearOutbox(); dao.clearResumen(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
+            dao.clearOutbox(); dao.clearResumen(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
             dao.clearCursors(); dao.clearFingerprints()
         }
         settings.setSyncProfile(null)
         settings.setSyncEmail(null)
+        // Otra cuenta no debe heredar la puerta abierta: el usuario la enciende de nuevo.
+        settings.setSyncLedgerEnabled(false)
         settings.setSyncAccountHistorySupported(false)
         settings.setSyncAccountShareSupported(false)
     }
@@ -107,12 +121,47 @@ class SyncRepository(
         val config = settings.settings.first()
         principalProfile(profiles)?.let { if (it.id != config.syncProfileId) settings.setSyncProfile(it.id) }
         settings.settings.first().syncProfileId?.let { dropStaleAccountRows(it) }
-        dao.dropSupersededOutbox()
-        publishAccounts()
-        publishAccountBalances()
-        while (processNextOutbox() == OutboxResult.SENT) Unit
+        // La puerta se comprueba solo aquí: apagada, ni se envían ni se reciben las cinco tablas.
+        val ledgerEnabled = settings.settings.first().syncLedgerEnabled
+        if (ledgerEnabled) ledgerSync.beginRun()
+        try {
+            val ledgerReceived = ledgerEnabled && runLedgerStep("recepción") { pullLedgerTables(client) }
+            dao.dropSupersededOutbox()
+            publishAccounts()
+            publishAccountBalances()
+            while (processNextOutbox() == OutboxResult.SENT) Unit
+            // Primero la recepción completa del libro y solo después el envío (también cubre un móvil sin marcas).
+            if (ledgerReceived) runLedgerStep("envío") { publishLedgerNow(client) }
+        } finally {
+            if (ledgerEnabled) ledgerSync.endRun() // también tras un corte de red o de sesión
+        }
         settings.setSyncLastSuccessAt(clock())
     }
+
+    /** Enciende o apaga la puerta de las tablas del libro (apagada por defecto). Encender no sincroniza por sí solo. */
+    suspend fun setLedgerEnabled(enabled: Boolean) = settings.setSyncLedgerEnabled(enabled)
+
+    private suspend fun pullLedgerTables(client: SyncAuthClient) = LedgerTable.entries.forEach { pullLedgerTable(it, client) }
+
+    /** Recibe una tabla del libro (sin comprobar la puerta: lo hace [synchronize]; las pruebas la llaman directamente). */
+    internal suspend fun pullLedgerTable(table: LedgerTable, client: SyncAuthClient) = ledgerSync.pull(table, client, ::remoteError)
+
+    /**
+     * Envía lo pendiente del libro por lotes. Los cortes de red o de sesión se propagan (lo enviado queda marcado y
+     * se reanuda). Las filas rechazadas por el servidor se cuentan y se muestran en [ledgerProgress]; no hacen fallar la
+     * sincronización ni se reintentan hasta que la fila cambie.
+     */
+    internal suspend fun publishLedgerNow(client: SyncAuthClient) = ledgerSync.push(client, ::remoteError)
+
+    /**
+     * Un fallo de las tablas del libro (p. ej. aún sin crear en el servidor) no impide el resto de la sincronización:
+     * se anota en el progreso y la vuelta termina con éxito. Los cortes de red, de sesión y la cancelación se propagan.
+     */
+    private suspend fun runLedgerStep(step: String, block: suspend () -> Unit): Boolean = try { block(); true }
+    catch (error: kotlin.coroutines.cancellation.CancellationException) { throw error }
+    catch (error: SyncConnectionException) { throw error }
+    catch (error: SyncSessionExpiredException) { throw error }
+    catch (error: Exception) { ledgerSync.recordFailure(step, error.message ?: "error desconocido"); false }
 
     /**
      * Si un perfil local ya no existe en el servidor (p. ej. tras vaciar Supabase), se olvida con su réplica
@@ -126,6 +175,7 @@ class SyncRepository(
         if (vanished.isEmpty()) return
         db.withTransaction {
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
+            db.clearPriceCache()
             dao.outboxFor("movimientos").filter { JSONObject(it.json).optString("perfil_id") in vanished }.forEach { dao.deleteOutbox(it.id) }
             dao.clearCursors(); dao.clearFingerprints()
         }
@@ -536,7 +586,9 @@ class SyncRepository(
                 dao.countMovementsForAccount(accountIdToRemoteId(account.id)) == 0 &&
                 db.notificationDao().countAuthorizationsForAccount(account.id) == 0 &&
                 db.notificationDao().countPendingProposalsForAccount(account.id) == 0 &&
-                db.recurringRuleDao().countForAccount(account.id) == 0
+                db.recurringRuleDao().countForAccount(account.id) == 0 &&
+                // T-139: la purga física borraría marcas de borrado que Supabase aún no ha recibido.
+                dao.countUnsentRowsOfAccountIncludingDeleted(account.id) == 0
         }
         ghosts.forEach { db.accountDao().deleteById(it.id) }
         if (ghosts.isNotEmpty()) android.util.Log.i("SyncRepository", "Cuentas fantasma eliminadas: ${ghosts.size}")

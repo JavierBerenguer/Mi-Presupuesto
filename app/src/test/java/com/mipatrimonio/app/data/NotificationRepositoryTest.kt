@@ -111,7 +111,7 @@ class NotificationRepositoryTest {
         assertEquals(TransactionType.INGRESO.name, txn.type); assertEquals("Título regla", txn.description)
         assertEquals("Detalle regla", txn.notes); assertEquals("rule", txn.categoryId); assertEquals("CAFÉ", txn.merchant)
         repository.reprocessPending()
-        assertEquals(1, db.transactionDao().getAllForBackup().size)
+        assertEquals(1, db.transactionDao().getAllLive().size)
         assertEquals(record.id, repository.recordForTransaction(txn.id)?.id)
     }
 
@@ -123,7 +123,7 @@ class NotificationRepositoryTest {
         saveAccount("usd", "USD"); repository.updateAccount(PACKAGE, "usd")
         assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(recordId)?.status)
         saveAccount("eur", "EUR"); repository.updateAccount(PACKAGE, "eur")
-        val txn = db.transactionDao().getAllForBackup().single()
+        val txn = db.transactionDao().getAllLive().single()
         assertEquals(TransactionType.INGRESO.name, txn.type)
     }
 
@@ -234,7 +234,7 @@ class NotificationRepositoryTest {
         val row = db.notificationDao().getAllRulesForBackup().single()
         repository.saveRule(NotificationRule(row.id, row.structureId, row.variableKey, row.variableDisplay,
             row.title, row.detail, "cat", row.enabled, row.createdAt, row.updatedAt))
-        db.categoryDao().deleteByIds(listOf("cat"))
+        LedgerRepository(db).deleteCategory("cat", null)
         assertNull(db.notificationDao().getRule(row.id)?.categoryId)
         val next = (repository.ingest(notification("Pago 2 EUR en Uno", 500_000)) as NotificationOutcome.Registrada).recordId
         assertNull(db.transactionDao().getById(db.notificationDao().getRecord(next)!!.transactionId!!)?.categoryId)

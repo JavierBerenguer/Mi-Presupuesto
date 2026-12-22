@@ -1,0 +1,23 @@
+[
+  {
+    "aplica": true,
+    "categorias": [
+      {
+        "id": "80000000-0000-0000-0000-000000000001",
+        "incluye_subcategorias": true
+      },
+      {
+        "id": "80000000-0000-0000-0000-000000000002",
+        "incluye_subcategorias": false
+      }
+    ],
+    "desde": "2026-12-01",
+    "gastado_minor": 11000,
+    "hasta": "2026-12-31",
+    "id": "83000000-0000-0000-0000-000000000001",
+    "nivel": "NORMAL",
+    "nombre": "Casa y suministros",
+    "porcentaje": 22,
+    "restante_minor": 39000
+  }
+]
