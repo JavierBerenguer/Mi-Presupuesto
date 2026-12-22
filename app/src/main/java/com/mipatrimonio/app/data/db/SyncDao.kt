@@ -3,6 +3,7 @@ package com.mipatrimonio.app.data.db
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
+import com.mipatrimonio.app.data.sync.LedgerNames
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -32,6 +33,10 @@ interface SyncDao {
     suspend fun transactionsAfterIncludingDeleted(after: String, limit: Int): List<TransactionEntity>
     @Query("SELECT * FROM transfer WHERE id > :after ORDER BY id LIMIT :limit")
     suspend fun transfersAfterIncludingDeleted(after: String, limit: Int): List<TransferEntity>
+    @Query("SELECT * FROM txn WHERE groupParentId = :parentId AND deletedAt IS NULL")
+    suspend fun liveChildrenOfTransaction(parentId: String): List<TransactionEntity>
+    @Query("UPDATE txn SET updatedAt = :at WHERE id = :id AND deletedAt IS NULL")
+    suspend fun restoreTransactionUpdatedAt(id: String, at: Long)
     @Query("SELECT id FROM txn") suspend fun transactionIdsIncludingDeleted(): List<String>
     @Query("SELECT id FROM transfer") suspend fun transferIdsIncludingDeleted(): List<String>
     @Query("SELECT id FROM category") suspend fun categoryIdsIncludingDeleted(): List<String>
@@ -41,14 +46,14 @@ interface SyncDao {
     @Query("SELECT id FROM category WHERE investmentKind = :kind AND id != :id LIMIT 1")
     suspend fun otherCategoryWithKindIncludingDeleted(kind: String, id: String): String?
     /** Marcas de envío del libro: clave `env:<tabla>:<id local>` y huella de lo último enviado (reutiliza `sync_cursor`). */
-    @Query("SELECT * FROM sync_cursor WHERE tabla LIKE :prefix || '%'") suspend fun cursorsWithPrefix(prefix: String): List<SyncCursorEntity>
+    @Query("SELECT * FROM sync_cursor WHERE substr(tabla, 1, length(:prefix)) = :prefix") suspend fun cursorsWithPrefix(prefix: String): List<SyncCursorEntity>
     @Upsert suspend fun upsertCursors(values: List<SyncCursorEntity>)
     /** Apuntes y transferencias de la cuenta, marcados o no, cuya fila no se ha enviado nunca. */
     @Query(
         "SELECT (SELECT COUNT(*) FROM txn WHERE accountId = :accountId AND NOT EXISTS " +
-            "(SELECT 1 FROM sync_cursor WHERE tabla = 'env:apuntes:' || txn.id)) + " +
+            "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.APUNTES + ":' || txn.id)) + " +
             "(SELECT COUNT(*) FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND NOT EXISTS " +
-            "(SELECT 1 FROM sync_cursor WHERE tabla = 'env:transferencias:' || transfer.id))",
+            "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.TRANSFERENCIAS + ":' || transfer.id))",
     )
     suspend fun countUnsentRowsOfAccountIncludingDeleted(accountId: String): Int
     @Query("SELECT * FROM sync_account_fingerprint") suspend fun allFingerprints(): List<SyncAccountFingerprintEntity>

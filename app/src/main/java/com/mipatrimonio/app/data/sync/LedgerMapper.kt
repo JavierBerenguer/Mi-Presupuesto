@@ -14,26 +14,39 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
-/** Traducción determinista de ids locales a los `uuid` de Supabase. */
+/**
+ * Traducción determinista de ids locales a los `uuid` de Supabase. Fórmula exacta (para la web, T-140):
+ * un id local que ya es un UUID canónico (8-4-4-4-12 hexadecimal) viaja tal cual, en minúsculas; cualquier otro es
+ * `UUID.nameUUIDFromBytes("mipatrimonio:<user_id>:<tabla>:<id local>".getBytes(UTF-8))`, es decir MD5 versión 3
+ * de Java **sin espacio de nombres** (no `uuid3` de Python, que antepone uno). `<user_id>` es el `sub` de la
+ * sesión de Supabase y `<tabla>` es `apuntes`, `transferencias`, `categorias` o `presupuestos`.
+ * Id de `presupuesto_categorias`: la misma función sobre
+ * `"mipatrimonio:<user_id>:presupuesto_categorias:<uuid del presupuesto>:<uuid de la categoría>"`.
+ * Las cuentas siguen con `SyncRepository.accountIdToRemoteId` (sin user_id, ya publicado así).
+ */
 internal object LedgerIds {
     private val CANONICAL = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
-    /** Un UUID canónico viaja tal cual (en minúsculas); otro id se traduce con `mipatrimonio:<tabla>:<id>`. */
-    fun remote(table: String, localId: String): String =
-        if (CANONICAL.matches(localId)) localId.lowercase() else nameUuid("mipatrimonio:$table:$localId")
+    fun remote(userId: String, table: LedgerTable, localId: String): String =
+        if (CANONICAL.matches(localId)) localId.lowercase() else nameUuid("mipatrimonio:$userId:${table.remote}:$localId")
 
     fun account(localId: String): String = SyncRepository.accountIdToRemoteId(localId)
 
-    /** Id de `presupuesto_categorias`: derivado del presupuesto y la categoría (ya traducidos). */
-    fun rule(remoteBudgetId: String, remoteCategoryId: String): String =
-        nameUuid("mipatrimonio:presupuesto_categorias:$remoteBudgetId:$remoteCategoryId")
+    fun rule(userId: String, remoteBudgetId: String, remoteCategoryId: String): String =
+        nameUuid("mipatrimonio:$userId:${LedgerNames.REGLAS}:$remoteBudgetId:$remoteCategoryId")
 
     private fun nameUuid(text: String) = UUID.nameUUIDFromBytes(text.toByteArray(Charsets.UTF_8)).toString()
 }
 
-/** Datos del entorno necesarios para construir las filas: perfil activo y divisa de cada cuenta local. */
-internal class LedgerEnv(val profileId: String?, val currencies: Map<String, String>) {
+/** Regla de conflictos, escrita una sola vez: gana la hora de edición más reciente; el empate lo conserva lo local. */
+internal object LedgerConflict {
+    fun remoteWins(remoteEditedAt: Long, localEditedAt: Long) = remoteEditedAt > localEditedAt
+}
+
+/** Datos del entorno para construir filas: usuario, perfil activo y divisa de cada cuenta local. */
+internal class LedgerEnv(val userId: String, val profileId: String?, val currencies: Map<String, String>) {
     fun currency(accountId: String) = currencies[accountId] ?: "EUR"
+    fun id(table: LedgerTable, localId: String) = LedgerIds.remote(userId, table, localId)
 }
 
 /** Fila lista para enviar. [key] es el id local (la regla usa `presupuesto|categoría`). */
@@ -55,38 +68,38 @@ internal object LedgerMapper {
 
     fun transaction(e: TransactionEntity, env: LedgerEnv) = LedgerRow(
         e.id,
-        JSONObject().base(env, LedgerIds.remote("apuntes", e.id), e.deletedAt, editedAt(e.updatedAt, e.createdAt))
+        JSONObject().base(env, env.id(LedgerTable.APUNTES, e.id), e.deletedAt, editedAt(e))
             .put("tipo", e.type).put("importe", MoneyMath.toDecimal(e.amountMinor, e.currency)).put("moneda", e.currency)
             .put("fecha", LocalDate.ofEpochDay(e.epochDay).toString()).put("cuenta_id", LedgerIds.account(e.accountId))
-            .put("categoria_id", e.categoryId?.let { LedgerIds.remote("categorias", it) } ?: JSONObject.NULL)
+            .put("categoria_id", e.categoryId?.let { env.id(LedgerTable.CATEGORIAS, it) } ?: JSONObject.NULL)
             .put("descripcion", e.description).put("comercio", e.merchant).put("notas", e.notes).put("origen", e.source)
-            .put("grupo_padre_id", e.groupParentId?.let { LedgerIds.remote("apuntes", it) } ?: JSONObject.NULL)
+            .put("grupo_padre_id", e.groupParentId?.let { env.id(LedgerTable.APUNTES, it) } ?: JSONObject.NULL)
             .put("created_at", iso(e.createdAt)),
     )
 
     fun transfer(e: TransferEntity, env: LedgerEnv) = LedgerRow(
         e.id,
-        JSONObject().base(env, LedgerIds.remote("transferencias", e.id), e.deletedAt, editedAt(e.updatedAt, e.createdAt))
+        JSONObject().base(env, env.id(LedgerTable.TRANSFERENCIAS, e.id), e.deletedAt, editedAt(e))
             .put("cuenta_origen_id", LedgerIds.account(e.fromAccountId)).put("cuenta_destino_id", LedgerIds.account(e.toAccountId))
             .put("importe_origen", MoneyMath.toDecimal(e.fromAmountMinor, env.currency(e.fromAccountId)))
             .put("importe_destino", MoneyMath.toDecimal(e.toAmountMinor, env.currency(e.toAccountId)))
             .put("fecha", LocalDate.ofEpochDay(e.epochDay).toString()).put("descripcion", e.description)
-            .put("categoria_id", e.categoryId?.let { LedgerIds.remote("categorias", it) } ?: JSONObject.NULL)
+            .put("categoria_id", e.categoryId?.let { env.id(LedgerTable.CATEGORIAS, it) } ?: JSONObject.NULL)
             .put("created_at", iso(e.createdAt)),
     )
 
     fun category(e: CategoryEntity, env: LedgerEnv) = LedgerRow(
         e.id,
-        JSONObject().base(env, LedgerIds.remote("categorias", e.id), e.deletedAt, editedAt(e.updatedAt, 0))
-            .put("nombre", e.name).put("padre_id", e.parentId?.let { LedgerIds.remote("categorias", it) } ?: JSONObject.NULL)
+        JSONObject().base(env, env.id(LedgerTable.CATEGORIAS, e.id), e.deletedAt, editedAt(e))
+            .put("nombre", e.name).put("padre_id", e.parentId?.let { env.id(LedgerTable.CATEGORIAS, it) } ?: JSONObject.NULL)
             .put("color_argb", e.colorArgb).put("archivada", e.archived).put("orden", e.sortOrder)
             .put("icono", e.icon ?: JSONObject.NULL).put("tipo_inversion", e.investmentKind ?: JSONObject.NULL),
     )
 
     fun budget(e: BudgetEntity, env: LedgerEnv) = LedgerRow(
         e.id,
-        JSONObject().base(env, LedgerIds.remote("presupuestos", e.id), e.deletedAt, editedAt(e.updatedAt, e.createdAt))
-            .put("categoria_id", e.categoryId?.let { LedgerIds.remote("categorias", it) } ?: JSONObject.NULL)
+        JSONObject().base(env, env.id(LedgerTable.PRESUPUESTOS, e.id), e.deletedAt, editedAt(e))
+            .put("categoria_id", e.categoryId?.let { env.id(LedgerTable.CATEGORIAS, it) } ?: JSONObject.NULL)
             .put("periodo", e.period).put("limite", MoneyMath.toDecimal(e.limitMinor, e.currency)).put("moneda", e.currency)
             .put("archivado", e.archived).put("nombre", e.name)
             .put("fecha_inicio", LocalDate.ofEpochDay(e.startEpochDay).toString())
@@ -95,13 +108,13 @@ internal object LedgerMapper {
     )
 
     fun rule(e: BudgetCategoryEntity, env: LedgerEnv): LedgerRow {
-        val budget = LedgerIds.remote("presupuestos", e.budgetId)
-        val category = LedgerIds.remote("categorias", e.categoryId)
+        val budget = env.id(LedgerTable.PRESUPUESTOS, e.budgetId)
+        val category = env.id(LedgerTable.CATEGORIAS, e.categoryId)
         return LedgerRow(
             ruleKey(e.budgetId, e.categoryId),
-            JSONObject().put("id", LedgerIds.rule(budget, category))
+            JSONObject().put("id", LedgerIds.rule(env.userId, budget, category))
                 .put("deleted_at", e.deletedAt?.let(::iso) ?: JSONObject.NULL)
-                .put("editado_en", iso(editedAt(e.updatedAt, 0))).put("editado_por", "movil")
+                .put("editado_en", iso(editedAt(e))).put("editado_por", "movil")
                 .put("presupuesto_id", budget).put("categoria_id", category)
                 .put("incluye_subcategorias", e.includeSubcategories),
         )
@@ -109,6 +122,14 @@ internal object LedgerMapper {
 
     fun ruleKey(budgetId: String, categoryId: String) = "$budgetId|$categoryId"
 
-    /** Hora real de la edición; las filas anteriores a T-138 (hora 0) usan la de creación si existe, o el origen de los tiempos. */
-    private fun editedAt(updatedAt: Long, createdAt: Long) = if (updatedAt > 0) updatedAt else maxOf(createdAt, 0L)
+    /**
+     * Hora efectiva de edición de cada fila local, la misma para enviar y para decidir conflictos. Las anteriores a
+     * T-138 (hora 0) usan la de creación si existe; las sembradas (hora 0, sin creación) valen el origen de los tiempos.
+     */
+    fun editedAt(e: TransactionEntity) = effective(e.updatedAt, e.createdAt)
+    fun editedAt(e: TransferEntity) = effective(e.updatedAt, e.createdAt)
+    fun editedAt(e: CategoryEntity) = effective(e.updatedAt, 0)
+    fun editedAt(e: BudgetEntity) = effective(e.updatedAt, e.createdAt)
+    fun editedAt(e: BudgetCategoryEntity) = effective(e.updatedAt, 0)
+    private fun effective(updatedAt: Long, createdAt: Long) = if (updatedAt > 0) updatedAt else maxOf(createdAt, 0L)
 }

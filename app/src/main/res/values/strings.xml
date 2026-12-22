@@ -17,4 +17,8 @@
     <string name="common_hidden_amount">&#8226;&#8226;&#8226;&#8226;</string>
     <string name="common_generic_category_mark">&#8226;</string>
     <string name="common_transfer_mark">&#8596;</string>
+    <string name="sync_ledger_switch">Sincronizar apuntes y presupuestos</string>
+    <string name="sync_ledger_warning">Al activarlo se recibe todo lo guardado en la nube y después se sube todo el historial de apuntes, transferencias, categorías y presupuestos. Puede tardar. Restaurar una copia lo desactiva.</string>
+    <string name="sync_ledger_progress">Enviando %1$s: %2$d filas enviadas</string>
+    <string name="sync_ledger_errors">Problemas (%1$d). Último: %2$s</string>
 </resources>

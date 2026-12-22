@@ -17,14 +17,14 @@ data class SyncUiState(
     val loading: Boolean = true, val connected: Boolean = false, val email: String? = null,
     val projectUrl: String = "", val publishableKey: String = "", val profiles: List<SyncPerfilEntity> = emptyList(),
     val selectedProfileId: String? = null, val lastSyncAt: Long? = null, val pending: List<SyncOutboxEntity> = emptyList(),
-    val busy: Boolean = false, val error: String? = null, val ledger: LedgerProgress = LedgerProgress(),
+    val busy: Boolean = false, val error: String? = null, val ledger: LedgerProgress = LedgerProgress(), val ledgerEnabled: Boolean = false,
 )
 
 class SyncViewModel(private val repository: SyncRepository, settings: SettingsRepository) : ViewModel() {
     private val local = MutableStateFlow(SyncUiState())
     val uiState = combine(local, settings.settings, repository.perfiles, repository.outbox, repository.ledgerProgress) { own, config, profiles, outbox, ledger ->
         own.copy(loading = false, email = own.email ?: config.syncEmail, projectUrl = config.syncProjectUrl, publishableKey = config.syncPublishableKey,
-            profiles = profiles, selectedProfileId = config.syncProfileId, lastSyncAt = config.syncLastSuccessAt, pending = outbox, ledger = ledger)
+            profiles = profiles, selectedProfileId = config.syncProfileId, lastSyncAt = config.syncLastSuccessAt, pending = outbox, ledger = ledger, ledgerEnabled = config.syncLedgerEnabled)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncUiState())
 
     init { viewModelScope.launch { local.value = local.value.copy(connected = repository.hasSession()) } }
@@ -34,6 +34,11 @@ class SyncViewModel(private val repository: SyncRepository, settings: SettingsRe
         local.value = local.value.copy(connected = true, email = session.email)
     }
     fun synchronize() = runAction { repository.synchronize() }
+    /** Encender sincroniza enseguida: primero recibe todo y después envía el historial. */
+    fun setLedgerEnabled(enabled: Boolean) = runAction {
+        repository.setLedgerEnabled(enabled)
+        if (enabled) repository.synchronize()
+    }
     fun selectProfile(id: String) { viewModelScope.launch { repository.selectProfile(id) } }
     fun signOut() = runAction { repository.signOut(); local.value = local.value.copy(connected = false, email = null) }
     fun clearError() { local.value = local.value.copy(error = null) }

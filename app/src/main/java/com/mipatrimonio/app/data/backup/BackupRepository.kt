@@ -82,6 +82,8 @@ class BackupRepository(
             notification.insertAllRecordsForRestore(data.notificationRecords)
         }
         settings.applyBackup(data.settings)
+        // Lo restaurado no debe fusionarse con Supabase sin querer: el usuario vuelve a encender la puerta.
+        settings.setSyncLedgerEnabled(false)
     }
 }
 

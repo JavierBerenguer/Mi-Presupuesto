@@ -408,7 +408,8 @@ class LedgerRepository(
     suspend fun seedDefaultCategoriesIfEmpty() = db.withTransaction {
         if (categoryDao.count() == 0) {
             val now = clock()
-            categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(updatedAt = now, sortOrder = i) })
+            // Hora 0: una categoría sembrada pierde ante cualquier versión del servidor (T-139).
+            categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(updatedAt = 0, sortOrder = i) })
         }
     }
 
@@ -421,7 +422,7 @@ class LedgerRepository(
             val existingById = categoryDao.getAllLive().associateBy { it.id }
             if (currentVersion < 2) {
                 val missing = DefaultCategories.all.mapIndexedNotNull { index, category ->
-                    category.takeIf { it.id !in existingById }?.toEntity(updatedAt = now, sortOrder = index)
+                    category.takeIf { it.id !in existingById }?.toEntity(updatedAt = 0, sortOrder = index)
                 }
                 if (missing.isNotEmpty()) categoryDao.upsertAll(missing)
             }
@@ -444,7 +445,7 @@ class LedgerRepository(
         var root = investmentRoot(initial)
         if (root == null) {
             root = requireNotNull(DefaultCategories.all.find { it.id == INVESTMENT_ROOT_ID })
-            categoryDao.upsert(root.toEntity(updatedAt = now))
+            categoryDao.upsert(root.toEntity(updatedAt = 0))
         }
         val markedKinds = categoryDao.getAllLive().mapNotNull { entity ->
             entity.investmentKind?.let { value -> runCatching { enumValueOf<InvestmentKind>(value) }.getOrNull() }
@@ -465,7 +466,7 @@ class LedgerRepository(
                 archived = false,
                 icon = "investment",
             )
-            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = now))
+            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = if (selected == null) 0 else now))
         }
     }
 

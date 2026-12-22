@@ -187,7 +187,7 @@ class AppContainer(context: Context) {
             recurringReminderScheduler.scheduleAll()
         }
         scope.launch {
-            combine(ledger.accounts, ledger.transactions, ledger.transfers) { _, _, _ -> Unit }
+            combine(ledger.accounts, ledger.transactions, ledger.transfers, ledger.categories, ledger.budgets) { _, _, _, _, _ -> Unit }
                 .drop(1).debounce(30_000).collect { SyncScheduler.enqueueAccountPublish(context.applicationContext) }
         }
     }
