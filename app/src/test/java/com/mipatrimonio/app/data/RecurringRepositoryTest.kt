@@ -171,7 +171,7 @@ class RecurringRepositoryTest {
         val shown = ledger.transactions.first().sortedBy { it.date }
         assertEquals(4, shown.size)
         assertEquals(listOf(100L, 250L, 250L, 250L), shown.map { it.amountMinor })
-        assertTrue(db.transactionDao().getAllWithDeleted().all { it.deletedAt == null })
+        assertTrue(db.transactionDao().getAllIncludingDeleted().all { it.deletedAt == null })
     }
 
     @Test
@@ -184,7 +184,7 @@ class RecurringRepositoryTest {
         val shown = ledger.transfers.first().sortedBy { it.date }
         assertEquals(4, shown.size)
         assertEquals(listOf(100L, 250L, 250L, 250L), shown.map { it.fromAmountMinor })
-        assertTrue(db.transferDao().getAllWithDeleted().all { it.deletedAt == null })
+        assertTrue(db.transferDao().getAllIncludingDeleted().all { it.deletedAt == null })
     }
 
     @Test
@@ -194,7 +194,7 @@ class RecurringRepositoryTest {
         recurring.deleteRule("r")
 
         assertEquals(listOf(LocalDate.of(2026, 1, 1)), ledger.transactions.first().map { it.date })
-        val all = db.transactionDao().getAllWithDeleted()
+        val all = db.transactionDao().getAllIncludingDeleted()
         assertEquals(4, all.size)
         assertEquals(3, all.count { it.deletedAt != null })
     }

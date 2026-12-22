@@ -17,7 +17,7 @@ class CategoryMapperTest {
 
     @Test
     fun `escribe siempre el valor heredado gasto`() {
-        val entity = Category("category", "Genérica", null, 3, false, "other").toEntity(7)
+        val entity = Category("category", "Genérica", null, 3, false, "other").toEntity(updatedAt = 1, sortOrder = 7)
 
         assertEquals("GASTO", entity.kind)
         assertEquals(7, entity.sortOrder)

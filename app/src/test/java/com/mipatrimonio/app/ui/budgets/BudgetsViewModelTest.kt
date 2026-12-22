@@ -157,8 +157,8 @@ class BudgetsViewModelTest {
         val date = YearMonth.now().atDay(10)
         ledger.saveCategory(Category("invest", "Inversiones", null, 0, false))
         // saveCategory no deja poner la marca desde fuera (T-097): se inserta directamente, como hace la asignación.
-        db.categoryDao().upsert(Category("fee", "Comisión", "invest", 0, false, investmentKind = InvestmentKind.COMISION).toEntity())
-        db.categoryDao().upsert(Category("div", "Dividendo", "invest", 0, false, investmentKind = InvestmentKind.DIVIDENDO).toEntity())
+        db.categoryDao().upsert(Category("fee", "Comisión", "invest", 0, false, investmentKind = InvestmentKind.COMISION).toEntity(updatedAt = 1))
+        db.categoryDao().upsert(Category("div", "Dividendo", "invest", 0, false, investmentKind = InvestmentKind.DIVIDENDO).toEntity(updatedAt = 1))
         ledger.saveCategory(Category("leisure", "Ocio", null, 0, false))
         ledger.saveBudget(Budget(
             "fee-budget", "Comisiones", 100_00, "EUR", BudgetPeriod.MENSUAL, date.withDayOfMonth(1), null, 90,

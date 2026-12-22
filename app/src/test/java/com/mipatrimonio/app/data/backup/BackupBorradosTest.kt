@@ -65,16 +65,16 @@ class BackupBorradosTest {
         assertEquals(27, JSONObject(bytes.toString(Charsets.UTF_8)).getInt("dbVersion"))
         repository.restore(BackupJson().decode(bytes))
 
-        assertEquals(700L, db.categoryDao().getAllWithDeleted().single { it.id == "c" }.deletedAt)
-        assertEquals(55L, db.categoryDao().getAllWithDeleted().single { it.id == "d" }.updatedAt)
-        assertEquals(800L, db.transactionDao().getAllWithDeleted().single().deletedAt)
-        assertEquals(900L, db.transferDao().getAllWithDeleted().single().deletedAt)
-        assertEquals(1000L, db.budgetDao().getAllWithDeleted().single().deletedAt)
-        db.budgetDao().getAllRulesWithDeleted().single().let {
+        assertEquals(700L, db.categoryDao().getAllIncludingDeleted().single { it.id == "c" }.deletedAt)
+        assertEquals(55L, db.categoryDao().getAllIncludingDeleted().single { it.id == "d" }.updatedAt)
+        assertEquals(800L, db.transactionDao().getAllIncludingDeleted().single().deletedAt)
+        assertEquals(900L, db.transferDao().getAllIncludingDeleted().single().deletedAt)
+        assertEquals(1000L, db.budgetDao().getAllIncludingDeleted().single().deletedAt)
+        db.budgetDao().getAllRulesIncludingDeleted().single().let {
             assertEquals(1000L, it.deletedAt)
             assertEquals(1000L, it.updatedAt)
         }
-        assertEquals(emptyList<TransactionEntity>(), db.transactionDao().getAllForBackup())
+        assertEquals(emptyList<TransactionEntity>(), db.transactionDao().getAllLive())
     }
 
     @Test fun `copia anterior sin campos nuevos restaura sin marcas y con las horas iniciales`() = runBlocking {
@@ -93,9 +93,32 @@ class BackupBorradosTest {
         }"""
         BackupRepository(db, settingsRule.repository, "test").restore(BackupJson().decode(json.toByteArray()))
 
-        db.categoryDao().getAllWithDeleted().single().let { assertNull(it.deletedAt); assertEquals(0L, it.updatedAt) }
-        db.transactionDao().getAllWithDeleted().single().let { assertNull(it.deletedAt); assertEquals(2L, it.updatedAt) }
-        db.budgetDao().getAllWithDeleted().single().let { assertNull(it.deletedAt); assertEquals(321L, it.updatedAt) }
-        db.budgetDao().getAllRulesWithDeleted().single().let { assertNull(it.deletedAt); assertEquals(0L, it.updatedAt) }
+        db.categoryDao().getAllIncludingDeleted().single().let { assertNull(it.deletedAt); assertEquals(0L, it.updatedAt) }
+        db.transactionDao().getAllIncludingDeleted().single().let { assertNull(it.deletedAt); assertEquals(2L, it.updatedAt) }
+        db.budgetDao().getAllIncludingDeleted().single().let { assertNull(it.deletedAt); assertEquals(321L, it.updatedAt) }
+        db.budgetDao().getAllRulesIncludingDeleted().single().let { assertNull(it.deletedAt); assertEquals(0L, it.updatedAt) }
+    }
+
+    @Test fun `los recuentos de la pantalla solo cuentan lo vivo`() = runBlocking {
+        db.accountDao().insertAllForRestore(listOf(AccountEntity("a", "Cuenta", "CORRIENTE", "EUR", 0, false, 1, 1)))
+        db.categoryDao().insertAllForRestore(
+            listOf(
+                CategoryEntity("c", "Comida", "GASTO", null, 1, false, 0, deletedAt = 5, updatedAt = 5),
+                CategoryEntity("d", "Ocio", "GASTO", null, 1, false, 0, updatedAt = 1),
+            ),
+        )
+        db.transactionDao().insertAllForRestore(
+            listOf(
+                TransactionEntity("t1", "GASTO", 10, "EUR", 1, "a", "d", "", "", "", "MANUAL", 1, 1),
+                TransactionEntity("t2", "GASTO", 10, "EUR", 1, "a", "d", "", "", "", "MANUAL", 1, 8, null, 8),
+            ),
+        )
+        val counts = BackupRepository(db, settingsRule.repository, "test").export().counts()
+        assertEquals(1, counts["category"])
+        assertEquals(1, counts["txn"])
+        assertEquals(1, counts["account"])
+        // El recuento declarado sigue coincidiendo al leer la copia.
+        BackupJson().decode(BackupJson().encode(BackupRepository(db, settingsRule.repository, "test").export()))
+        Unit
     }
 }

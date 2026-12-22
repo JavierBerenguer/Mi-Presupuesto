@@ -47,11 +47,12 @@ data class BackupData(
     fun counts(): Map<String, Int> = linkedMapOf(
         "account" to accounts.size,
         "account_balance" to accountBalances.size,
-        "category" to categories.size,
-        "txn" to transactions.size,
-        "transfer" to transfers.size,
-        "budget" to budgets.size,
-        "budget_category" to budgetCategories.size,
+        // Lo marcado como borrado no se cuenta: la pantalla muestra lo mismo que antes de las marcas.
+        "category" to categories.count { it.deletedAt == null },
+        "txn" to transactions.count { it.deletedAt == null },
+        "transfer" to transfers.count { it.deletedAt == null },
+        "budget" to budgets.count { it.deletedAt == null },
+        "budget_category" to budgetCategories.count { it.deletedAt == null },
         "recurring_rule" to recurringRules.size,
         "notification_authorization" to authorizations.size,
         "notification_account_mapping" to notificationAccountMappings.size,

@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Base v26 con las columnas que la migración toca (el esquema completo lo valida Room en la compilación):
+ * Base v26 con las columnas que la migración toca (el esquema completo lo valida Room al abrir la base):
  * mismas filas, `deletedAt` nulo, `updatedAt` 0 (categorías y reglas) o `createdAt` (presupuestos).
  */
 @RunWith(RobolectricTestRunner::class)

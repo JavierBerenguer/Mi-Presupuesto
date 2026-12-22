@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.insertOrRevive
 import com.mipatrimonio.app.data.db.toDomain
 import com.mipatrimonio.app.data.db.toEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
@@ -95,7 +96,7 @@ class TradeRepublicImportRepository(
                 val categoryId = record.value.categoryId?.let { id ->
                     db.categoryDao().getByIds(listOf(id)).singleOrNull()?.takeUnless { it.archived }?.id
                 }
-                if (db.transactionDao().insertIfAbsent(record.value.copy(categoryId = categoryId).toEntity()) != -1L) {
+                if (db.transactionDao().insertOrRevive(record.value.copy(categoryId = categoryId).toEntity())) {
                     transactionCount++
                     afterInsert(++inserted)
                 }

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
+import com.mipatrimonio.app.data.db.insertOrRevive
 import com.mipatrimonio.app.data.db.toDomain
 import com.mipatrimonio.app.data.db.toEntity
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
@@ -149,12 +150,7 @@ class RecurringRepository(
                         rule.accountId, rule.categoryId, rule.description, rule.merchant, "",
                         TransactionSource.RECURRENTE.name, now, now,
                     )
-                    val dao = db.transactionDao()
-                    when {
-                        dao.insertIfAbsent(entity) != -1L -> true
-                        dao.getByIdWithDeleted(generatedId)?.deletedAt != null -> { dao.upsert(entity); true }
-                        else -> false
-                    }
+                    db.transactionDao().insertOrRevive(entity)
                 }
                 RecurringKind.TRANSFERENCIA -> {
                     val entity = TransferEntity(
@@ -162,12 +158,7 @@ class RecurringRepository(
                         rule.amountMinor, rule.amountMinor, date.toEpochDay(), rule.description,
                         now, now, rule.categoryId,
                     )
-                    val dao = db.transferDao()
-                    when {
-                        dao.insertIfAbsent(entity) != -1L -> true
-                        dao.getByIdWithDeleted(generatedId)?.deletedAt != null -> { dao.upsert(entity); true }
-                        else -> false
-                    }
+                    db.transferDao().insertOrRevive(entity)
                 }
                 else -> error("Tipo recurrente de inversión en generación local")
             }

@@ -55,13 +55,13 @@ class BorradosMarcadosTest {
         now = 5_000
         ledger.deleteTransaction("t1")
 
-        val row = db.transactionDao().getAllWithDeleted().single()
+        val row = db.transactionDao().getAllIncludingDeleted().single()
         assertEquals(5_000L, row.deletedAt)
         assertEquals(5_000L, row.updatedAt)
         assertNull(db.transactionDao().getById("t1"))
         assertTrue(ledger.transactions.first().isEmpty())
         assertEquals(0, db.transactionDao().countForAccount("a"))
-        assertTrue(db.transactionDao().getAllForBackup().isEmpty())
+        assertTrue(db.transactionDao().getAllLive().isEmpty())
         assertTrue(ledger.accountDependencies("a").let { !it.hasHistory && it.canDelete })
     }
 
@@ -95,7 +95,7 @@ class BorradosMarcadosTest {
         now = 3_000
         ledger.deleteTransfer("x")
 
-        assertEquals(3_000L, db.transferDao().getAllWithDeleted().single().deletedAt)
+        assertEquals(3_000L, db.transferDao().getAllIncludingDeleted().single().deletedAt)
         assertNull(db.transferDao().getById("x"))
         assertEquals(0, db.transferDao().countForAccount("a"))
         assertTrue(ledger.transfers.first().isEmpty())
@@ -107,12 +107,12 @@ class BorradosMarcadosTest {
         now = 4_000
         ledger.deleteBudget("b")
 
-        assertEquals(4_000L, db.budgetDao().getAllWithDeleted().single().deletedAt)
-        val rule = db.budgetDao().getAllRulesWithDeleted().single()
+        assertEquals(4_000L, db.budgetDao().getAllIncludingDeleted().single().deletedAt)
+        val rule = db.budgetDao().getAllRulesIncludingDeleted().single()
         assertEquals(4_000L, rule.deletedAt)
         assertEquals(4_000L, rule.updatedAt)
-        assertTrue(db.budgetDao().getAllForBackup().isEmpty())
-        assertTrue(db.budgetDao().getAllRulesForBackup().isEmpty())
+        assertTrue(db.budgetDao().getAllLive().isEmpty())
+        assertTrue(db.budgetDao().getAllRulesLive().isEmpty())
         assertTrue(ledger.budgets.first().isEmpty())
     }
 
@@ -122,22 +122,22 @@ class BorradosMarcadosTest {
         now = 2_000
         ledger.saveBudget(budget(listOf(BudgetCategoryRule("fun", false))))
         assertEquals(setOf("fun"), db.budgetDao().getRulesForBudget("b").map { it.categoryId }.toSet())
-        assertEquals(2_000L, db.budgetDao().getAllRulesWithDeleted().single { it.categoryId == "food" }.deletedAt)
+        assertEquals(2_000L, db.budgetDao().getAllRulesIncludingDeleted().single { it.categoryId == "food" }.deletedAt)
 
         now = 3_000
         ledger.saveBudget(budget(listOf(BudgetCategoryRule("food", false))))
-        val food = db.budgetDao().getAllRulesWithDeleted().single { it.categoryId == "food" }
+        val food = db.budgetDao().getAllRulesIncludingDeleted().single { it.categoryId == "food" }
         assertNull(food.deletedAt)
         assertEquals(3_000L, food.updatedAt)
         assertFalse(food.includeSubcategories)
-        assertNotNull(db.budgetDao().getAllRulesWithDeleted().single { it.categoryId == "fun" }.deletedAt)
-        assertEquals(3_000L, db.budgetDao().getAllWithDeleted().single().updatedAt)
+        assertNotNull(db.budgetDao().getAllRulesIncludingDeleted().single { it.categoryId == "fun" }.deletedAt)
+        assertEquals(3_000L, db.budgetDao().getAllIncludingDeleted().single().updatedAt)
     }
 
     @Test fun `borrar una categoria la marca y limpia el tipo de inversion sin bloquear otra viva`() = runTest {
         ledger.saveCategory(category("old"))
         db.categoryDao().upsert(
-            Category("inv", "Compra", null, 1, false, investmentKind = InvestmentKind.COMPRA).toEntity(),
+            Category("inv", "Compra", null, 1, false, investmentKind = InvestmentKind.COMPRA).toEntity(updatedAt = 1),
         )
         db.categoryDao().markDeleted(listOf("inv"), 7_000)
         db.categoryDao().upsert(
@@ -145,23 +145,23 @@ class BorradosMarcadosTest {
         )
         ledger.deleteCategory("old", null)
 
-        val all = db.categoryDao().getAllWithDeleted().associateBy { it.id }
+        val all = db.categoryDao().getAllIncludingDeleted().associateBy { it.id }
         assertNull(all.getValue("inv").investmentKind)
         assertEquals(7_000L, all.getValue("inv").deletedAt)
         assertEquals(now, all.getValue("old").deletedAt)
         assertEquals(now, all.getValue("old").updatedAt)
-        assertEquals(listOf("inv2"), db.categoryDao().getAllForBackup().map { it.id })
+        assertEquals(listOf("inv2"), db.categoryDao().getAllLive().map { it.id })
         assertEquals(1, db.categoryDao().count())
     }
 
     @Test fun `ensureInvestmentCategories recrea un tipo cuya categoria esta marcada`() = runTest {
         ledger.ensureInvestmentCategories()
-        val purchase = db.categoryDao().getAllForBackup().single { it.investmentKind == "COMPRA" }
+        val purchase = db.categoryDao().getAllLive().single { it.investmentKind == "COMPRA" }
         db.categoryDao().markDeleted(listOf(purchase.id), 9_000)
         now = 10_000
         ledger.ensureInvestmentCategories()
 
-        val live = db.categoryDao().getAllForBackup().filter { it.investmentKind == "COMPRA" }
+        val live = db.categoryDao().getAllLive().filter { it.investmentKind == "COMPRA" }
         assertEquals(1, live.size)
         assertNull(live.single().deletedAt)
     }
@@ -174,7 +174,7 @@ class BorradosMarcadosTest {
         now = 6_000
         ledger.deleteCategory("src", "dst")
 
-        val rows = db.transactionDao().getAllWithDeleted().associateBy { it.id }
+        val rows = db.transactionDao().getAllIncludingDeleted().associateBy { it.id }
         assertEquals("dst", rows.getValue("live").categoryId)
         assertEquals("dst", rows.getValue("gone").categoryId)
         assertEquals(6_000L, rows.getValue("live").updatedAt)
@@ -191,7 +191,7 @@ class BorradosMarcadosTest {
 
         assertFalse(ledger.categoryUsage("c").isUsed)
         ledger.deleteCategory("c", null)
-        assertNotNull(db.categoryDao().getAllWithDeleted().single().deletedAt)
+        assertNotNull(db.categoryDao().getAllIncludingDeleted().single().deletedAt)
     }
 
     @Test fun `la fusion mueve las reglas de presupuesto con hora y marca las de origen`() = runTest {
@@ -200,7 +200,7 @@ class BorradosMarcadosTest {
         now = 6_000
         ledger.deleteCategory("src", "dst")
 
-        val rules = db.budgetDao().getAllRulesWithDeleted().associateBy { it.categoryId }
+        val rules = db.budgetDao().getAllRulesIncludingDeleted().associateBy { it.categoryId }
         assertEquals(6_000L, rules.getValue("src").deletedAt)
         assertNull(rules.getValue("dst").deletedAt)
         assertEquals(6_000L, rules.getValue("dst").updatedAt)
@@ -218,8 +218,8 @@ class BorradosMarcadosTest {
         assertNotNull(db.accountDao().getAllForBackup().single { it.id == "a" }.deletedAt)
         // El borrado físico (cuentas fantasma de la sincronización) purga antes lo marcado.
         db.accountDao().deleteById("a")
-        assertTrue(db.transactionDao().getAllWithDeleted().isEmpty())
-        assertTrue(db.transferDao().getAllWithDeleted().isEmpty())
+        assertTrue(db.transactionDao().getAllIncludingDeleted().isEmpty())
+        assertTrue(db.transferDao().getAllIncludingDeleted().isEmpty())
         assertEquals(listOf("b"), db.accountDao().getAllForBackup().map { it.id })
     }
 
@@ -232,7 +232,7 @@ class BorradosMarcadosTest {
         }
         db.transactionDao().markRecurringFutureDeleted("recurrente:r1:%", 20, 9_000)
 
-        val rows = db.transactionDao().getAllWithDeleted().associateBy { it.epochDay }
+        val rows = db.transactionDao().getAllIncludingDeleted().associateBy { it.epochDay }
         assertNull(rows.getValue(5).deletedAt)
         assertEquals(9_000L, rows.getValue(20).deletedAt)
         assertEquals(9_000L, rows.getValue(40).deletedAt)

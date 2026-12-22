@@ -111,7 +111,7 @@ class NotificationRepositoryTest {
         assertEquals(TransactionType.INGRESO.name, txn.type); assertEquals("Título regla", txn.description)
         assertEquals("Detalle regla", txn.notes); assertEquals("rule", txn.categoryId); assertEquals("CAFÉ", txn.merchant)
         repository.reprocessPending()
-        assertEquals(1, db.transactionDao().getAllForBackup().size)
+        assertEquals(1, db.transactionDao().getAllLive().size)
         assertEquals(record.id, repository.recordForTransaction(txn.id)?.id)
     }
 
@@ -123,7 +123,7 @@ class NotificationRepositoryTest {
         saveAccount("usd", "USD"); repository.updateAccount(PACKAGE, "usd")
         assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(recordId)?.status)
         saveAccount("eur", "EUR"); repository.updateAccount(PACKAGE, "eur")
-        val txn = db.transactionDao().getAllForBackup().single()
+        val txn = db.transactionDao().getAllLive().single()
         assertEquals(TransactionType.INGRESO.name, txn.type)
     }
 

@@ -129,8 +129,8 @@ class LedgerRepository(
                     val existingAccount = existing.toDomain()
                     val currentBalance = BalanceCalculator.balance(
                         existingAccount,
-                        transactionDao.getAllForBackup().map { it.toDomain() },
-                        transferDao.getAllForBackup().map { it.toDomain() },
+                        transactionDao.getAllLive().map { it.toDomain() },
+                        transferDao.getAllLive().map { it.toDomain() },
                         LocalDate.now(),
                         mapLiquidityMovements(
                             db.syncDao().movementsForAccount(SyncRepository.accountIdToRemoteId(account.id)),
@@ -205,7 +205,7 @@ class LedgerRepository(
         val investmentKind = existing?.investmentKind
         if (investmentKind != null) {
             require(!category.archived) { INVESTMENT_CATEGORY_PROTECTED_MESSAGE }
-            val root = investmentRoot(categoryDao.getAllForBackup().map { it.toDomain() })
+            val root = investmentRoot(categoryDao.getAllLive().map { it.toDomain() })
             require(root != null && category.parentId == root.id) { INVESTMENT_CATEGORY_PROTECTED_MESSAGE }
         }
         categoryDao.upsert(category.copy(investmentKind = investmentKind).toEntity(updatedAt = clock()))
@@ -234,18 +234,22 @@ class LedgerRepository(
             require(target != null) { "Los presupuestos necesitan una categoría de destino" }
         }
 
-        val timestamp = clock()
-        transactionDao.moveCategories(categoryIds, targetId, timestamp)
-        transferDao.moveCategories(categoryIds, targetId, timestamp)
-        db.recurringRuleDao().moveCategories(categoryIds, targetId, timestamp)
+        retireCategories(categoryIds, targetId, clock())
+    }
 
-        if (usage.budgets > 0) {
+    /** Único camino para retirar categorías: reubica sus referencias, anula las de notificaciones y las marca. */
+    private suspend fun retireCategories(categoryIds: List<String>, targetId: String?, at: Long) {
+        transactionDao.moveCategories(categoryIds, targetId, at)
+        transferDao.moveCategories(categoryIds, targetId, at)
+        db.recurringRuleDao().moveCategories(categoryIds, targetId, at)
+        val budgetsInUse = budgetDao.getIdsForDirectCategories(categoryIds) + budgetDao.getIdsForRuleCategories(categoryIds)
+        if (budgetsInUse.isNotEmpty()) {
             val requiredTargetId = requireNotNull(targetId)
-            budgetDao.moveDirectCategories(categoryIds, requiredTargetId, timestamp)
+            budgetDao.moveDirectCategories(categoryIds, requiredTargetId, at)
             val sourceRules = budgetDao.getRulesForCategories(categoryIds)
             val budgetsAlreadyUsingTarget = budgetDao.getRulesForCategories(listOf(requiredTargetId))
                 .mapTo(mutableSetOf()) { it.budgetId }
-            budgetDao.markRulesForCategoriesDeleted(categoryIds, timestamp)
+            budgetDao.markRulesForCategoriesDeleted(categoryIds, at)
             sourceRules.groupBy { it.budgetId }.forEach { (budgetId, rules) ->
                 if (budgetId !in budgetsAlreadyUsingTarget) {
                     budgetDao.upsertRules(
@@ -254,7 +258,7 @@ class LedgerRepository(
                                 budgetId = budgetId,
                                 categoryId = requiredTargetId,
                                 includeSubcategories = rules.any { it.includeSubcategories },
-                                updatedAt = timestamp,
+                                updatedAt = at,
                             ),
                         ),
                     )
@@ -263,7 +267,7 @@ class LedgerRepository(
         }
         db.notificationDao().clearCategoryFromStructures(categoryIds)
         db.notificationDao().clearCategoryFromRules(categoryIds)
-        categoryDao.markDeleted(categoryIds, timestamp)
+        categoryDao.markDeleted(categoryIds, at)
     }
 
     private suspend fun categoryIdsToDelete(id: String): List<String> {
@@ -323,10 +327,14 @@ class LedgerRepository(
     }
 
     suspend fun deleteTransaction(id: String) = db.withTransaction {
-        val timestamp = clock()
-        transactionDao.clearGroup(id, timestamp)
+        markTransactionDeleted(id, clock())
+    }
+
+    /** Único camino para borrar un apunte: suelta a sus hijos, anula su registro de notificación y lo marca. */
+    private suspend fun markTransactionDeleted(id: String, at: Long) {
+        transactionDao.clearGroup(id, at)
         db.notificationDao().clearTransactionFromRecords(id)
-        transactionDao.markDeleted(id, timestamp)
+        transactionDao.markDeleted(id, at)
     }
 
     private suspend fun validateTransactionGroupChange(transaction: Transaction) {
@@ -380,7 +388,7 @@ class LedgerRepository(
         val now = clock()
         val createdAt = budgetDao.getById(budget.id)?.createdAt ?: now
         budgetDao.upsert(budget.toEntity(createdAt, updatedAt = now))
-        val previous = budgetDao.getRulesForBudgetWithDeleted(budget.id).associateBy { it.categoryId }
+        val previous = budgetDao.getRulesForBudgetIncludingDeleted(budget.id).associateBy { it.categoryId }
         val wanted = budget.toRuleEntities(updatedAt = now)
         val removed = previous.values.filter { it.deletedAt == null && it.categoryId !in requestedIds }.map { it.categoryId }
         if (removed.isNotEmpty()) budgetDao.markRulesDeleted(budget.id, removed, now)
@@ -405,7 +413,7 @@ class LedgerRepository(
 
     /** Siembra las categorías iniciales una sola vez (identificadores estables). */
     suspend fun seedDefaultCategoriesIfEmpty() = db.withTransaction {
-        if (categoryDao.count() == 0) categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(i, clock()) })
+        if (categoryDao.count() == 0) categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(clock(), i) })
     }
 
     /** Actualiza una sola vez el catálogo predefinido sin alterar categorías del usuario ni historial. */
@@ -413,20 +421,21 @@ class LedgerRepository(
         val currentVersion = settings.settings.first().categoryCatalogVersion
         if (currentVersion >= DefaultCategories.CATALOG_VERSION) return
         db.withTransaction {
-            val existingById = categoryDao.getAllForBackup().associateBy { it.id }
+            val now = clock()
+            val existingById = categoryDao.getAllLive().associateBy { it.id }
             if (currentVersion < 2) {
                 val missing = DefaultCategories.all.mapIndexedNotNull { index, category ->
-                    category.takeIf { it.id !in existingById }?.toEntity(index, clock())
+                    category.takeIf { it.id !in existingById }?.toEntity(now, index)
                 }
                 if (missing.isNotEmpty()) categoryDao.upsertAll(missing)
             }
             DefaultCategories.all.forEach { default ->
                 existingById[default.id]?.takeIf { it.icon == null }?.let { existing ->
-                    categoryDao.upsert(existing.copy(icon = default.icon, updatedAt = clock()))
+                    categoryDao.upsert(existing.copy(icon = default.icon, updatedAt = now))
                 }
             }
             DefaultCategories.legacyIds.mapNotNull(existingById::get).forEach { legacy ->
-                if (!legacy.archived) categoryDao.upsert(legacy.copy(archived = true, updatedAt = clock()))
+                if (!legacy.archived) categoryDao.upsert(legacy.copy(archived = true, updatedAt = now))
             }
             updateRemovedChildrenCategories(existingById)
         }
@@ -434,13 +443,14 @@ class LedgerRepository(
     }
 
     suspend fun ensureInvestmentCategories() = db.withTransaction {
-        val initial = categoryDao.getAllForBackup().map { it.toDomain() }
+        val now = clock()
+        val initial = categoryDao.getAllLive().map { it.toDomain() }
         var root = investmentRoot(initial)
         if (root == null) {
             root = requireNotNull(DefaultCategories.all.find { it.id == INVESTMENT_ROOT_ID })
-            categoryDao.upsert(root.toEntity(updatedAt = clock()))
+            categoryDao.upsert(root.toEntity(updatedAt = now))
         }
-        val markedKinds = categoryDao.getAllForBackup().mapNotNull { entity ->
+        val markedKinds = categoryDao.getAllLive().mapNotNull { entity ->
             entity.investmentKind?.let { value -> runCatching { enumValueOf<InvestmentKind>(value) }.getOrNull() }
         }.toSet()
         InvestmentKind.entries.filterNot(markedKinds::contains).forEach { kind ->
@@ -459,7 +469,7 @@ class LedgerRepository(
                 archived = false,
                 icon = "investment",
             )
-            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = clock()))
+            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = now))
         }
     }
 
@@ -474,13 +484,7 @@ class LedgerRepository(
             Log.i("CategoryCatalog", "Actualización v3: categorías infantiles archivadas por uso en presupuestos")
             return
         }
-        val timestamp = clock()
-        transactionDao.moveCategories(presentIds, null, timestamp)
-        transferDao.moveCategories(presentIds, null, timestamp)
-        db.recurringRuleDao().moveCategories(presentIds, null, timestamp)
-        db.notificationDao().clearCategoryFromStructures(presentIds)
-        db.notificationDao().clearCategoryFromRules(presentIds)
-        categoryDao.markDeleted(presentIds, timestamp)
+        retireCategories(presentIds, null, clock())
     }
 
     private fun investmentRoot(categories: List<Category>): Category? =
