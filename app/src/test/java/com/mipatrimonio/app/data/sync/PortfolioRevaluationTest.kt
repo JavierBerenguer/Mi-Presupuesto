@@ -1,13 +1,7 @@
-package com.mipatrimonio.app.data.prices
+package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
-import com.mipatrimonio.app.data.sync.PortfolioClass
-import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
-import com.mipatrimonio.app.data.sync.PortfolioProduct
-import com.mipatrimonio.app.data.sync.PortfolioSummary
-import com.mipatrimonio.app.data.sync.PortfolioTotal
-import com.mipatrimonio.app.data.sync.revaluePortfolio
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate

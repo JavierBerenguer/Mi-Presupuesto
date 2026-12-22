@@ -86,8 +86,7 @@ class SyncRepository(
         auth = null
         RumboPanelCacheRegistry.clearAll(persistedRumboPanelDirectory())
         db.withTransaction {
-            dao.clearOutbox(); dao.clearResumen(); dao.clearPrecios(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
-            db.priceClearGeneration.incrementAndGet()
+            dao.clearOutbox(); dao.clearResumen(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
             dao.clearCursors(); dao.clearFingerprints()
         }
         settings.setSyncProfile(null)
@@ -176,8 +175,7 @@ class SyncRepository(
         if (vanished.isEmpty()) return
         db.withTransaction {
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
-            dao.clearPrecios()
-            db.priceClearGeneration.incrementAndGet()
+            db.clearPriceCache()
             dao.outboxFor("movimientos").filter { JSONObject(it.json).optString("perfil_id") in vanished }.forEach { dao.deleteOutbox(it.id) }
             dao.clearCursors(); dao.clearFingerprints()
         }

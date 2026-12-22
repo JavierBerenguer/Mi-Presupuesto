@@ -70,7 +70,7 @@ class InvestmentMovementSyncRepositoryTest {
             null, yesterday.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().toString(), "yahoo"))
         db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("p", today.toString(), "6", "Fondos", downloadedAt.toString())))
         val home = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
-        val gateway = SyncPortfolioGateway(sync, PriceRefreshRepository({ null }, dao = db.syncDao(), db = db))
+        val gateway = SyncPortfolioGateway(sync, PriceRefreshRepository({ null }, db = db))
         val portfolio = (gateway.summary.first() as PortfolioSummaryResult.Success).summary
         assertEquals(1_200L, portfolio.total.valueMinor)
         assertEquals(portfolio.total.valueMinor, home.toInvestmentSummary().valueMinor)

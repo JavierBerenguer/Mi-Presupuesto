@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_1_2
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_2_3
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_3_4
@@ -57,7 +58,7 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_27_28
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
-    val priceClearGeneration = java.util.concurrent.atomic.AtomicLong()
+    private val priceClearGeneration = java.util.concurrent.atomic.AtomicLong()
     abstract fun accountDao(): AccountDao
     abstract fun accountBalanceDao(): AccountBalanceDao
     abstract fun categoryDao(): CategoryDao
@@ -67,6 +68,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun notificationDao(): NotificationDao
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun syncDao(): SyncDao
+
+    fun priceClearGeneration(): Long = priceClearGeneration.get()
+
+    suspend fun clearPriceCache() = withTransaction {
+        syncDao().clearPrecios()
+        priceClearGeneration.incrementAndGet()
+    }
 
     companion object {
         const val NAME = "mi_patrimonio.db"

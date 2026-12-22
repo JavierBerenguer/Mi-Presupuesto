@@ -2,7 +2,6 @@ package com.mipatrimonio.app.data.prices
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.db.SyncDao
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
@@ -24,14 +23,14 @@ data class PriceRefreshResult(val failedProducts: Int = 0, val catalogUnavailabl
 
 class PriceRefreshRepository(
     private val authProvider: suspend () -> SyncAuthClient?,
-    private val dao: SyncDao,
     private val db: AppDatabase,
     private val market: MarketHttp = RestrictedMarketHttp(),
     private val now: () -> Instant = Instant::now,
 ) {
     suspend fun refresh(): PriceRefreshResult {
         val client = authProvider() ?: return PriceRefreshResult()
-        val clearGeneration = db.priceClearGeneration.get()
+        val dao = db.syncDao()
+        val clearGeneration = db.priceClearGeneration()
         val products = try { loadProducts(client) } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { return PriceRefreshResult(catalogUnavailable = true) }
@@ -51,21 +50,20 @@ class PriceRefreshRepository(
         } }
         val built = buildPriceRows(products, downloaded, rates, uploadFrom, timestamp)
         db.withTransaction {
-            if (db.priceClearGeneration.get() == clearGeneration && authProvider() === client && client.hasSession()) {
+            if (db.priceClearGeneration() == clearGeneration && authProvider() === client && client.hasSession()) {
                 val existing = dao.allPrecios().associateBy(SyncPrecioEntity::productoId)
                 val newer = built.localPrices.filter { row ->
                     existing[row.productoId]?.fecha?.let { row.fecha >= it } ?: true
                 }
                 if (newer.isNotEmpty()) dao.upsertPrecios(newer)
-                if (products.isEmpty()) {
-                    dao.clearPrecios()
-                    db.priceClearGeneration.incrementAndGet()
-                } else dao.deletePreciosNotIn(products.map(MarketProduct::id))
+                val downloadedIds = products.mapTo(mutableSetOf(), MarketProduct::id)
+                dao.allPrecios().map(SyncPrecioEntity::productoId).filterNot(downloadedIds::contains)
+                    .chunked(500).forEach { dao.deletePrecios(it) }
             }
         }
         val failedRates = upload(client, "tipos_cambio", "user_id,moneda,fecha", fxRows).mapTo(mutableSetOf()) { it.getString("moneda") }
-        val failedCurrencies = currencies.filterTo(failedRates) { currency ->
-            rates[currency].orEmpty().none { it.key >= uploadFrom }
+        val failedCurrencies = currencies.filter { currency ->
+            currency in failedRates || rates[currency].orEmpty().none { it.key >= uploadFrom }
         }
         val failedProducts = built.failedProducts.toMutableSet()
         failedProducts += built.quoteCurrencies.filterValues { it.any(failedCurrencies::contains) }.keys

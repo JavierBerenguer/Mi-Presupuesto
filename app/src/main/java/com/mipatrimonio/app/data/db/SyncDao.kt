@@ -82,7 +82,7 @@ interface SyncDao {
     @Query("DELETE FROM sync_movimiento") suspend fun clearMovimientos()
     @Query("DELETE FROM sync_resumen") suspend fun clearResumen()
     @Query("DELETE FROM sync_precio") suspend fun clearPrecios()
-    @Query("DELETE FROM sync_precio WHERE productoId NOT IN (:ids)") suspend fun deletePreciosNotIn(ids: List<String>)
+    @Query("DELETE FROM sync_precio WHERE productoId IN (:ids)") suspend fun deletePrecios(ids: List<String>)
     @Query("DELETE FROM sync_outbox") suspend fun clearOutbox()
     @Query("DELETE FROM sync_cursor") suspend fun clearCursors()
     @Query("DELETE FROM sync_cursor WHERE tabla = :tabla") suspend fun deleteCursor(tabla: String)

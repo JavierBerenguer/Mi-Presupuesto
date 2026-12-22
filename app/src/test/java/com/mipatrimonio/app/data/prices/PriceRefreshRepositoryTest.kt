@@ -3,13 +3,17 @@ package com.mipatrimonio.app.data.prices
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.repository.LedgerRepository
+import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.SessionStore
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import com.mipatrimonio.app.data.sync.SyncHttpResponse
 import com.mipatrimonio.app.data.sync.SyncTransport
+import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,18 +32,27 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class PriceRefreshRepositoryTest {
+    @get:Rule val settingsRule = SettingsStoreRule()
     private val fixedNow = Instant.parse("2026-12-22T12:00:00Z")
     private lateinit var db: AppDatabase
+    private lateinit var sync: SyncRepository
+    private lateinit var backup: BackupRepository
 
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
+        sync = SyncRepository(
+            db, settingsRule.repository, LedgerRepository(db),
+            { _, _ -> client { SyncHttpResponse(200, "[]") } },
+        )
+        backup = BackupRepository(db, settingsRule.repository, "test")
     }
 
     @After fun tearDown() = db.close()
@@ -47,7 +60,7 @@ class PriceRefreshRepositoryTest {
     private fun repository(
         authProvider: suspend () -> SyncAuthClient?, market: MarketHttp, now: () -> Instant,
         database: AppDatabase = db,
-    ) = PriceRefreshRepository(authProvider, database.syncDao(), database, market, now)
+    ) = PriceRefreshRepository(authProvider, database, market, now)
 
     @Test fun `guarda precio convertido aunque falle subida y conserva anterior si falla descarga`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
@@ -143,9 +156,14 @@ class PriceRefreshRepositoryTest {
         }
         val job = launch { repository({ auth }, MarketHttp { delay(1_000); yahooBody("10") }, { fixedNow }).refresh() }
         runCurrent()
-        db.syncDao().clearPrecios()
-        db.priceClearGeneration.incrementAndGet()
+        sync.signOut()
         job.join()
+        assertTrue(db.syncDao().allPrecios().isEmpty())
+
+        val secondJob = launch { repository({ auth }, MarketHttp { delay(1_000); yahooBody("10") }, { fixedNow }).refresh() }
+        runCurrent()
+        backup.restore(backup.export())
+        secondJob.join()
         assertTrue(db.syncDao().allPrecios().isEmpty())
     }
 
