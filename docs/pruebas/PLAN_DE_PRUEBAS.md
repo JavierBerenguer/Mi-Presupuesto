@@ -198,8 +198,8 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AB2. **Precios:** Cartera › actualizar. Sale «Precios: <fecha y hora>», cambian valor, ganancia y reparto, y la TIR dice «según el ordenador». En el detalle de un producto se ve la fecha de su precio.
 - [ ] AB3. **Inicio** muestra el mismo valor de inversiones que Cartera, y la evolución acaba en esa cifra.
 - [ ] AB4. Cierra la app del todo y ábrela en modo avión: Cartera conserva los precios.
-- [ ] AB5. **Historial:** en Sincronización, activa «Sincronizar apuntes y presupuestos», espera a que termine y **avisa a Claude**, que comparará recuentos y saldos con tu copia.
-- [ ] AB6. Después de AB5, tus saldos y apuntes del móvil no han cambiado y no hay duplicados.
+- [x] AB5 (hecho 2026-12-23). **Historial:** en Sincronización, activa «Sincronizar apuntes y presupuestos», espera a que termine y **avisa a Claude**, que comparará recuentos y saldos con tu copia.
+- [x] AB6 (verificado por Claude contra tu copia: 874 apuntes idénticos, 104 categorías, mismas sumas). Después de AB5, tus saldos y apuntes del móvil no han cambiado y no hay duplicados.
 - [ ] AB7. Abre la web y deja que descargue precios. Sincroniza el móvil: vuelve a mandar el resumen del ordenador y la línea «Precios: …» desaparece hasta el siguiente refresco.
 
 ---
