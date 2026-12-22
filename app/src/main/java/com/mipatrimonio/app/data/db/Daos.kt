@@ -179,7 +179,8 @@ abstract class TransactionDao {
     @Query("SELECT id FROM txn WHERE id LIKE :idPrefix AND epochDay >= :fromEpochDay AND deletedAt IS NULL")
     protected abstract suspend fun liveRecurringFutureIds(idPrefix: String, fromEpochDay: Long): List<String>
 
-    @Query("UPDATE txn SET groupParentId = NULL, updatedAt = CASE WHEN deletedAt IS NULL THEN :at ELSE updatedAt END WHERE groupParentId IN (:parentIds)")
+    /** Un hijo vivo editado después de `at` no baja de hora (T-139: gana la edición más reciente). */
+    @Query("UPDATE txn SET groupParentId = NULL, updatedAt = CASE WHEN deletedAt IS NULL THEN MAX(updatedAt, :at) ELSE updatedAt END WHERE groupParentId IN (:parentIds)")
     protected abstract suspend fun releaseChildren(parentIds: List<String>, at: Long)
 
     /** Sustituye el SET_NULL de la clave foránea: el apunte se marca, no se elimina. */

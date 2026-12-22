@@ -24,9 +24,9 @@ class ConsultasSinMarcadosTest {
                 val limpio = sql.replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), " ")
                     .replace(Regex("""//[^\n]*"""), " ").trimStart().trimStart('"').trimStart()
                 val escribe = Regex("""^(UPDATE|DELETE|INSERT)\b""", RegexOption.IGNORE_CASE).containsMatchIn(limpio)
-                val tocaTablas = !escribe && tablas.containsMatchIn(sql)
+                val tocaTablas = !escribe && tablas.containsMatchIn(limpio)
                 if (tocaTablas) examinadas++
-                val filtra = Regex("""deletedAt\s+IS\s+NULL""", RegexOption.IGNORE_CASE).containsMatchIn(sql)
+                val filtra = Regex("""deletedAt\s+IS\s+NULL""", RegexOption.IGNORE_CASE).containsMatchIn(limpio)
                 if (tocaTablas && !filtra && !metodo.endsWith("IncludingDeleted")) "${file.name}: $metodo" else null
             }.toList()
         }.toList()
