@@ -6,6 +6,9 @@ import java.net.HttpURLConnection
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 fun interface MarketHttp {
     suspend fun get(url: String): String
@@ -20,27 +23,33 @@ class RestrictedMarketHttp(
             "Destino de precios no permitido"
         }
         val connection = openConnection(uri)
-        try {
-            connection.requestMethod = "GET"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            val status = connection.responseCode
-            if (status !in 200..299) throw IOException("La fuente respondió $status")
-            connection.inputStream.use { stream ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = stream.read(buffer)
-                    if (count < 0) break
-                    if (output.size() + count > MAX_BYTES) throw IOException("Respuesta de precios demasiado grande")
-                    output.write(buffer, 0, count)
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { connection.disconnect() }
+            try {
+                connection.requestMethod = "GET"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 15_000
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                val status = connection.responseCode
+                if (status !in 200..299) throw IOException("La fuente respondió $status")
+                val body = connection.inputStream.use { stream ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        if (output.size() + count > MAX_BYTES) throw IOException("Respuesta de precios demasiado grande")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toString(Charsets.UTF_8.name())
                 }
-                output.toString(Charsets.UTF_8.name())
+                continuation.resume(body)
+            } catch (error: Exception) {
+                if (continuation.isActive) continuation.resumeWithException(error)
+            } finally {
+                connection.disconnect()
             }
-        } finally {
-            connection.disconnect()
         }
     }
 

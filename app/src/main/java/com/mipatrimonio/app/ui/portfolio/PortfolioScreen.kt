@@ -98,16 +98,16 @@ fun PortfolioScreen(
                             Text(stringResource(R.string.cartera_updated, summary.generated), style = MaterialTheme.typography.bodySmall)
                         }
                         item { PortfolioHeader(summary) }
-                        if (state.pricesUnavailable) item {
+                        if (state.prices.catalogUnavailable) item {
                             Text(
                                 stringResource(R.string.cartera_prices_unavailable),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        if (state.failedPrices > 0) item {
+                        if (state.prices.failedProducts > 0) item {
                             Text(
-                                stringResource(R.string.cartera_price_failures, state.failedPrices),
+                                stringResource(R.string.cartera_price_failures, state.prices.failedProducts),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyMedium,
                             )

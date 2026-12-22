@@ -3,12 +3,10 @@ package com.mipatrimonio.app.data.prices
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import java.math.BigDecimal
-import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -26,81 +24,82 @@ class PriceRefreshRepository(
     private val now: () -> Instant = Instant::now,
 ) {
     suspend fun refresh(): PriceRefreshResult {
-        val client = authProvider()?.takeIf { it.hasSession() } ?: return PriceRefreshResult()
+        val client = authProvider() ?: return PriceRefreshResult()
         val products = try { loadProducts(client) } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { return PriceRefreshResult(catalogUnavailable = true) }
-        val active = products.filter { it.source in SOURCES && it.code.isNotBlank() }
-        val currencies = active.flatMap { product ->
+        val currencies = products.flatMap { product ->
             listOf(product.currency, product.backupCurrency.takeIf { product.backup != null } ?: "EUR")
         }.map(::normalizedCurrency).filter { it != "EUR" }.distinct()
-        val downloaded = downloadSeries(active, currencies)
-        fun yahoo(code: String) = downloaded["Y:$code"].orEmpty()
-        val rates = currencies.associateWith { currency -> yahoo("${currency}EUR=X") }
-        val fxTimestamp = now().atOffset(ZoneOffset.UTC).toString()
-        val fxRows = rates.mapNotNull { (currency, values) ->
-            values.maxByOrNull { it.key }?.let { (date, rate) ->
-                JSONObject().put("moneda", currency).put("fecha", date.toString()).put("tipo", rate)
-                    .put("editado_en", fxTimestamp).put("editado_por", "movil")
-            }
-        }
+        val keys = products.flatMap { it.series().all }.toSet() +
+            currencies.map { SeriesKey(PriceSource.YAHOO, "${it}EUR=X") }
+        val refreshTime = now()
+        val downloaded = downloadSeries(keys, refreshTime)
+        val rates = currencies.associateWith { downloaded[SeriesKey(PriceSource.YAHOO, "${it}EUR=X")].orEmpty() }
+        val timestamp = refreshTime.atOffset(ZoneOffset.UTC).toString()
+        val fxRows = rates.flatMap { (currency, values) -> values.map { (date, rate) ->
+            JSONObject().put("moneda", currency).put("fecha", date.toString()).put("tipo", rate)
+                .put("editado_en", timestamp).put("editado_por", "movil")
+        } }
         val failedRates = currencies.filterTo(mutableSetOf()) { rates[it].isNullOrEmpty() } +
             upload(client, "tipos_cambio", "user_id,moneda,fecha", fxRows).map { it.getString("moneda") }
-
-        val failedProducts = mutableSetOf<String>()
-        val priceRows = active.mapNotNull { product ->
-            val principal = when (product.source) {
-                "yahoo" -> yahoo(product.code).mapValues { SourcedPrice(it.value, "yahoo") }
-                "morningstar" -> combineMorningstar(downloaded["M:${product.code}"].orEmpty(),
-                    if (product.code.startsWith("0P")) yahoo("${product.code}.F") else emptyMap())
-                else -> downloaded["C:${product.code}"].orEmpty().mapValues { SourcedPrice(it.value, "coingecko") }
-            }
-            val backup = product.backup?.let { yahoo(it) }.orEmpty()
-            val quote = latestQuote(principal, backup, product, rates)
-            if (quote == null) {
-                failedProducts += product.id
-                null
-            } else {
-                val timestamp = now().atOffset(ZoneOffset.UTC).toString()
-                if (quote.currency in failedRates) failedProducts += product.id
-                JSONObject().put("producto_id", product.id).put("fecha", quote.date.toString())
-                    .put("precio", quote.price).put("moneda", quote.currency).put("fuente", quote.source)
-                    .put("descargado_en", timestamp).put("editado_en", timestamp).put("editado_por", "movil")
-            }
-        }
+        val (priceRows, failedProducts) = buildPriceRows(products, downloaded, rates, failedRates, timestamp)
         failedProducts += upload(client, "precios", "user_id,producto_id,fecha", priceRows).map { it.getString("producto_id") }
         return PriceRefreshResult(failedProducts.size)
     }
 
-    private suspend fun downloadSeries(products: List<MarketProduct>, currencies: List<String>): Map<String, Map<LocalDate, BigDecimal>> = coroutineScope {
-        val permits = Semaphore(4)
-        val jobs = mutableMapOf<String, Deferred<Map<LocalDate, BigDecimal>>>()
-        fun schedule(key: String, url: String, parse: (String) -> Map<LocalDate, BigDecimal>) {
-            jobs.getOrPut(key) {
+    private fun buildPriceRows(
+        products: List<MarketProduct>, downloaded: Map<SeriesKey, Map<LocalDate, BigDecimal>>,
+        rates: Map<String, Map<LocalDate, BigDecimal>>, failedRates: Set<String>, timestamp: String,
+    ): Pair<List<JSONObject>, MutableSet<String>> {
+        val failed = mutableSetOf<String>()
+        val rows = products.flatMap { product ->
+            val series = product.series()
+            val principal = when (product.source) {
+                PriceSource.MORNINGSTAR -> combineMorningstar(downloaded[series.principal].orEmpty(), series.complementary?.let { downloaded[it] }.orEmpty())
+                else -> downloaded[series.principal].orEmpty().mapValues { SourcedPrice(it.value, product.source.name.lowercase()) }
+            }
+            val backup = series.backup?.let { downloaded[it] }.orEmpty()
+            if (series.backup != null && backup.isEmpty()) {
+                failed += product.id
+                emptyList()
+            } else {
+                val quotes = acceptedQuotes(principal, backup, product, rates)
+                if (quotes.isEmpty()) failed += product.id
+                if (quotes.any { it.currency in failedRates }) failed += product.id
+                quotes.map { quote -> JSONObject().put("producto_id", product.id).put("fecha", quote.date.toString())
+                    .put("precio", quote.price).put("moneda", quote.currency).put("fuente", quote.source)
+                    .put("descargado_en", timestamp).put("editado_en", timestamp).put("editado_por", "movil") }
+            }
+        }
+        return rows to failed
+    }
+
+    private suspend fun downloadSeries(keys: Set<SeriesKey>, refreshTime: Instant): Map<SeriesKey, Map<LocalDate, BigDecimal>> = coroutineScope {
+        val permits = Semaphore(MAX_DOWNLOADS)
+        val jobs = keys.associateWith { key ->
                 async {
                     permits.withPermit {
-                        try { parse(market.get(url)) } catch (cancelled: CancellationException) {
+                        try {
+                            val body = market.get(when (key.source) {
+                                PriceSource.YAHOO -> yahooUrl(key.code, refreshTime)
+                                PriceSource.MORNINGSTAR -> morningstarUrl(key.code, refreshTime)
+                                PriceSource.COINGECKO -> coinGeckoUrl(key.code)
+                            })
+                            when (key.source) {
+                                PriceSource.YAHOO -> parseYahoo(body)
+                                PriceSource.MORNINGSTAR -> parseMorningstar(body)
+                                PriceSource.COINGECKO -> parseCoinGecko(body)
+                            }
+                        } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) { emptyMap() }
                     }
                 }
-            }
         }
-        currencies.forEach { schedule("Y:${it}EUR=X", yahooUrl("${it}EUR=X")) { body -> parseYahoo(body) } }
-        products.forEach { product ->
-            when (product.source) {
-                "yahoo" -> schedule("Y:${product.code}", yahooUrl(product.code)) { body -> parseYahoo(body) }
-                "morningstar" -> {
-                    schedule("M:${product.code}", morningstarUrl(product.code), ::parseMorningstar)
-                    if (product.code.startsWith("0P")) schedule("Y:${product.code}.F", yahooUrl("${product.code}.F")) { body -> parseYahoo(body) }
-                }
-                "coingecko" -> schedule("C:${product.code}", coinGeckoUrl(product.code), ::parseCoinGecko)
-            }
-            product.backup?.let { schedule("Y:$it", yahooUrl(it)) { body -> parseYahoo(body) } }
-        }
-        withTimeoutOrNull(60_000) { jobs.values.awaitAll() }
+        withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) { jobs.values.awaitAll() }
         jobs.values.filterNot { it.isCompleted }.forEach { it.cancel() }
-        val result = mutableMapOf<String, Map<LocalDate, BigDecimal>>()
+        val result = mutableMapOf<SeriesKey, Map<LocalDate, BigDecimal>>()
         for ((key, job) in jobs) result[key] = if (job.isCancelled) emptyMap() else job.await()
         result
     }
@@ -109,16 +108,23 @@ class PriceRefreshRepository(
         val result = mutableListOf<MarketProduct>()
         var offset = 0
         do {
-            val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/productos?select=id,tipo,fuente,codigo,moneda,extra&deleted_at=is.null&limit=$PAGE_SIZE&offset=$offset"))
+            val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/productos?select=id,tipo,fuente,codigo,moneda,extra&deleted_at=is.null&order=id.asc&limit=$PAGE_SIZE&offset=$offset"))
             if (response.status !in 200..299) error("No se pudieron leer los productos")
             val page = JSONArray(response.body)
             for (index in 0 until page.length()) {
                 val row = page.getJSONObject(index)
                 val extra = row.optJSONObject("extra")
-                val source = row.textOrEmpty("fuente")
+                val source = when (row.textOrEmpty("fuente").lowercase()) {
+                    "yahoo" -> PriceSource.YAHOO
+                    "morningstar" -> PriceSource.MORNINGSTAR
+                    "coingecko" -> PriceSource.COINGECKO
+                    else -> continue
+                }
+                val code = row.textOrEmpty("codigo")
+                if (code.isBlank()) continue
                 result += MarketProduct(
-                    id = row.getString("id"), source = source, code = row.textOrEmpty("codigo"),
-                    currency = if (source == "morningstar" || source == "coingecko") "EUR"
+                    id = row.getString("id"), source = source, code = code,
+                    currency = if (source == PriceSource.MORNINGSTAR || source == PriceSource.COINGECKO) "EUR"
                         else row.textOrEmpty("moneda").ifBlank { "EUR" },
                     backup = extra?.textOrEmpty("respaldo")?.takeIf { it.isNotBlank() },
                     backupCurrency = extra?.textOrEmpty("respaldoMoneda")?.ifBlank { "EUR" } ?: "EUR",
@@ -131,27 +137,15 @@ class PriceRefreshRepository(
 
     private suspend fun upload(client: SyncAuthClient, table: String, conflict: String, rows: List<JSONObject>): List<JSONObject> {
         val failed = mutableListOf<JSONObject>()
-        for ((index, batch) in rows.chunked(100).withIndex()) {
-            val batchStatus = post(client, table, conflict, batch)
-            when {
-                batchStatus != null && batchStatus in 200..299 -> Unit
-                batchStatus != null && batchStatus in 400..499 -> {
-                    if (batchStatus == 401 || batchStatus == 403) {
-                        failed += rows.drop(index * 100)
-                        return failed
-                    }
-                    for ((rowIndex, row) in batch.withIndex()) {
-                        val status = post(client, table, conflict, listOf(row))
-                        if (status == null || status !in 200..299) failed += row
-                        if (status == null || status == 401 || status == 403 || status >= 500) {
-                            failed += batch.drop(rowIndex + 1)
-                            failed += rows.drop((index + 1) * 100)
-                            return failed
-                        }
-                    }
-                }
-                else -> {
-                    failed += rows.drop(index * 100)
+        val pending = ArrayDeque(rows.chunked(BATCH_SIZE))
+        while (pending.isNotEmpty()) {
+            val batch = pending.removeFirst()
+            when (post(client, table, conflict, batch)) {
+                PostResult.ACCEPTED -> Unit
+                PostResult.REJECTED -> if (batch.size == 1) failed += batch else batch.asReversed().forEach { pending.addFirst(listOf(it)) }
+                PostResult.UNAVAILABLE -> {
+                    failed += batch
+                    pending.forEach { failed += it }
                     return failed
                 }
             }
@@ -159,35 +153,44 @@ class PriceRefreshRepository(
         return failed
     }
 
-    private suspend fun post(client: SyncAuthClient, table: String, conflict: String, rows: List<JSONObject>): Int? = try {
+    private enum class PostResult { ACCEPTED, REJECTED, UNAVAILABLE }
+
+    private suspend fun post(client: SyncAuthClient, table: String, conflict: String, rows: List<JSONObject>): PostResult = try {
         val response = client.authorized(SyncHttpRequest(
             "POST", "/rest/v1/$table?on_conflict=$conflict", body = JSONArray(rows).toString(),
             headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"),
         ))
-        response.status
+        when (response.status) {
+            in 200..299 -> PostResult.ACCEPTED
+            in 400..499 -> if (response.status in setOf(401, 403, 404, 408, 429)) PostResult.UNAVAILABLE else PostResult.REJECTED
+            else -> PostResult.UNAVAILABLE
+        }
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) { null }
+    } catch (_: Exception) { PostResult.UNAVAILABLE }
 
-    private fun yahooUrl(code: String): String {
-        val end = now().epochSecond
-        return "https://query1.finance.yahoo.com/v8/finance/chart/${encode(code)}?period1=${end - 14 * 86400}&period2=$end&interval=1d"
+    private fun yahooUrl(code: String, refreshTime: Instant): String {
+        val end = refreshTime.epochSecond
+        return "https://query1.finance.yahoo.com/v8/finance/chart/${encodePathSegment(code)}?period1=${end - WINDOW_DAYS * 86400}&period2=$end&interval=1d"
     }
 
-    private fun morningstarUrl(code: String): String {
-        val today = now().atZone(ZoneOffset.UTC).toLocalDate()
-        return "https://lt.morningstar.com/api/rest.svc/timeseries_price/t92wz0sj7c?currencyId=EUR&idtype=Morningstar&frequency=daily&startDate=${today.minusDays(14)}&endDate=$today&outputType=COMPACTJSON&id=${encode(code + "]2]0]FOESP\$\$ALL")}"
+    private fun morningstarUrl(code: String, refreshTime: Instant): String {
+        val today = refreshTime.atZone(ZoneOffset.UTC).toLocalDate()
+        return "https://lt.morningstar.com/api/rest.svc/timeseries_price/t92wz0sj7c?currencyId=EUR&idtype=Morningstar&frequency=daily&startDate=${today.minusDays(WINDOW_DAYS)}&endDate=$today&outputType=COMPACTJSON&id=${encodePathSegment(code + "]2]0]FOESP\$\$ALL")}"
     }
 
     private fun coinGeckoUrl(code: String) =
-        "https://api.coingecko.com/api/v3/coins/${encode(code)}/market_chart?vs_currency=eur&days=14&interval=daily"
+        "https://api.coingecko.com/api/v3/coins/${encodePathSegment(code)}/market_chart?vs_currency=eur&days=$WINDOW_DAYS&interval=daily"
 
-    private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+    private fun encodePathSegment(value: String) = java.net.URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
     private fun JSONObject.textOrEmpty(key: String) = if (isNull(key)) "" else optString(key)
 
     private companion object {
         const val PAGE_SIZE = 200
-        val SOURCES = setOf("yahoo", "morningstar", "coingecko")
+        const val WINDOW_DAYS = 14L
+        const val MAX_DOWNLOADS = 4
+        const val DOWNLOAD_TIMEOUT_MS = 60_000L
+        const val BATCH_SIZE = 100
     }
 }

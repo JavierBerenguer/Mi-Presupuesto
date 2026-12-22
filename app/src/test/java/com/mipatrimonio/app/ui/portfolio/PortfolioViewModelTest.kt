@@ -80,8 +80,8 @@ class PortfolioViewModelTest {
         viewModel.refresh()
         assertEquals(1, gateway.syncCalls)
         gateway.syncGate?.complete(Unit)
-        val state = viewModel.uiState.first { !it.syncing && it.failedPrices == 2 }
-        assertEquals(2, state.failedPrices)
+        val state = viewModel.uiState.first { !it.syncing && it.prices.failedProducts == 2 }
+        assertEquals(2, state.prices.failedProducts)
         assertEquals(1, gateway.priceCalls)
     }
 

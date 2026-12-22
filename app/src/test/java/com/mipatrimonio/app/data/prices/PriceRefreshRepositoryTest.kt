@@ -9,6 +9,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -27,8 +29,7 @@ class PriceRefreshRepositoryTest {
 
     @Test fun `sin sesion no hace peticiones`() = runTest {
         var calls = 0
-        val auth = SyncAuthClient(SyncTransport { calls++; error("No debe llamar") }, MemorySession(null))
-        val result = PriceRefreshRepository({ auth }, MarketHttp { calls++; error("No debe llamar") }, { fixedNow }).refresh()
+        val result = PriceRefreshRepository({ null }, MarketHttp { calls++; error("No debe llamar") }, { fixedNow }).refresh()
         assertEquals(0, result.failedProducts)
         assertEquals(0, calls)
     }
@@ -125,6 +126,30 @@ class PriceRefreshRepositoryTest {
         assertFalse(urls.single().contains("token", true) || urls.single().contains("session", true) || urls.single().contains("amount", true))
     }
 
+    @Test fun `cancelar lectura bloqueada desconecta la conexion`() = runTest {
+        val entered = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        var disconnected = false
+        val http = RestrictedMarketHttp { uri ->
+            object : HttpURLConnection(URL(uri.toString())) {
+                override fun connect() = Unit
+                override fun disconnect() { disconnected = true; released.countDown() }
+                override fun usingProxy() = false
+                override fun getResponseCode(): Int {
+                    entered.countDown()
+                    released.await(5, TimeUnit.SECONDS)
+                    return 200
+                }
+            }
+        }
+        val job = launch { http.get("https://query1.finance.yahoo.com/v8/finance/chart/A") }
+        runCurrent()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        job.cancel()
+        job.join()
+        assertTrue(disconnected)
+    }
+
     @Test fun `descargas limitadas a cuatro comparten codigo y conservan resultados al vencer plazo`() = runTest {
         var running = 0
         var peak = 0
@@ -179,6 +204,57 @@ class PriceRefreshRepositoryTest {
         }
         assertEquals(0, PriceRefreshRepository({ auth }, MarketHttp { yahooBody("10") }, { fixedNow }).refresh().failedProducts)
         assertEquals(3, posts.size)
+    }
+
+    @Test fun `404 y 429 detienen subida con un envio por tabla`() = runTest {
+        for (status in listOf(404, 429)) {
+            val posts = mutableListOf<SyncHttpRequest>()
+            val auth = client { request ->
+                if (request.method == "GET") SyncHttpResponse(200, """[{"id":"a","fuente":"yahoo","codigo":"A","moneda":"USD","extra":{}},{"id":"b","fuente":"yahoo","codigo":"B","moneda":"USD","extra":{}}]""")
+                else { posts += request; SyncHttpResponse(status, "") }
+            }
+            val result = PriceRefreshRepository({ auth }, MarketHttp { yahooBody("10") }, { fixedNow }).refresh()
+            assertEquals(2, result.failedProducts)
+            assertEquals(1, posts.count { it.pathAndQuery.contains("/precios?") })
+            assertEquals(1, posts.count { it.pathAndQuery.contains("/tipos_cambio?") })
+        }
+    }
+
+    @Test fun `respaldo no descargado impide subir el producto`() = runTest {
+        val posts = mutableListOf<SyncHttpRequest>()
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, """[{"id":"a","fuente":"yahoo","codigo":"A","moneda":"EUR","extra":{"respaldo":"B"}}]""")
+            else { posts += request; SyncHttpResponse(201, "") }
+        }
+        val result = PriceRefreshRepository({ auth }, MarketHttp { url ->
+            if (url.contains("/chart/B?")) throw IOException("Sin respaldo") else yahooBody("10")
+        }, { fixedNow }).refresh()
+        assertEquals(1, result.failedProducts)
+        assertTrue(posts.isEmpty())
+    }
+
+    @Test fun `segundo refresco corrige cierre provisional del dia anterior`() = runTest {
+        val posts = mutableListOf<SyncHttpRequest>()
+        var refresh = 0
+        val auth = client { request ->
+            if (request.method == "GET") SyncHttpResponse(200, products(listOf("A")))
+            else { posts += request; SyncHttpResponse(201, "") }
+        }
+        val firstDate = Instant.parse("2026-12-22T00:00:00Z").epochSecond
+        val secondDate = Instant.parse("2026-12-23T00:00:00Z").epochSecond
+        val repository = PriceRefreshRepository({ auth }, MarketHttp {
+            val provisional = if (refresh == 0) "10" else "11"
+            """{"chart":{"result":[{"meta":{"dataGranularity":"1d"},"timestamp":[$firstDate,$secondDate],"indicators":{"quote":[{"close":[$provisional,12]}]}}]}}"""
+        }, { fixedNow })
+        repository.refresh()
+        refresh++
+        repository.refresh()
+        val rows = posts.filter { it.pathAndQuery.contains("/precios?") }.map { JSONArray(requireNotNull(it.body)) }
+        assertEquals(2, rows.size)
+        assertEquals(2, rows[0].length())
+        assertEquals("10", rows[0].getJSONObject(0).get("precio").toString())
+        assertEquals("11", rows[1].getJSONObject(0).get("precio").toString())
+        assertEquals(rows[0].getJSONObject(0).getString("fecha"), rows[1].getJSONObject(0).getString("fecha"))
     }
 
     @Test fun `fallo de cambio cuenta cada producto una vez aunque guarde precio`() = runTest {

@@ -34,19 +34,19 @@ interface PortfolioGateway {
     val summary: Flow<SyncResumenEntity?>
     suspend fun hasSession(): Boolean
     suspend fun synchronize()
-    suspend fun refreshPrices(): PriceRefreshResult = PriceRefreshResult()
+    suspend fun refreshPrices(): PriceRefreshResult
     suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?)
     suspend fun editMovement(id: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?)
     suspend fun deleteMovement(id: String)
 }
 
-class SyncPortfolioGateway(private val repository: SyncRepository, private val prices: PriceRefreshRepository? = null) : PortfolioGateway {
+class SyncPortfolioGateway(private val repository: SyncRepository, private val prices: PriceRefreshRepository) : PortfolioGateway {
     override val products = repository.productos
     override val movements = repository.movimientos
     override val summary = repository.resumen
     override suspend fun hasSession() = repository.hasSession()
     override suspend fun synchronize() = repository.synchronize()
-    override suspend fun refreshPrices(): PriceRefreshResult = prices?.refresh() ?: PriceRefreshResult()
+    override suspend fun refreshPrices(): PriceRefreshResult = prices.refresh()
     override suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?) {
         repository.crearCompra(productId, date, amountMinor, units, commissionMinor, accountId, "movil", note)
     }
@@ -66,10 +66,11 @@ data class PortfolioUiState(
     val accounts: List<Account> = emptyList(),
     val syncing: Boolean = false,
     val error: String? = null,
-    val failedPrices: Int = 0,
-    val pricesUnavailable: Boolean = false,
+    val prices: PriceRefreshResult = PriceRefreshResult(),
     val originalNotifications: Map<String, String> = emptyMap(),
 )
+
+private data class PortfolioLocalState(val syncing: Boolean, val error: String?, val prices: PriceRefreshResult)
 
 data class PurchaseValues(
     val productId: String,
@@ -122,7 +123,7 @@ class PortfolioViewModel(
 
     val uiState: StateFlow<PortfolioUiState> = combine(
         session, gateway.products, gateway.movements, gateway.summary, ledger.accounts,
-        combine(syncing, actionError, priceResult) { busy, error, result -> Triple(busy, error, result) },
+        combine(syncing, actionError, priceResult) { busy, error, result -> PortfolioLocalState(busy, error, result) },
         notifications?.records(NotificationRecordStatus.AUTOMATIZADA) ?: kotlinx.coroutines.flow.flowOf(emptyList<com.mipatrimonio.app.domain.notifications.NotificationRecord>()),
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -133,7 +134,7 @@ class PortfolioViewModel(
         @Suppress("UNCHECKED_CAST")
         val accounts = values[4] as List<Account>
         @Suppress("UNCHECKED_CAST")
-        val local = values[5] as Triple<Boolean, String?, PriceRefreshResult>
+        val local = values[5] as PortfolioLocalState
         @Suppress("UNCHECKED_CAST")
         val notificationRecords = values[6] as List<NotificationRecord>
         val parsed = rawSummary?.let { PortfolioSummaryParser.parse(it.datosJson) }
@@ -148,10 +149,9 @@ class PortfolioViewModel(
             loading = values[0] == null, status = status,
             summary = (parsed as? PortfolioSummaryResult.Success)?.summary,
             products = products.filter { it.tipo != "deuda" },
-            movements = movements, accounts = accounts, syncing = local.first,
-            error = local.second ?: (parsed as? PortfolioSummaryResult.Error)?.message,
-            failedPrices = local.third.failedProducts,
-            pricesUnavailable = local.third.catalogUnavailable,
+            movements = movements, accounts = accounts, syncing = local.syncing,
+            error = local.error ?: (parsed as? PortfolioSummaryResult.Error)?.message,
+            prices = local.prices,
             originalNotifications = notificationRecords.mapNotNull { record ->
                 record.syncMovementId?.let { it to record.text }
             }.toMap(),

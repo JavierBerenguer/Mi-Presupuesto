@@ -53,7 +53,7 @@ import java.time.LocalDate
 @Composable
 fun ProductDetailScreen(
     productId: String,
-    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync), c.ledger, notifications = c.notifications) },
+    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, notifications = c.notifications) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var buying by remember { mutableStateOf(false) }

@@ -4,7 +4,6 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -46,25 +45,25 @@ class MarketPricesTest {
     }
 
     @Test fun `respaldo prevalece si difiere mas del tres por ciento`() {
-        val product = MarketProduct("id", "yahoo", "A", "USD", "B", "EUR")
+        val product = MarketProduct("id", PriceSource.YAHOO, "A", "USD", "B", "EUR")
         val rates = mapOf("USD" to mapOf(friday to BigDecimal("0.9")))
         val principal = mapOf(friday to SourcedPrice(BigDecimal("100"), "yahoo"))
-        assertEquals(BigDecimal("120"), latestQuote(principal, mapOf(friday to BigDecimal("120")), product, rates)?.price)
-        assertEquals("EUR", latestQuote(principal, mapOf(friday to BigDecimal("120")), product, rates)?.currency)
-        assertEquals(BigDecimal("100"), latestQuote(principal, mapOf(friday to BigDecimal("120")), product, emptyMap())?.price)
+        assertEquals(BigDecimal("120"), acceptedQuotes(principal, mapOf(friday to BigDecimal("120")), product, rates).lastOrNull()?.price)
+        assertEquals("EUR", acceptedQuotes(principal, mapOf(friday to BigDecimal("120")), product, rates).lastOrNull()?.currency)
+        assertEquals(BigDecimal("100"), acceptedQuotes(principal, mapOf(friday to BigDecimal("120")), product, emptyMap()).lastOrNull()?.price)
     }
 
     @Test fun `salto aislado se descarta y peniques se guardan en GBP`() {
-        val product = MarketProduct("id", "yahoo", "A", "GBp", "B", "GBX")
+        val product = MarketProduct("id", PriceSource.YAHOO, "A", "GBp", "B", "GBX")
         val next = friday.plusDays(3)
-        val quote = latestQuote(
+        val quote = acceptedQuotes(
             mapOf(friday to SourcedPrice(BigDecimal("100"), "yahoo"), next to SourcedPrice(BigDecimal("150"), "yahoo")),
             mapOf(friday to BigDecimal("100")), product,
             mapOf("GBP" to mapOf(friday to BigDecimal("1.2"), next to BigDecimal("1.2"))),
-        )
+        ).lastOrNull()
         assertEquals(friday, quote?.date)
         assertEquals(BigDecimal("1.00"), quote?.price)
         assertEquals("GBP", quote?.currency)
-        assertNull(latestQuote(emptyMap(), emptyMap(), product, emptyMap()))
+        assertTrue(acceptedQuotes(emptyMap(), emptyMap(), product, emptyMap()).isEmpty())
     }
 }
