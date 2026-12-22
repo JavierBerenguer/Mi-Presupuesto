@@ -200,7 +200,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AB4. Cierra la app del todo y ábrela en modo avión: Cartera conserva los precios.
 - [x] AB5 (hecho 2026-12-23). **Historial:** en Sincronización, activa «Sincronizar apuntes y presupuestos», espera a que termine y **avisa a Claude**, que comparará recuentos y saldos con tu copia.
 - [x] AB6 (verificado por Claude contra tu copia: 874 apuntes idénticos, 104 categorías, mismas sumas). Después de AB5, tus saldos y apuntes del móvil no han cambiado y no hay duplicados.
-- [x] AB7. Abre la web y deja que descargue precios. Sincroniza el móvil: vuelve a mandar el resumen del ordenador y la línea «Precios: …» desaparece hasta el siguiente refresco.
+- [ ] AB7. (1.20.1) En Cartera se ven «Resumen del ordenador: dd/mm/aaaa hh:mm» y «Precios del móvil: …» con formato legible. Luego, en la web, descarga precios otra vez; en el móvil desliza hacia abajo en **Inicio** o **Movimientos** (solo sincronizan; en Cartera deslizar vuelve a descargar precios) y entra en Cartera sin deslizar: la línea «Precios del móvil» ha desaparecido hasta el siguiente refresco.
 
 ---
 
