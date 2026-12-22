@@ -8,9 +8,11 @@ import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncResumenEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
+import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -70,13 +72,30 @@ class PortfolioViewModelTest {
         assertFalse(isMovementEditable(MOVEMENT.copy(tipo = "traspaso", origen = "escritorio")))
     }
 
+    @Test fun `doble pulsacion inicia un solo refresco y avisa fallos`() = runTest {
+        val gateway = FakeGateway(true).apply { syncGate = CompletableDeferred() }
+        val viewModel = PortfolioViewModel(gateway, ledger)
+        viewModel.uiState.first { !it.loading }
+        viewModel.refresh()
+        viewModel.refresh()
+        assertEquals(1, gateway.syncCalls)
+        gateway.syncGate?.complete(Unit)
+        val state = viewModel.uiState.first { !it.syncing && it.prices.failedProducts == 2 }
+        assertEquals(2, state.prices.failedProducts)
+        assertEquals(1, gateway.priceCalls)
+    }
+
     private class FakeGateway(private val session: Boolean) : PortfolioGateway {
         override val products = MutableStateFlow<List<SyncProductoEntity>>(emptyList())
         override val movements = MutableStateFlow<List<SyncMovimientoEntity>>(emptyList())
         override val summary = MutableStateFlow<SyncResumenEntity?>(null)
         var created: PurchaseValues? = null
+        var syncGate: CompletableDeferred<Unit>? = null
+        var syncCalls = 0
+        var priceCalls = 0
         override suspend fun hasSession() = session
-        override suspend fun synchronize() = Unit
+        override suspend fun synchronize() { syncCalls++; syncGate?.await() }
+        override suspend fun refreshPrices(): PriceRefreshResult { priceCalls++; return PriceRefreshResult(2) }
         override suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?) {
             created = PurchaseValues(productId, date, amountMinor, units, commissionMinor, accountId, note)
         }

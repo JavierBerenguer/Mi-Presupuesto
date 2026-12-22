@@ -64,7 +64,7 @@ fun PortfolioScreen(
     onConnect: () -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenRumboPanel: () -> Unit,
-    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync), c.ledger) },
+    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var buying by remember { mutableStateOf(false) }
@@ -98,6 +98,20 @@ fun PortfolioScreen(
                             Text(stringResource(R.string.cartera_updated, summary.generated), style = MaterialTheme.typography.bodySmall)
                         }
                         item { PortfolioHeader(summary) }
+                        if (state.prices.catalogUnavailable) item {
+                            Text(
+                                stringResource(R.string.cartera_prices_unavailable),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        if (state.prices.failedProducts > 0) item {
+                            Text(
+                                stringResource(R.string.cartera_price_failures, state.prices.failedProducts),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                         item {
                             Button(onClick = onOpenRumboPanel, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.rumbo_panel_open))

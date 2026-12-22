@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cartera_title">Cartera</string>
+    <string name="cartera_price_failures">Precios sin actualizar: %1$d</string>
+    <string name="cartera_prices_unavailable">No se pudieron consultar los precios.</string>
     <string name="cartera_no_session">Conecta la sincronización para ver tu cartera.</string>
     <string name="cartera_connect">Conectar sincronización</string>
     <string name="cartera_no_summary">Abre Mi Patrimonio en el ordenador para generar el primer resumen.</string>
