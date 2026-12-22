@@ -14,6 +14,7 @@ import com.mipatrimonio.app.data.db.NotificationRuleEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.SyncPerfilEntity
+import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.data.repository.LedgerRepository
@@ -70,12 +71,14 @@ class BackupTest {
 
     @Test fun `copia v15 se restaura y no incluye tablas sync`() = runBlocking {
         db.syncDao().upsertPerfil(SyncPerfilEntity("p", "Antiguo", 0, null, "2026-01-01T00:00:00Z"))
+        db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("a", "2026-12-22", "1.25", "Fondos", "2026-12-22T12:00:00Z")))
         val source = legacyV14().replace("\"dbVersion\":14", "\"dbVersion\":15")
         val decoded = BackupJson().decode(source.toByteArray())
         BackupRepository(db, settingsRule.repository, "test").restore(decoded)
         assertEquals(listOf("a"), db.accountDao().getAllForBackup().map { it.id })
         assertFalse(BACKUP_TABLE_NAMES.any { it.startsWith("sync_") })
         assertTrue(db.syncDao().observePerfiles().first().isEmpty())
+        assertTrue(db.syncDao().observePrecios().first().isEmpty())
     }
 
     @Test fun `copia v16 restaura campos de inversion con valores por defecto`() = runBlocking {

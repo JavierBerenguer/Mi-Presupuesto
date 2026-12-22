@@ -56,6 +56,7 @@ data class MarketProduct(
     val currency: String,
     val backup: String? = null,
     val backupCurrency: String = "EUR",
+    val productClass: String = "",
 )
 
 fun MarketProduct.series(): ProductSeries = ProductSeries(

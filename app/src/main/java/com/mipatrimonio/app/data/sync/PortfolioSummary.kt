@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.Instant
 
 data class PortfolioTotal(val valueMinor: Long, val contributedMinor: Long, val gainMinor: Long, val returnRate: BigDecimal, val irr: BigDecimal?, val realizedMinor: Long)
 data class PortfolioClass(val name: String, val valueMinor: Long, val weight: BigDecimal)
@@ -19,6 +20,9 @@ data class PortfolioSummary(
     val generated: String, val currency: String, val total: PortfolioTotal,
     val classes: List<PortfolioClass>, val products: List<PortfolioProduct>, val warnings: List<String>,
     val history: List<PortfolioHistoryPoint>? = null,
+    val pricesUpdated: String? = null,
+    val localPricesAt: Instant? = null,
+    val localMarketDates: Map<String, LocalDate> = emptyMap(),
 )
 
 sealed interface PortfolioSummaryResult {
@@ -78,6 +82,7 @@ object PortfolioSummaryParser {
             classes, products,
             buildList { if (warnings != null) repeat(warnings.length()) { add(warnings.getString(it)) } },
             history,
+            root.optString("preciosActualizados").takeIf { it.isNotBlank() && it != "null" },
         )
     }.fold(
         onSuccess = { PortfolioSummaryResult.Success(it) },

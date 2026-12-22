@@ -42,6 +42,7 @@ class BackupRepository(
             val sync = db.syncDao()
             sync.clearOutbox()
             sync.clearResumen()
+            sync.clearPrecios()
             sync.clearMovimientos()
             sync.clearProductos()
             sync.clearPerfiles()

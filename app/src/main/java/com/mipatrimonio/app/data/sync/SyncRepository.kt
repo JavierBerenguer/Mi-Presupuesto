@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.sync
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.*
+import com.mipatrimonio.app.data.prices.revaluePortfolio
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
@@ -12,6 +13,7 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -55,6 +57,12 @@ class SyncRepository(
     val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
     }
+    val portfolioSummary: Flow<PortfolioSummaryResult?> = combine(resumen, dao.observePrecios()) { raw, prices ->
+        when (val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }) {
+            is PortfolioSummaryResult.Success -> PortfolioSummaryResult.Success(revaluePortfolio(parsed.summary, prices))
+            else -> parsed
+        }
+    }
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
     val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress
@@ -79,7 +87,7 @@ class SyncRepository(
         auth = null
         RumboPanelCacheRegistry.clearAll(persistedRumboPanelDirectory())
         db.withTransaction {
-            dao.clearOutbox(); dao.clearResumen(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
+            dao.clearOutbox(); dao.clearResumen(); dao.clearPrecios(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
             dao.clearCursors(); dao.clearFingerprints()
         }
         settings.setSyncProfile(null)
@@ -168,6 +176,7 @@ class SyncRepository(
         if (vanished.isEmpty()) return
         db.withTransaction {
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
+            dao.clearPrecios()
             dao.outboxFor("movimientos").filter { JSONObject(it.json).optString("perfil_id") in vanished }.forEach { dao.deleteOutbox(it.id) }
             dao.clearCursors(); dao.clearFingerprints()
         }

@@ -1,5 +1,7 @@
 package com.mipatrimonio.app.data.prices
 
+import com.mipatrimonio.app.data.db.SyncDao
+import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import java.math.BigDecimal
@@ -22,6 +24,7 @@ class PriceRefreshRepository(
     private val authProvider: suspend () -> SyncAuthClient?,
     private val market: MarketHttp = RestrictedMarketHttp(),
     private val now: () -> Instant = Instant::now,
+    private val dao: SyncDao,
 ) {
     suspend fun refresh(): PriceRefreshResult {
         val client = authProvider() ?: return PriceRefreshResult()
@@ -42,18 +45,30 @@ class PriceRefreshRepository(
             JSONObject().put("moneda", currency).put("fecha", date.toString()).put("tipo", rate)
                 .put("editado_en", timestamp).put("editado_por", "movil")
         } }
-        val failedRates = currencies.filterTo(mutableSetOf()) { currency -> rates[currency].orEmpty().none { it.key >= uploadFrom } } +
-            upload(client, "tipos_cambio", "user_id,moneda,fecha", fxRows).map { it.getString("moneda") }
-        val (priceRows, failedProducts) = buildPriceRows(products, downloaded, rates, failedRates, uploadFrom, timestamp)
-        failedProducts += upload(client, "precios", "user_id,producto_id,fecha", priceRows).map { it.getString("producto_id") }
+        val missingRates = currencies.filterTo(mutableSetOf()) { currency -> rates[currency].orEmpty().none { it.key >= uploadFrom } }
+        val built = buildPriceRows(products, downloaded, rates, missingRates, uploadFrom, timestamp)
+        if (built.localPrices.isNotEmpty()) dao.upsertPrecios(built.localPrices)
+        val failedRates = upload(client, "tipos_cambio", "user_id,moneda,fecha", fxRows).mapTo(mutableSetOf()) { it.getString("moneda") }
+        val failedProducts = built.failedProducts.toMutableSet()
+        failedProducts += built.uploadCurrencies.filterValues { it.any(failedRates::contains) }.keys
+        failedProducts += upload(client, "precios", "user_id,producto_id,fecha", built.priceRows).map { it.getString("producto_id") }
         return PriceRefreshResult(failedProducts.size)
     }
 
+    private data class BuiltPrices(
+        val priceRows: List<JSONObject>,
+        val localPrices: List<SyncPrecioEntity>,
+        val failedProducts: Set<String>,
+        val uploadCurrencies: Map<String, Set<String>>,
+    )
+
     private fun buildPriceRows(
         products: List<MarketProduct>, downloaded: Map<SeriesKey, Map<LocalDate, BigDecimal>>,
-        rates: Map<String, Map<LocalDate, BigDecimal>>, failedRates: Set<String>, uploadFrom: LocalDate, timestamp: String,
-    ): Pair<List<JSONObject>, MutableSet<String>> {
+        rates: Map<String, Map<LocalDate, BigDecimal>>, missingRates: Set<String>, uploadFrom: LocalDate, timestamp: String,
+    ): BuiltPrices {
         val failed = mutableSetOf<String>()
+        val localPrices = mutableListOf<SyncPrecioEntity>()
+        val uploadCurrencies = mutableMapOf<String, Set<String>>()
         val rows = products.flatMap { product ->
             val series = product.series()
             val mainValues = downloaded[series.principal].orEmpty()
@@ -68,14 +83,20 @@ class PriceRefreshRepository(
                 emptyList()
             } else {
                 val quotes = acceptedQuotes(principal, backup, product, rates)
+                quotes.asReversed().firstNotNullOfOrNull { quote ->
+                    euroValue(quote, rates)?.let { value -> quote to value }
+                }?.let { (quote, value) ->
+                    localPrices += SyncPrecioEntity(product.id, quote.date.toString(), value.toPlainString(), product.productClass, timestamp)
+                }
                 if (quotes.none { it.date >= uploadFrom }) failed += product.id
-                if (quotes.any { it.currency in failedRates }) failed += product.id
+                if (quotes.any { it.currency in missingRates }) failed += product.id
+                uploadCurrencies[product.id] = quotes.mapTo(mutableSetOf()) { it.currency }
                 quotes.filter { it.date >= uploadFrom }.map { quote -> JSONObject().put("producto_id", product.id).put("fecha", quote.date.toString())
                     .put("precio", quote.price).put("moneda", quote.currency).put("fuente", quote.source)
                     .put("descargado_en", timestamp).put("editado_en", timestamp).put("editado_por", "movil") }
             }
         }
-        return rows to failed
+        return BuiltPrices(rows, localPrices, failed, uploadCurrencies)
     }
 
     private suspend fun downloadSeries(keys: Set<SeriesKey>, refreshTime: Instant): Map<SeriesKey, Map<LocalDate, BigDecimal>> = coroutineScope {
@@ -117,6 +138,8 @@ class PriceRefreshRepository(
                     currency = source.fixedCurrency ?: row.textOrEmpty("moneda").ifBlank { "EUR" },
                     backup = extra?.textOrEmpty("respaldo")?.takeIf { it.isNotBlank() },
                     backupCurrency = extra?.textOrEmpty("respaldoMoneda")?.ifBlank { "EUR" } ?: "EUR",
+                    productClass = extra?.textOrEmpty("clase")?.trim()?.takeIf(String::isNotEmpty)
+                        ?: DEFAULT_CLASSES[row.textOrEmpty("tipo").trim().lowercase()].orEmpty(),
                 )
             }
             offset += page.length()
@@ -171,6 +194,12 @@ class PriceRefreshRepository(
     private fun JSONObject.textOrEmpty(key: String) = if (isNull(key)) "" else optString(key)
 
     private companion object {
+        val DEFAULT_CLASSES = mapOf(
+            "fondo" to "Fondos", "etf" to "Renta variable", "accion" to "Renta variable",
+            "cripto" to "Criptoactivos", "commodity" to "Materias primas", "bono" to "Renta fija",
+            "pension" to "Jubilación", "efectivo" to "Efectivo", "inmueble" to "Inmuebles",
+            "deuda" to "Deudas", "p2p" to "P2P y crowdfunding", "otro" to "Otros",
+        )
         const val PAGE_SIZE = 200
         const val DOWNLOAD_DAYS = 30L
         const val UPLOAD_DAYS = 14L
