@@ -11,7 +11,7 @@ internal enum class LedgerTable(val remote: String) {
     TRANSFERENCIAS(LedgerNames.TRANSFERENCIAS);
 
     val markPrefix: String get() = "${LedgerNames.MARK}$remote:"
-    val serverTimePrefix: String get() = "${LedgerNames.SERVER_TIME}$remote:"
+    val waitPrefix: String get() = "${LedgerNames.WAIT}$remote:"
     val problemPrefix: String get() = "${LedgerNames.PROBLEM}$remote:"
 
     companion object {

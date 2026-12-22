@@ -71,6 +71,10 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
     private fun get(table: String, params: Map<String, String>, raw: String): SyncHttpResponse {
         events += "GET $table"
         if (getMissing && table in LEDGER) return SyncHttpResponse(404, """{"message":"relation does not exist"}""")
+        params["id"]?.takeIf { it.startsWith("in.(") }?.let { list ->
+            val ids = list.removePrefix("in.(").removeSuffix(")").split(',').toSet()
+            return SyncResponseOf(rows(table).values.filter { it.getString("id") in ids })
+        }
         if ("and" !in params) return SyncHttpResponse(200, "[]") // tablas que este falso no modela
         gets += raw
         val and = params.getValue("and")
@@ -84,6 +88,8 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
         }.sortedWith(compareBy({ it.getString("updated_at") }, { it.getString("id") })).take(limit)
         return SyncHttpResponse(200, JSONArray(page).toString())
     }
+
+    private fun SyncResponseOf(rows: List<JSONObject>) = SyncHttpResponse(200, JSONArray(rows).toString())
 
     private fun post(table: String, body: String): SyncHttpResponse {
         events += "POST $table"

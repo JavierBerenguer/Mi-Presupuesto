@@ -132,12 +132,10 @@ class SyncRepository(
     /** Enciende o apaga la puerta de las tablas del libro (apagada por defecto). Encender no sincroniza por sí solo. */
     suspend fun setLedgerEnabled(enabled: Boolean) = settings.setSyncLedgerEnabled(enabled)
 
-    private suspend fun pullLedgerTables(client: SyncAuthClient) = LedgerTable.entries.forEach { pullLedgerTable(it.remote, client) }
+    private suspend fun pullLedgerTables(client: SyncAuthClient) = LedgerTable.entries.forEach { pullLedgerTable(it, client) }
 
     /** Recibe una tabla del libro (sin comprobar la puerta: lo hace [synchronize]; las pruebas la llaman directamente). */
-    internal suspend fun pullLedgerTable(table: String, client: SyncAuthClient) {
-        ledgerSync.pull(requireNotNull(LedgerTable.byRemote(table)) { "No es una tabla del libro" }, client, ::remoteError)
-    }
+    internal suspend fun pullLedgerTable(table: LedgerTable, client: SyncAuthClient) = ledgerSync.pull(table, client, ::remoteError)
 
     /**
      * Envía lo pendiente del libro por lotes. Los cortes de red o de sesión se propagan (lo enviado queda marcado y

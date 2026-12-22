@@ -4,8 +4,8 @@ package com.mipatrimonio.app.data.db
 object LedgerNames {
     /** Marca de envío: `env:<tabla>:<id local>` → huella de lo último aceptado por el servidor. */
     const val MARK = "env:"
-    /** Texto exacto de `editado_en` recibido del servidor: `srv:<tabla>:<id local>`. */
-    const val SERVER_TIME = "srv:"
+    /** Fila recibida que espera a algo de lo que depende: `wait:<tabla>:<id remoto>`. El cursor ya la pasó. */
+    const val WAIT = "wait:"
     /** Fila ilegible recibida: `prob:<tabla>:<id remoto>` → motivo. Persiste para verse tras reiniciar. */
     const val PROBLEM = "prob:"
     const val CATEGORIAS = "categorias"

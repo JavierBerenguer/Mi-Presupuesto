@@ -83,7 +83,7 @@ class LedgerSyncRepositoryTest {
             .put("editado_en", LedgerMapper.iso(editedAt)).put("editado_por", "web")
 
     private suspend fun publish() = sync.publishLedgerNow(server.client())
-    private suspend fun pull(vararg tables: String) = tables.forEach { sync.pullLedgerTable(it, server.client()) }
+    private suspend fun pull(vararg tables: String) = tables.forEach { sync.pullLedgerTable(requireNotNull(LedgerTable.byRemote(it)), server.client()) }
     private fun nameUuid(text: String) = UUID.nameUUIDFromBytes(text.toByteArray(Charsets.UTF_8)).toString()
     private fun progress() = runBlocking { sync.ledgerProgress.first() }
 
@@ -266,13 +266,64 @@ class LedgerSyncRepositoryTest {
         server.seed("apuntes", remoteTxn(id, t0, category = lateCategory))
         pull("categorias", "apuntes")
         assertNull(db.transactionDao().getByIdIncludingDeleted(id))
-        assertNull("el cursor no pasa la fila en espera", db.syncDao().cursor("apuntes"))
+        assertNotNull("el cursor pasa la fila en espera", db.syncDao().cursor("apuntes"))
+        assertEquals(1, db.syncDao().cursorsWithPrefix("wait:apuntes:").size)
 
         server.seed("categorias", remoteCategory(lateCategory, t0))
         pull("categorias", "apuntes")
 
         assertEquals(lateCategory, db.transactionDao().getById(id)!!.categoryId)
+        assertTrue(db.syncDao().cursorsWithPrefix("wait:apuntes:").isEmpty())
+        assertEquals(0, progress().waiting)
+    }
+
+    @Test fun `un apunte cuya categoria se borro en el servidor antes de existir en local se aplica`() = runBlocking {
+        val id = "33333333-0000-0000-0000-000000000001"
+        server.seed("categorias", remoteCategory(catFood, t0, deletedAt = t0))
+        server.seed("apuntes", remoteTxn(id, t0))
+
+        pull("categorias", "apuntes")
+
+        assertNotNull(db.transactionDao().getById(id))
+        assertNotNull("la categoría borrada queda marcada", db.syncDao().categoryIncludingDeleted(catFood)!!.deletedAt)
         assertNotNull(db.syncDao().cursor("apuntes"))
+        assertEquals(0, progress().waiting)
+    }
+
+    @Test fun `una dependencia que nunca existe no frena el cursor y la fila se cuenta`() = runBlocking {
+        val id = "33333333-0000-0000-0000-000000000001"
+        val other = "33333333-0000-0000-0000-000000000002"
+        server.seed("apuntes", remoteTxn(id, t0, category = "44444444-4444-4444-4444-444444444444"))
+        server.seed("categorias", remoteCategory(catFood, t0))
+        server.seed("apuntes", remoteTxn(other, t0 + 1))
+
+        pull("categorias", "apuntes")
+
+        assertNotNull(db.transactionDao().getById(other))
+        assertNotNull(db.syncDao().cursor("apuntes"))
+        assertEquals(1, progress().waiting)
+        pull("apuntes")
+        assertEquals(1, progress().waiting)
+
+        server.tables.getValue("apuntes").remove(id)
+        pull("apuntes")
+        assertEquals(0, progress().waiting)
+        assertTrue(db.syncDao().cursorsWithPrefix("wait:apuntes:").isEmpty())
+    }
+
+    @Test fun `cinco rechazos tras una aceptada se guardan y el resto avanza en la siguiente vuelta`() = runBlocking {
+        db.categoryDao().upsert(category())
+        val ids = (1..210).map { "33333333-0000-0000-0000-%012d".format(it) }
+        db.transactionDao().upsertAllForTest(ids.map { txn(it) })
+        server.rejectedIds += ids.subList(1, 6)
+
+        publish()
+
+        assertEquals(195, server.rows("apuntes").size)
+        assertEquals(200, db.syncDao().cursorsWithPrefix("env:apuntes:").size)
+        publish()
+        assertEquals(205, server.rows("apuntes").size)
+        assertEquals("5 rechazos más el corte de la primera vuelta", 6, progress().errors)
     }
 
     @Test fun `la descarga pagina mas de mil filas`() = runBlocking {
@@ -465,7 +516,7 @@ class LedgerSyncRepositoryTest {
         val shown = full.ledgerProgress.first()
         assertTrue(shown.errors > 0)
         assertTrue(shown.lastError!!.contains("envío"))
-        assertFalse(shown.running)
+        assertEquals(LedgerPhase.IDLE, shown.phase)
         assertTrue("un fallo del servicio no deja marcas de rechazo", db.syncDao().cursorsWithPrefix("env:apuntes:").isEmpty())
     }
 
@@ -524,7 +575,6 @@ class LedgerSyncRepositoryTest {
         assertTrue(server.rows("apuntes").isEmpty())
         assertTrue(db.syncDao().cursorsWithPrefix("env:apuntes:").isEmpty())
         assertTrue(progress().lastError!!.contains("apuntes"))
-        assertFalse(progress().running)
     }
 
     @Test fun `recrear una categoria sembrada que estaba marcada usa la hora actual`() = runBlocking {
@@ -542,7 +592,7 @@ class LedgerSyncRepositoryTest {
         assertEquals(t0, back.updatedAt)
     }
 
-    @Test fun `un editado_en con microsegundos se reenvia exacto para que el cambio entre`() = runBlocking {
+    @Test fun `un editado_en con microsegundos se redondea hacia arriba y un cambio local sin cambio de hora entra`() = runBlocking {
         val id = "33333333-0000-0000-0000-000000000001"
         db.categoryDao().upsert(category())
         val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx")
@@ -550,13 +600,21 @@ class LedgerSyncRepositoryTest {
         server.seed("apuntes", remoteTxn(id, t0 + 1_000).put("editado_en", exact))
         pull("categorias", "apuntes")
         val received = db.transactionDao().getById(id)!!
-        assertEquals(t0 + 1_000, received.updatedAt)
+        assertEquals(t0 + 1_001, received.updatedAt)
+        val posts = server.posts.count { it.first == "apuntes" }
+        publish()
+        assertEquals("lo recién recibido no se reenvía", posts, server.posts.count { it.first == "apuntes" })
 
-        // Cambio local sin cambio de hora (como mover la categoría de una fila marcada).
+        // Cambio local sin cambio de hora (como soltar un hijo o mover la categoría de una fila marcada).
         db.transactionDao().upsert(received.copy(description = "cambio local"))
         publish()
-
         assertEquals("cambio local", server.rows("apuntes").getValue(id).getString("descripcion"))
+
+        // Y también tras perder los cursores.
+        db.syncDao().clearCursors()
+        db.transactionDao().upsert(received.copy(description = "otro cambio"))
+        publish()
+        assertEquals("otro cambio", server.rows("apuntes").getValue(id).getString("descripcion"))
     }
 
     @Test fun `una fila en espera se cuenta, tambien una regla sin presupuesto`() = runBlocking {
@@ -571,7 +629,7 @@ class LedgerSyncRepositoryTest {
         pull("categorias", "presupuestos", "presupuesto_categorias", "apuntes")
 
         assertEquals(2, progress().waiting)
-        assertNull(db.syncDao().cursor("presupuesto_categorias"))
+        assertNotNull(db.syncDao().cursor("presupuesto_categorias"))
     }
 
     @Test fun `un tipo de inversion desconocido no descarta la categoria`() = runBlocking {
@@ -609,7 +667,7 @@ class LedgerSyncRepositoryTest {
 
         try { full.synchronize(); fail("Debía propagar el corte") } catch (_: SyncConnectionException) {}
 
-        assertFalse(full.ledgerProgress.first().running)
+        assertEquals(LedgerPhase.IDLE, full.ledgerProgress.first().phase)
     }
 
     private suspend fun com.mipatrimonio.app.data.db.TransactionDao.upsertAllForTest(rows: List<TransactionEntity>) =

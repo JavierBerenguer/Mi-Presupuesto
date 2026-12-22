@@ -39,7 +39,11 @@ internal object LedgerIds {
     private fun nameUuid(text: String) = UUID.nameUUIDFromBytes(text.toByteArray(Charsets.UTF_8)).toString()
 }
 
-/** Regla de conflictos, escrita una sola vez: gana la hora de edición más reciente; el empate lo conserva lo local. */
+/**
+ * Regla de conflictos, escrita una sola vez: gana la hora de edición más reciente; el empate lo conserva lo local.
+ * La hora remota con microsegundos se redondea hacia arriba al ms al recibirla, así que un cambio local posterior sin
+ * cambio de hora queda siempre por encima de lo guardado en el servidor, que es lo que su disparador exige.
+ */
 internal object LedgerConflict {
     fun remoteWins(remoteEditedAt: Long, localEditedAt: Long) = remoteEditedAt > localEditedAt
 }
@@ -52,16 +56,6 @@ internal class LedgerEnv(val profileId: String?, val currencies: Map<String, Str
 
 /** Fila lista para enviar. [key] es el id local (la regla usa `presupuesto|categoría`). */
 internal class LedgerRow(val key: String, val json: JSONObject) {
-    /**
-     * `editado_en` exacto que el servidor guardó (con microsegundos), si coincide con la hora local truncada a ms:
-     * se envía ese texto para que el disparador aplique la cláusula de igualdad en vez de descartar el cambio.
-     * No entra en la huella.
-     */
-    var exactEditedAt: String? = null
-
-    /** Cuerpo que viaja: el JSON con la hora exacta del servidor si procede. */
-    fun wire(): JSONObject = exactEditedAt?.let { JSONObject(json.toString()).put("editado_en", it) } ?: json
-
     /** Huella estable del contenido completo: un cambio en cualquier columna la altera. */
     val hash: String by lazy {
         val canonical = json.keys().asSequence().sorted().joinToString("\n") { "$it=${json.get(it)}" }
