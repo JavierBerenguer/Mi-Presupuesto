@@ -11,13 +11,15 @@ fun interface MarketHttp {
     suspend fun get(url: String): String
 }
 
-class RestrictedMarketHttp : MarketHttp {
+class RestrictedMarketHttp(
+    private val openConnection: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
+) : MarketHttp {
     override suspend fun get(url: String): String = withContext(Dispatchers.IO) {
         val uri = URI(url)
         require(uri.scheme == "https" && uri.host in HOSTS && uri.userInfo == null && uri.port == -1) {
             "Destino de precios no permitido"
         }
-        val connection = uri.toURL().openConnection() as HttpURLConnection
+        val connection = openConnection(uri)
         try {
             connection.requestMethod = "GET"
             connection.instanceFollowRedirects = false

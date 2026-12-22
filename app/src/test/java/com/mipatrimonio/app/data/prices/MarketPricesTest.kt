@@ -40,24 +40,25 @@ class MarketPricesTest {
 
     @Test fun `combina VL con umbral exacto y huecos`() {
         val next = friday.plusDays(3)
-        assertEquals(BigDecimal("1.2345"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.2345")))[friday])
-        assertEquals(BigDecimal("1.234"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.235"), next to BigDecimal("2")))[friday])
-        assertEquals(BigDecimal("2"), combineMorningstar(emptyMap(), mapOf(next to BigDecimal("2")))[next])
+        assertEquals(SourcedPrice(BigDecimal("1.2345"), "yahoo"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.2345")))[friday])
+        assertEquals(SourcedPrice(BigDecimal("1.234"), "morningstar"), combineMorningstar(mapOf(friday to BigDecimal("1.234")), mapOf(friday to BigDecimal("1.235"), next to BigDecimal("2")))[friday])
+        assertEquals(SourcedPrice(BigDecimal("2"), "yahoo"), combineMorningstar(emptyMap(), mapOf(next to BigDecimal("2")))[next])
     }
 
     @Test fun `respaldo prevalece si difiere mas del tres por ciento`() {
         val product = MarketProduct("id", "yahoo", "A", "USD", "B", "EUR")
         val rates = mapOf("USD" to mapOf(friday to BigDecimal("0.9")))
-        assertEquals(BigDecimal("120"), latestQuote(mapOf(friday to BigDecimal("100")), mapOf(friday to BigDecimal("120")), product, rates)?.price)
-        assertEquals("EUR", latestQuote(mapOf(friday to BigDecimal("100")), mapOf(friday to BigDecimal("120")), product, rates)?.currency)
-        assertEquals(BigDecimal("100"), latestQuote(mapOf(friday to BigDecimal("100")), mapOf(friday to BigDecimal("120")), product, emptyMap())?.price)
+        val principal = mapOf(friday to SourcedPrice(BigDecimal("100"), "yahoo"))
+        assertEquals(BigDecimal("120"), latestQuote(principal, mapOf(friday to BigDecimal("120")), product, rates)?.price)
+        assertEquals("EUR", latestQuote(principal, mapOf(friday to BigDecimal("120")), product, rates)?.currency)
+        assertEquals(BigDecimal("100"), latestQuote(principal, mapOf(friday to BigDecimal("120")), product, emptyMap())?.price)
     }
 
     @Test fun `salto aislado se descarta y peniques se guardan en GBP`() {
         val product = MarketProduct("id", "yahoo", "A", "GBp", "B", "GBX")
         val next = friday.plusDays(3)
         val quote = latestQuote(
-            mapOf(friday to BigDecimal("100"), next to BigDecimal("150")),
+            mapOf(friday to SourcedPrice(BigDecimal("100"), "yahoo"), next to SourcedPrice(BigDecimal("150"), "yahoo")),
             mapOf(friday to BigDecimal("100")), product,
             mapOf("GBP" to mapOf(friday to BigDecimal("1.2"), next to BigDecimal("1.2"))),
         )

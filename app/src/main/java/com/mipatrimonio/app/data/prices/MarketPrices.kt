@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class MarketQuote(val date: LocalDate, val price: BigDecimal, val currency: String, val source: String)
+data class SourcedPrice(val price: BigDecimal, val source: String)
 
 data class MarketProduct(
     val id: String,
@@ -68,11 +69,12 @@ fun parseCoinGecko(body: String): Map<LocalDate, BigDecimal> {
     }.toMap()
 }
 
-fun combineMorningstar(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<LocalDate, BigDecimal>): Map<LocalDate, BigDecimal> =
+fun combineMorningstar(morningstar: Map<LocalDate, BigDecimal>, yahoo: Map<LocalDate, BigDecimal>): Map<LocalDate, SourcedPrice> =
     (morningstar.keys + yahoo.keys).associateWith { date ->
         val m = morningstar[date]
         val y = yahoo[date]
-        if (m != null && y != null && (m - y).abs() <= BigDecimal("0.0006")) y else m ?: requireNotNull(y)
+        if (m != null && y != null && (m - y).abs() <= BigDecimal("0.0006")) SourcedPrice(y, "yahoo")
+        else if (m != null) SourcedPrice(m, "morningstar") else SourcedPrice(requireNotNull(y), "yahoo")
     }
 
 fun normalizedCurrency(currency: String): String = if (currency == "GBp" || currency == "GBX") "GBP" else currency.uppercase(Locale.ROOT)
@@ -87,10 +89,10 @@ private fun euroValue(quote: MarketQuote, rates: Map<String, Map<LocalDate, BigD
 }
 
 fun latestQuote(
-    principal: Map<LocalDate, BigDecimal>, backup: Map<LocalDate, BigDecimal>,
+    principal: Map<LocalDate, SourcedPrice>, backup: Map<LocalDate, BigDecimal>,
     product: MarketProduct, rates: Map<String, Map<LocalDate, BigDecimal>>,
 ): MarketQuote? {
-    val mainQuotes = principal.mapValues { (date, price) -> normalizedQuote(date, price, product.currency, product.source) }
+    val mainQuotes = principal.mapValues { (date, value) -> normalizedQuote(date, value.price, product.currency, value.source) }
     val backupQuotes = backup.mapValues { (date, price) -> normalizedQuote(date, price, product.backupCurrency, "yahoo") }
     var lastEuro: BigDecimal? = null
     var latest: MarketQuote? = null
