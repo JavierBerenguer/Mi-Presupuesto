@@ -41,8 +41,9 @@ fun CategoryEntity.toDomain() = Category(
     id, name, parentId, colorArgb, archived, icon,
     investmentKind?.let { value -> runCatching { enumValueOf<com.mipatrimonio.app.domain.model.InvestmentKind>(value) }.getOrNull() },
 )
-fun Category.toEntity(sortOrder: Int = 0) = CategoryEntity(
+fun Category.toEntity(sortOrder: Int = 0, updatedAt: Long = 0) = CategoryEntity(
     id, name, "GASTO", parentId, colorArgb, archived, sortOrder, icon, investmentKind?.name,
+    deletedAt = null, updatedAt = updatedAt,
 )
 
 fun TransactionEntity.toDomain() = Transaction(
@@ -77,11 +78,14 @@ fun BudgetEntity.toDomain(rules: List<BudgetCategoryEntity>) = Budget(
     categoryRules = rules.map { BudgetCategoryRule(it.categoryId, it.includeSubcategories) },
     archived = archived,
 )
-fun Budget.toEntity(createdAt: Long) = BudgetEntity(
+fun Budget.toEntity(createdAt: Long, updatedAt: Long = createdAt) = BudgetEntity(
     id, null, period.name, limitMinor, currency, archived, createdAt, name,
     startDate.toEpochDay(), endDate?.toEpochDay(), alertThresholdPct,
+    deletedAt = null, updatedAt = updatedAt,
 )
-fun Budget.toRuleEntities() = categoryRules.map { BudgetCategoryEntity(id, it.categoryId, it.includeSubcategories) }
+fun Budget.toRuleEntities(updatedAt: Long = 0) = categoryRules.map {
+    BudgetCategoryEntity(id, it.categoryId, it.includeSubcategories, deletedAt = null, updatedAt = updatedAt)
+}
 
 fun RecurringRuleEntity.toDomain() = RecurringRule(
     id = id,

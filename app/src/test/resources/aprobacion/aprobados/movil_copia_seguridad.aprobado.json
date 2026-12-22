@@ -17,7 +17,7 @@
     "txn": 2
   },
   "createdAt": 1765785600000,
-  "dbVersion": 26,
+  "dbVersion": 27,
   "format": "mipatrimonio-backup",
   "formatVersion": 1,
   "settings": {
@@ -157,48 +157,58 @@
         "categoryId": null,
         "createdAt": 1796115600000,
         "currency": "EUR",
+        "deletedAt": null,
         "endEpochDay": null,
         "id": "83000000-0000-0000-0000-000000000001",
         "limitMinor": 50000,
         "name": "Casa y suministros",
         "period": "MENSUAL",
-        "startEpochDay": 20454
+        "startEpochDay": 20454,
+        "updatedAt": 0
       }
     ],
     "budget_category": [
       {
         "budgetId": "83000000-0000-0000-0000-000000000001",
         "categoryId": "80000000-0000-0000-0000-000000000001",
-        "includeSubcategories": true
+        "deletedAt": null,
+        "includeSubcategories": true,
+        "updatedAt": 0
       },
       {
         "budgetId": "83000000-0000-0000-0000-000000000001",
         "categoryId": "80000000-0000-0000-0000-000000000002",
-        "includeSubcategories": false
+        "deletedAt": null,
+        "includeSubcategories": false,
+        "updatedAt": 0
       }
     ],
     "category": [
       {
         "archived": false,
         "colorArgb": 4283215696,
+        "deletedAt": null,
         "icon": "home",
         "id": "80000000-0000-0000-0000-000000000001",
         "investmentKind": null,
         "kind": "GASTO",
         "name": "Hogar",
         "parentId": null,
-        "sortOrder": 1
+        "sortOrder": 1,
+        "updatedAt": 0
       },
       {
         "archived": false,
         "colorArgb": 4283215696,
+        "deletedAt": null,
         "icon": "bolt",
         "id": "80000000-0000-0000-0000-000000000002",
         "investmentKind": null,
         "kind": "GASTO",
         "name": "Suministros",
         "parentId": "80000000-0000-0000-0000-000000000001",
-        "sortOrder": 2
+        "sortOrder": 2,
+        "updatedAt": 0
       }
     ],
     "notification_account_mapping": [],
@@ -212,6 +222,7 @@
       {
         "categoryId": null,
         "createdAt": 1795179600000,
+        "deletedAt": null,
         "description": "Cambio inventado",
         "epochDay": 20777,
         "fromAccountId": "20000000-0000-0000-0000-000000000001",
@@ -229,6 +240,7 @@
         "categoryId": "80000000-0000-0000-0000-000000000001",
         "createdAt": 1796472000000,
         "currency": "EUR",
+        "deletedAt": null,
         "description": "Factura agrupada",
         "epochDay": 20792,
         "groupParentId": null,
@@ -245,6 +257,7 @@
         "categoryId": "80000000-0000-0000-0000-000000000002",
         "createdAt": 1796472000000,
         "currency": "EUR",
+        "deletedAt": null,
         "description": "Electricidad",
         "epochDay": 20792,
         "groupParentId": "81000000-0000-0000-0000-000000000001",
