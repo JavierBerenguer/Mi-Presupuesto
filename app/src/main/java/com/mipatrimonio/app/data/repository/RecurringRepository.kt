@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
+import com.mipatrimonio.app.data.db.insertOrRevive
 import com.mipatrimonio.app.data.db.toDomain
 import com.mipatrimonio.app.data.db.toEntity
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
@@ -143,23 +144,25 @@ class RecurringRepository(
             val now = clock()
             val generatedId = generatedId(rule.id, date)
             val inserted = when (rule.kind) {
-                RecurringKind.GASTO, RecurringKind.INGRESO -> db.transactionDao().insertIfAbsent(
-                    TransactionEntity(
+                RecurringKind.GASTO, RecurringKind.INGRESO -> {
+                    val entity = TransactionEntity(
                         generatedId, rule.kind.name, rule.amountMinor, rule.currency, date.toEpochDay(),
                         rule.accountId, rule.categoryId, rule.description, rule.merchant, "",
                         TransactionSource.RECURRENTE.name, now, now,
-                    ),
-                )
-                RecurringKind.TRANSFERENCIA -> db.transferDao().insertIfAbsent(
-                    TransferEntity(
+                    )
+                    db.transactionDao().insertOrRevive(entity)
+                }
+                RecurringKind.TRANSFERENCIA -> {
+                    val entity = TransferEntity(
                         generatedId, rule.accountId, requireNotNull(rule.destinationAccountId),
                         rule.amountMinor, rule.amountMinor, date.toEpochDay(), rule.description,
                         now, now, rule.categoryId,
-                    ),
-                )
+                    )
+                    db.transferDao().insertOrRevive(entity)
+                }
                 else -> error("Tipo recurrente de inversión en generación local")
             }
-            if (inserted != -1L) created++
+            if (inserted) created++
         }
         dates.lastOrNull()?.let { ruleDao.setLastGenerated(rule.id, it.toEpochDay(), clock()) }
         created
@@ -228,8 +231,9 @@ class RecurringRepository(
 
     private suspend fun deleteGeneratedFrom(ruleId: String, date: LocalDate) {
         val idPrefix = "recurrente:$ruleId:%"
-        db.transactionDao().deleteRecurringFuture(idPrefix, date.toEpochDay())
-        db.transferDao().deleteRecurringFuture(idPrefix, date.toEpochDay())
+        val timestamp = clock()
+        db.transactionDao().markRecurringFutureDeleted(idPrefix, date.toEpochDay(), timestamp)
+        db.transferDao().markRecurringFutureDeleted(idPrefix, date.toEpochDay(), timestamp)
     }
 
     companion object {

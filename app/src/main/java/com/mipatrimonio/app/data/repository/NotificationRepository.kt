@@ -481,7 +481,7 @@ class NotificationRepository(
     private suspend fun roundUpPending(account: com.mipatrimonio.app.domain.model.Account, through: Long): Long =
         RoundUpCalculator.pendingForAccount(
             account = account,
-            transactions = db.transactionDao().getAllForBackup().map { it.toDomain() },
+            transactions = db.transactionDao().getAllLive().map { it.toDomain() },
             records = dao.getAllRecordsForBackup().filter { it.postedAt <= through }.map { it.toDomain() },
             structures = dao.getAllStructuresForBackup().mapNotNull { runCatching { it.toDomain() }.getOrNull() },
         )

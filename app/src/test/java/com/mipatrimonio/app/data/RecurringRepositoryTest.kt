@@ -160,4 +160,42 @@ class RecurringRepositoryTest {
         assertTrue((ledger.transactions.first().map { it.date } + ledger.transfers.first().map { it.date })
             .contains(today.plusMonths(1)))
     }
+
+    @Test
+    fun `editar una orden de gasto conserva sus repeticiones futuras con los valores nuevos`() = runBlocking<Unit> {
+        recurring.saveRule(rule())
+        recurring.generatePending(LocalDate.of(2026, 4, 1))
+        recurring.saveRule(recurring.rules.first().single().copy(amountMinor = 250))
+        recurring.generatePending(LocalDate.of(2026, 4, 1))
+
+        val shown = ledger.transactions.first().sortedBy { it.date }
+        assertEquals(4, shown.size)
+        assertEquals(listOf(100L, 250L, 250L, 250L), shown.map { it.amountMinor })
+        assertTrue(db.transactionDao().getAllIncludingDeleted().all { it.deletedAt == null })
+    }
+
+    @Test
+    fun `editar una transferencia recurrente conserva sus repeticiones futuras con los valores nuevos`() = runBlocking<Unit> {
+        recurring.saveRule(rule(kind = RecurringKind.TRANSFERENCIA))
+        recurring.generatePending(LocalDate.of(2026, 4, 1))
+        recurring.saveRule(recurring.rules.first().single().copy(amountMinor = 250))
+        recurring.generatePending(LocalDate.of(2026, 4, 1))
+
+        val shown = ledger.transfers.first().sortedBy { it.date }
+        assertEquals(4, shown.size)
+        assertEquals(listOf(100L, 250L, 250L, 250L), shown.map { it.fromAmountMinor })
+        assertTrue(db.transferDao().getAllIncludingDeleted().all { it.deletedAt == null })
+    }
+
+    @Test
+    fun `borrar la orden deja sus repeticiones futuras marcadas e invisibles`() = runBlocking<Unit> {
+        recurring.saveRule(rule())
+        recurring.generatePending(LocalDate.of(2026, 4, 1))
+        recurring.deleteRule("r")
+
+        assertEquals(listOf(LocalDate.of(2026, 1, 1)), ledger.transactions.first().map { it.date })
+        val all = db.transactionDao().getAllIncludingDeleted()
+        assertEquals(4, all.size)
+        assertEquals(3, all.count { it.deletedAt != null })
+    }
 }

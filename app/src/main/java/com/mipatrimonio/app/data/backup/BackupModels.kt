@@ -17,7 +17,7 @@ import com.mipatrimonio.app.data.db.TransferEntity
 
 const val BACKUP_FORMAT = "mipatrimonio-backup"
 const val BACKUP_FORMAT_VERSION = 1
-const val BACKUP_DB_VERSION = 26
+const val BACKUP_DB_VERSION = 27
 
 val BACKUP_TABLE_NAMES = listOf(
     "account", "account_balance", "category", "txn", "transfer", "budget", "budget_category",
@@ -60,9 +60,19 @@ data class BackupData(
         "notification_rule" to notificationRules.size,
         "notification_record" to notificationRecords.size,
     )
+
+    /** Lo que ve el usuario: sin lo marcado como borrado (cuentas y saldos, como siempre). */
+    fun visibleCounts(): Map<String, Int> = counts().toMutableMap().apply {
+        put("category", categories.count { it.deletedAt == null })
+        put("txn", transactions.count { it.deletedAt == null })
+        put("transfer", transfers.count { it.deletedAt == null })
+        put("budget", budgets.count { it.deletedAt == null })
+        put("budget_category", budgetCategories.count { it.deletedAt == null })
+    }
 }
 
-data class BackupSummary(val createdAt: Long, val counts: Map<String, Int>)
+/** `counts` es lo que muestra la pantalla (sin lo marcado); `fileCounts`, lo que lleva el archivo. */
+data class BackupSummary(val createdAt: Long, val counts: Map<String, Int>, val fileCounts: Map<String, Int> = counts)
 
 sealed class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class InvalidPasswordOrDamaged(cause: Throwable? = null) :

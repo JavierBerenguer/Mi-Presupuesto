@@ -51,6 +51,23 @@ class TradeRepublicImportRepositoryTest {
         assertEquals(0, repository.execute(repository.plan(preview, "a")).transactions)
     }
 
+    @Test fun `un apunte importado y borrado se reimporta reactivado y el informe coincide con la vista previa`() = runBlocking {
+        val preview = ImportPreview(listOf(cash("same")), emptyList(), emptyList())
+        assertEquals(1, repository.execute(repository.plan(preview, "a")).transactions)
+        val id = TradeRepublicImportPlanner.recordId("same")
+        LedgerRepository(db).deleteTransaction(id)
+        assertEquals(0, db.transactionDao().getAllLive().size)
+
+        val plan = repository.plan(preview, "a")
+        assertEquals(ImportRowStatus.CREATE, plan.rows.single().status)
+        assertEquals(1, repository.execute(plan).transactions)
+
+        val rows = db.transactionDao().getAllIncludingDeleted().filter { it.id == id }
+        assertEquals(1, rows.size)
+        assertEquals(null, rows.single().deletedAt)
+        assertEquals(0, repository.execute(repository.plan(preview, "a")).transactions)
+    }
+
     @Test fun `no duplica lo apuntado a mano y si lo importado`() = runBlocking {
         val day = LocalDate.of(2026, 10, 31)
         fun txn(id: String, source: TransactionSource) = Transaction(
@@ -106,7 +123,7 @@ class TradeRepublicImportRepositoryTest {
         assertEquals(0, report.investmentDividends)
         assertEquals(1, report.failedInvestmentDividends)
         assertEquals(1, report.omittedByReason["Supabase no disponible"])
-        assertEquals(1, db.transactionDao().getAllForBackup().count { it.id == TradeRepublicImportPlanner.recordId("cash-1") })
+        assertEquals(1, db.transactionDao().getAllLive().count { it.id == TradeRepublicImportPlanner.recordId("cash-1") })
     }
 
     private fun dividendRepository(create: suspend (ImportRecord.InvestmentDividend) -> Unit) =

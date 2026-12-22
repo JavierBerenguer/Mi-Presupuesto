@@ -117,7 +117,7 @@ internal data class EscenarioAprobacion(
         private fun categoria(index: Int, j: JSONObject) = CategoryEntity(
             id = j.getString("id"), name = j.getString("nombre"), kind = "GASTO",
             parentId = j.textoNulo("padre_id"), colorArgb = j.getLong("color_argb"),
-            archived = j.getBoolean("archivada"), sortOrder = j.optInt("orden", index),
+            archived = j.getBoolean("archivada"), sortOrder = j.optInt("orden", index), updatedAt = 0,
             icon = j.textoNulo("icono"),
         )
 
@@ -154,11 +154,11 @@ internal data class EscenarioAprobacion(
             createdAt = millis(j.getString("editado_en")), name = j.getString("nombre"),
             startEpochDay = LocalDate.parse(j.getString("fecha_inicio")).toEpochDay(),
             endEpochDay = j.textoNulo("fecha_fin")?.let { LocalDate.parse(it).toEpochDay() },
-            alertThresholdPct = j.getInt("umbral_alerta_porcentaje"),
+            alertThresholdPct = j.getInt("umbral_alerta_porcentaje"), updatedAt = 0,
         )
 
         private fun reglaPresupuesto(j: JSONObject) = BudgetCategoryEntity(
-            j.getString("presupuesto_id"), j.getString("categoria_id"), j.getBoolean("incluye_subcategorias"),
+            j.getString("presupuesto_id"), j.getString("categoria_id"), j.getBoolean("incluye_subcategorias"), updatedAt = 0,
         )
 
         private fun perfil(j: JSONObject) = SyncPerfilEntity(

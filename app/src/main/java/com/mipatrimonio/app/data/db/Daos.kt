@@ -9,27 +9,41 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface AccountDao {
+abstract class AccountDao {
     @Query("SELECT * FROM account ORDER BY id")
-    suspend fun getAllForBackup(): List<AccountEntity>
+    abstract suspend fun getAllForBackup(): List<AccountEntity>
 
     @Query("DELETE FROM account")
-    suspend fun deleteAllForRestore()
+    abstract suspend fun deleteAllForRestore()
 
     @Insert
-    suspend fun insertAllForRestore(entities: List<AccountEntity>)
+    abstract suspend fun insertAllForRestore(entities: List<AccountEntity>)
 
     @Query("SELECT * FROM account WHERE deletedAt IS NULL ORDER BY archived, createdAt")
-    fun observeAll(): Flow<List<AccountEntity>>
+    abstract fun observeAll(): Flow<List<AccountEntity>>
 
     @Query("SELECT * FROM account WHERE id = :id AND deletedAt IS NULL")
-    suspend fun getById(id: String): AccountEntity?
+    abstract suspend fun getById(id: String): AccountEntity?
 
     @Upsert
-    suspend fun upsert(entity: AccountEntity)
+    abstract suspend fun upsert(entity: AccountEntity)
+
+    @Query("DELETE FROM txn WHERE accountId = :accountId AND deletedAt IS NOT NULL")
+    protected abstract suspend fun purgeMarkedTransactions(accountId: String)
+
+    @Query("DELETE FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND deletedAt IS NOT NULL")
+    protected abstract suspend fun purgeMarkedTransfers(accountId: String)
 
     @Query("DELETE FROM account WHERE id = :id")
-    suspend fun deleteById(id: String)
+    protected abstract suspend fun deleteRow(id: String)
+
+    /** Borrado físico de la cuenta: antes purga los apuntes y transferencias ya marcados, que su clave foránea bloquearía. */
+    @Transaction
+    open suspend fun deleteById(id: String) {
+        purgeMarkedTransactions(id)
+        purgeMarkedTransfers(id)
+        deleteRow(id)
+    }
 }
 
 @Dao
@@ -60,8 +74,12 @@ interface AccountBalanceDao {
 
 @Dao
 interface CategoryDao {
+    /** Solo las vivas; la copia de seguridad usa [getAllIncludingDeleted]. */
+    @Query("SELECT * FROM category WHERE deletedAt IS NULL ORDER BY id")
+    suspend fun getAllLive(): List<CategoryEntity>
+
     @Query("SELECT * FROM category ORDER BY id")
-    suspend fun getAllForBackup(): List<CategoryEntity>
+    suspend fun getAllIncludingDeleted(): List<CategoryEntity>
 
     @Query("DELETE FROM category")
     suspend fun deleteAllForRestore()
@@ -69,19 +87,19 @@ interface CategoryDao {
     @Insert
     suspend fun insertAllForRestore(entities: List<CategoryEntity>)
 
-    @Query("SELECT * FROM category ORDER BY kind, sortOrder, name")
+    @Query("SELECT * FROM category WHERE deletedAt IS NULL ORDER BY kind, sortOrder, name")
     fun observeAll(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT COUNT(*) FROM category")
+    @Query("SELECT COUNT(*) FROM category WHERE deletedAt IS NULL")
     suspend fun count(): Int
 
-    @Query("SELECT * FROM category WHERE id IN (:ids)")
+    @Query("SELECT * FROM category WHERE id IN (:ids) AND deletedAt IS NULL")
     suspend fun getByIds(ids: List<String>): List<CategoryEntity>
 
-    @Query("SELECT * FROM category WHERE id = :id")
+    @Query("SELECT * FROM category WHERE id = :id AND deletedAt IS NULL")
     suspend fun getById(id: String): CategoryEntity?
 
-    @Query("SELECT * FROM category WHERE parentId = :parentId ORDER BY sortOrder, name")
+    @Query("SELECT * FROM category WHERE parentId = :parentId AND deletedAt IS NULL ORDER BY sortOrder, name")
     suspend fun getChildren(parentId: String): List<CategoryEntity>
 
     @Upsert
@@ -90,68 +108,109 @@ interface CategoryDao {
     @Upsert
     suspend fun upsertAll(entities: List<CategoryEntity>)
 
-    @Query("DELETE FROM category WHERE id IN (:ids)")
-    suspend fun deleteByIds(ids: List<String>)
+    /** Marca como borradas; el tipo de inversión se limpia para no bloquear el índice único. */
+    @Query("UPDATE category SET deletedAt = :at, updatedAt = :at, investmentKind = NULL WHERE id IN (:ids) AND deletedAt IS NULL")
+    suspend fun markDeleted(ids: List<String>, at: Long)
 }
 
 @Dao
-interface TransactionDao {
+abstract class TransactionDao {
+    /** Solo los vivos; la copia de seguridad usa [getAllIncludingDeleted]. */
+    @Query("SELECT * FROM txn WHERE deletedAt IS NULL ORDER BY id")
+    abstract suspend fun getAllLive(): List<TransactionEntity>
+
     @Query("SELECT * FROM txn ORDER BY id")
-    suspend fun getAllForBackup(): List<TransactionEntity>
+    abstract suspend fun getAllIncludingDeleted(): List<TransactionEntity>
 
     @Query("DELETE FROM txn")
-    suspend fun deleteAllForRestore()
+    abstract suspend fun deleteAllForRestore()
 
     @Insert
-    suspend fun insertAllForRestore(entities: List<TransactionEntity>)
+    abstract suspend fun insertAllForRestore(entities: List<TransactionEntity>)
 
-    @Query("SELECT * FROM txn ORDER BY epochDay DESC, createdAt DESC")
-    fun observeAll(): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM txn WHERE deletedAt IS NULL ORDER BY epochDay DESC, createdAt DESC")
+    abstract fun observeAll(): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM txn WHERE id = :id AND deletedAt IS NULL")
+    abstract suspend fun getById(id: String): TransactionEntity?
+
+    /** Solo para regenerar repeticiones con id determinista: incluye la fila marcada. */
     @Query("SELECT * FROM txn WHERE id = :id")
-    suspend fun getById(id: String): TransactionEntity?
+    abstract suspend fun getByIdIncludingDeleted(id: String): TransactionEntity?
 
-    @Query("SELECT * FROM txn WHERE groupParentId = :parentId ORDER BY epochDay DESC, createdAt DESC")
-    suspend fun getChildren(parentId: String): List<TransactionEntity>
+    @Query("SELECT * FROM txn WHERE groupParentId = :parentId AND deletedAt IS NULL ORDER BY epochDay DESC, createdAt DESC")
+    abstract suspend fun getChildren(parentId: String): List<TransactionEntity>
 
-    @Query("SELECT COUNT(*) FROM txn WHERE groupParentId = :parentId")
-    suspend fun countChildren(parentId: String): Int
+    @Query("SELECT COUNT(*) FROM txn WHERE groupParentId = :parentId AND deletedAt IS NULL")
+    abstract suspend fun countChildren(parentId: String): Int
 
-    @Query("UPDATE txn SET groupParentId = :parentId WHERE id IN (:ids)")
-    suspend fun setGroupParent(ids: List<String>, parentId: String?)
+    @Query("UPDATE txn SET groupParentId = :parentId, updatedAt = :updatedAt WHERE id IN (:ids) AND deletedAt IS NULL")
+    abstract suspend fun setGroupParent(ids: List<String>, parentId: String?, updatedAt: Long)
 
-    @Query("UPDATE txn SET groupParentId = NULL WHERE groupParentId = :parentId")
-    suspend fun clearGroup(parentId: String)
+    /** Suelta también a los hijos marcados; solo los vivos cambian de hora de edición. */
+    @Query("UPDATE txn SET groupParentId = NULL, updatedAt = CASE WHEN deletedAt IS NULL THEN :updatedAt ELSE updatedAt END WHERE groupParentId = :parentId")
+    abstract suspend fun clearGroup(parentId: String, updatedAt: Long)
 
     @Upsert
-    suspend fun upsert(entity: TransactionEntity)
+    abstract suspend fun upsert(entity: TransactionEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfAbsent(entity: TransactionEntity): Long
+    abstract suspend fun insertIfAbsent(entity: TransactionEntity): Long
 
-    @Query("DELETE FROM txn WHERE id = :id")
-    suspend fun delete(id: String)
+    /**
+     * Borrado de usuario de un apunte, en una sola transacción: suelta a sus hijos, anula el registro de
+     * notificación que lo apunta y lo marca (saliendo él mismo de su grupo).
+     */
+    @Transaction
+    open suspend fun markDeleted(id: String, at: Long) = markDeletedAll(listOf(id), at)
 
-    @Query("DELETE FROM txn WHERE id LIKE :idPrefix AND epochDay >= :fromEpochDay")
-    suspend fun deleteRecurringFuture(idPrefix: String, fromEpochDay: Long)
+    /** Igual que [markDeleted] para las repeticiones futuras de una orden permanente. */
+    @Transaction
+    open suspend fun markRecurringFutureDeleted(idPrefix: String, fromEpochDay: Long, at: Long) =
+        markDeletedAll(liveRecurringFutureIds(idPrefix, fromEpochDay), at)
 
-    @Query("SELECT COUNT(*) FROM txn WHERE accountId = :accountId")
-    suspend fun countForAccount(accountId: String): Int
+    private suspend fun markDeletedAll(ids: List<String>, at: Long) {
+        if (ids.isEmpty()) return
+        releaseChildren(ids, at)
+        clearNotificationRecords(ids)
+        markRows(ids, at)
+    }
 
-    @Query("SELECT * FROM txn WHERE accountId = :accountId AND source != 'IMPORTACION' AND epochDay <= :untilEpochDay")
-    suspend fun getNotImportedForAccount(accountId: String, untilEpochDay: Long): List<TransactionEntity>
+    @Query("SELECT id FROM txn WHERE id LIKE :idPrefix AND epochDay >= :fromEpochDay AND deletedAt IS NULL")
+    protected abstract suspend fun liveRecurringFutureIds(idPrefix: String, fromEpochDay: Long): List<String>
 
-    @Query("SELECT COUNT(*) FROM txn WHERE categoryId IN (:categoryIds)")
-    suspend fun countForCategories(categoryIds: List<String>): Int
+    @Query("UPDATE txn SET groupParentId = NULL, updatedAt = CASE WHEN deletedAt IS NULL THEN :at ELSE updatedAt END WHERE groupParentId IN (:parentIds)")
+    protected abstract suspend fun releaseChildren(parentIds: List<String>, at: Long)
 
-    @Query("UPDATE txn SET categoryId = :targetId WHERE categoryId IN (:categoryIds)")
-    suspend fun moveCategories(categoryIds: List<String>, targetId: String?)
+    /** Sustituye el SET_NULL de la clave foránea: el apunte se marca, no se elimina. */
+    @Query("UPDATE notification_record SET transactionId = NULL WHERE transactionId IN (:ids)")
+    protected abstract suspend fun clearNotificationRecords(ids: List<String>)
+
+    @Query("UPDATE txn SET deletedAt = :at, updatedAt = :at, groupParentId = NULL WHERE id IN (:ids) AND deletedAt IS NULL")
+    protected abstract suspend fun markRows(ids: List<String>, at: Long)
+
+    @Query("SELECT COUNT(*) FROM txn WHERE accountId = :accountId AND deletedAt IS NULL")
+    abstract suspend fun countForAccount(accountId: String): Int
+
+    @Query("SELECT * FROM txn WHERE accountId = :accountId AND source != 'IMPORTACION' AND deletedAt IS NULL AND epochDay <= :untilEpochDay")
+    abstract suspend fun getNotImportedForAccount(accountId: String, untilEpochDay: Long): List<TransactionEntity>
+
+    @Query("SELECT COUNT(*) FROM txn WHERE categoryId IN (:categoryIds) AND deletedAt IS NULL")
+    abstract suspend fun countForCategories(categoryIds: List<String>): Int
+
+    /** Mueve también las filas marcadas (siguen existiendo); solo las vivas cambian de hora de edición. */
+    @Query("UPDATE txn SET categoryId = :targetId, updatedAt = CASE WHEN deletedAt IS NULL THEN :updatedAt ELSE updatedAt END WHERE categoryId IN (:categoryIds)")
+    abstract suspend fun moveCategories(categoryIds: List<String>, targetId: String?, updatedAt: Long)
 }
 
 @Dao
 interface TransferDao {
+    /** Solo las vivas; la copia de seguridad usa [getAllIncludingDeleted]. */
+    @Query("SELECT * FROM transfer WHERE deletedAt IS NULL ORDER BY id")
+    suspend fun getAllLive(): List<TransferEntity>
+
     @Query("SELECT * FROM transfer ORDER BY id")
-    suspend fun getAllForBackup(): List<TransferEntity>
+    suspend fun getAllIncludingDeleted(): List<TransferEntity>
 
     @Query("DELETE FROM transfer")
     suspend fun deleteAllForRestore()
@@ -159,11 +218,15 @@ interface TransferDao {
     @Insert
     suspend fun insertAllForRestore(entities: List<TransferEntity>)
 
-    @Query("SELECT * FROM transfer ORDER BY epochDay DESC, createdAt DESC")
+    @Query("SELECT * FROM transfer WHERE deletedAt IS NULL ORDER BY epochDay DESC, createdAt DESC")
     fun observeAll(): Flow<List<TransferEntity>>
 
-    @Query("SELECT * FROM transfer WHERE id = :id")
+    @Query("SELECT * FROM transfer WHERE id = :id AND deletedAt IS NULL")
     suspend fun getById(id: String): TransferEntity?
+
+    /** Solo para regenerar repeticiones con id determinista: incluye la fila marcada. */
+    @Query("SELECT * FROM transfer WHERE id = :id")
+    suspend fun getByIdIncludingDeleted(id: String): TransferEntity?
 
     @Upsert
     suspend fun upsert(entity: TransferEntity)
@@ -171,29 +234,38 @@ interface TransferDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(entity: TransferEntity): Long
 
-    @Query("DELETE FROM transfer WHERE id = :id")
-    suspend fun delete(id: String)
+    @Query("UPDATE transfer SET deletedAt = :at, updatedAt = :at WHERE id = :id AND deletedAt IS NULL")
+    suspend fun markDeleted(id: String, at: Long)
 
-    @Query("DELETE FROM transfer WHERE id LIKE :idPrefix AND epochDay >= :fromEpochDay")
-    suspend fun deleteRecurringFuture(idPrefix: String, fromEpochDay: Long)
+    @Query("UPDATE transfer SET deletedAt = :at, updatedAt = :at WHERE id LIKE :idPrefix AND epochDay >= :fromEpochDay AND deletedAt IS NULL")
+    suspend fun markRecurringFutureDeleted(idPrefix: String, fromEpochDay: Long, at: Long)
 
-    @Query("SELECT COUNT(*) FROM transfer WHERE fromAccountId = :accountId OR toAccountId = :accountId")
+    @Query("SELECT COUNT(*) FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND deletedAt IS NULL")
     suspend fun countForAccount(accountId: String): Int
 
-    @Query("SELECT COUNT(*) FROM transfer WHERE categoryId IN (:categoryIds)")
+    @Query("SELECT COUNT(*) FROM transfer WHERE categoryId IN (:categoryIds) AND deletedAt IS NULL")
     suspend fun countForCategories(categoryIds: List<String>): Int
 
-    @Query("UPDATE transfer SET categoryId = :targetId WHERE categoryId IN (:categoryIds)")
-    suspend fun moveCategories(categoryIds: List<String>, targetId: String?)
+    /** Mueve también las filas marcadas (siguen existiendo); solo las vivas cambian de hora de edición. */
+    @Query("UPDATE transfer SET categoryId = :targetId, updatedAt = CASE WHEN deletedAt IS NULL THEN :updatedAt ELSE updatedAt END WHERE categoryId IN (:categoryIds)")
+    suspend fun moveCategories(categoryIds: List<String>, targetId: String?, updatedAt: Long)
 }
 
 @Dao
 interface BudgetDao {
+    /** Solo los vivos; la copia de seguridad usa [getAllIncludingDeleted]. */
+    @Query("SELECT * FROM budget WHERE deletedAt IS NULL ORDER BY id")
+    suspend fun getAllLive(): List<BudgetEntity>
+
     @Query("SELECT * FROM budget ORDER BY id")
-    suspend fun getAllForBackup(): List<BudgetEntity>
+    suspend fun getAllIncludingDeleted(): List<BudgetEntity>
+
+    /** Solo las vivas; la copia de seguridad usa [getAllRulesIncludingDeleted]. */
+    @Query("SELECT * FROM budget_category WHERE deletedAt IS NULL ORDER BY budgetId, categoryId")
+    suspend fun getAllRulesLive(): List<BudgetCategoryEntity>
 
     @Query("SELECT * FROM budget_category ORDER BY budgetId, categoryId")
-    suspend fun getAllRulesForBackup(): List<BudgetCategoryEntity>
+    suspend fun getAllRulesIncludingDeleted(): List<BudgetCategoryEntity>
 
     @Query("DELETE FROM budget_category")
     suspend fun deleteAllRulesForRestore()
@@ -207,47 +279,52 @@ interface BudgetDao {
     @Insert
     suspend fun insertAllRulesForRestore(entities: List<BudgetCategoryEntity>)
 
-    @Query("SELECT * FROM budget ORDER BY archived, createdAt")
+    @Query("SELECT * FROM budget WHERE deletedAt IS NULL ORDER BY archived, createdAt")
     fun observeAllEntities(): Flow<List<BudgetEntity>>
 
-    @Query("SELECT * FROM budget_category ORDER BY budgetId, categoryId")
+    @Query("SELECT * FROM budget_category WHERE deletedAt IS NULL ORDER BY budgetId, categoryId")
     fun observeAllRules(): Flow<List<BudgetCategoryEntity>>
 
-    @Query("SELECT * FROM budget_category WHERE budgetId = :budgetId")
+    @Query("SELECT * FROM budget_category WHERE budgetId = :budgetId AND deletedAt IS NULL")
     suspend fun getRulesForBudget(budgetId: String): List<BudgetCategoryEntity>
 
-    @Query("SELECT * FROM budget WHERE id = :id")
+    /** Reglas del presupuesto con las marcadas: para decidir qué marcar, reactivar o dejar al guardar. */
+    @Query("SELECT * FROM budget_category WHERE budgetId = :budgetId")
+    suspend fun getRulesForBudgetIncludingDeleted(budgetId: String): List<BudgetCategoryEntity>
+
+    @Query("SELECT * FROM budget WHERE id = :id AND deletedAt IS NULL")
     suspend fun getById(id: String): BudgetEntity?
 
     @Upsert
     suspend fun upsert(entity: BudgetEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertRules(rules: List<BudgetCategoryEntity>)
+    @Upsert
+    suspend fun upsertRules(rules: List<BudgetCategoryEntity>)
 
-    @Query("DELETE FROM budget_category WHERE budgetId = :budgetId")
-    suspend fun deleteRules(budgetId: String)
+    @Query("UPDATE budget_category SET deletedAt = :at, updatedAt = :at WHERE budgetId = :budgetId AND categoryId IN (:categoryIds) AND deletedAt IS NULL")
+    suspend fun markRulesDeleted(budgetId: String, categoryIds: List<String>, at: Long)
 
-    @Query("DELETE FROM budget WHERE id = :id")
-    suspend fun delete(id: String)
+    @Query("UPDATE budget_category SET deletedAt = :at, updatedAt = :at WHERE budgetId = :budgetId AND deletedAt IS NULL")
+    suspend fun markRulesDeletedForBudget(budgetId: String, at: Long)
 
-    @Query("SELECT id FROM budget WHERE categoryId IN (:categoryIds)")
+    @Query("UPDATE budget SET deletedAt = :at, updatedAt = :at WHERE id = :id AND deletedAt IS NULL")
+    suspend fun markDeleted(id: String, at: Long)
+
+    @Query("SELECT id FROM budget WHERE categoryId IN (:categoryIds) AND deletedAt IS NULL")
     suspend fun getIdsForDirectCategories(categoryIds: List<String>): List<String>
 
-    @Query("SELECT DISTINCT budgetId FROM budget_category WHERE categoryId IN (:categoryIds)")
+    @Query("SELECT DISTINCT budgetId FROM budget_category WHERE categoryId IN (:categoryIds) AND deletedAt IS NULL")
     suspend fun getIdsForRuleCategories(categoryIds: List<String>): List<String>
 
-    @Query("UPDATE budget SET categoryId = :targetId WHERE categoryId IN (:categoryIds)")
-    suspend fun moveDirectCategories(categoryIds: List<String>, targetId: String)
+    /** Mueve también los marcados (siguen existiendo); solo los vivos cambian de hora de edición. */
+    @Query("UPDATE budget SET categoryId = :targetId, updatedAt = CASE WHEN deletedAt IS NULL THEN :updatedAt ELSE updatedAt END WHERE categoryId IN (:categoryIds)")
+    suspend fun moveDirectCategories(categoryIds: List<String>, targetId: String, updatedAt: Long)
 
-    @Query("SELECT * FROM budget_category WHERE categoryId IN (:categoryIds)")
+    @Query("SELECT * FROM budget_category WHERE categoryId IN (:categoryIds) AND deletedAt IS NULL")
     suspend fun getRulesForCategories(categoryIds: List<String>): List<BudgetCategoryEntity>
 
-    @Query("DELETE FROM budget_category WHERE categoryId IN (:categoryIds)")
-    suspend fun deleteRulesForCategories(categoryIds: List<String>)
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertRuleIfAbsent(rule: BudgetCategoryEntity): Long
+    @Query("UPDATE budget_category SET deletedAt = :at, updatedAt = :at WHERE categoryId IN (:categoryIds) AND deletedAt IS NULL")
+    suspend fun markRulesForCategoriesDeleted(categoryIds: List<String>, at: Long)
 }
 
 @Dao
@@ -454,6 +531,13 @@ interface NotificationDao {
 
     @Query("DELETE FROM notification_diagnostic")
     suspend fun clearDiagnostics()
+
+    /** Sustituye el SET_NULL de las claves foráneas: la categoría se marca, no se elimina. */
+    @Query("UPDATE notification_structure SET defaultCategoryId = NULL WHERE defaultCategoryId IN (:categoryIds)")
+    suspend fun clearCategoryFromStructures(categoryIds: List<String>)
+
+    @Query("UPDATE notification_rule SET categoryId = NULL WHERE categoryId IN (:categoryIds)")
+    suspend fun clearCategoryFromRules(categoryIds: List<String>)
 }
 
 @Dao

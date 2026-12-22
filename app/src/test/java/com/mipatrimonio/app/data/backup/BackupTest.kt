@@ -196,7 +196,7 @@ class BackupTest {
 
         assertEquals(
             InvestmentKind.entries.toSet(),
-            db.categoryDao().getAllForBackup().mapNotNull { it.investmentKind?.let(InvestmentKind::valueOf) }.toSet(),
+            db.categoryDao().getAllLive().mapNotNull { it.investmentKind?.let(InvestmentKind::valueOf) }.toSet(),
         )
     }
 
@@ -208,7 +208,7 @@ class BackupTest {
 
         repository.restore(BackupJson().decode(BackupJson().encode(repository.export())))
 
-        assertEquals("COMPRA", db.categoryDao().getAllForBackup().single().investmentKind)
+        assertEquals("COMPRA", db.categoryDao().getAllLive().single().investmentKind)
     }
 
     @Test fun `copia v21 restaura campos recurrentes de inversion como nulos`() = runBlocking {
@@ -395,14 +395,14 @@ class BackupTest {
         val (bytes, expected) = sourceService.create(password.toCharArray())
         sourceService.verify(bytes, password.toCharArray(), expected)
         val inspected = sourceService.inspect(bytes, password.toCharArray())
-        val sourceTransactions = db.transactionDao().getAllForBackup().sortedBy { it.id }
+        val sourceTransactions = db.transactionDao().getAllLive().sortedBy { it.id }
 
         val target = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java,
         ).allowMainThreadQueries().build()
         try {
             BackupService(BackupRepository(target, settingsRule.repository, "test")).restore(inspected)
-            assertEquals(sourceTransactions, target.transactionDao().getAllForBackup().sortedBy { it.id })
+            assertEquals(sourceTransactions, target.transactionDao().getAllLive().sortedBy { it.id })
         } finally {
             bytes.fill(0)
             target.close()
