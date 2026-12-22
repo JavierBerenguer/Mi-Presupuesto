@@ -45,7 +45,9 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
             Text(stringResource(R.string.sync_ledger_warning), style = MaterialTheme.typography.bodySmall)
             if (state.ledgerEnabled) {
                 val ledger = state.ledger
-                if (ledger.running) Text(stringResource(R.string.sync_ledger_progress, ledger.table ?: "", ledger.sent))
+                if (ledger.running && ledger.receiving) Text(stringResource(R.string.sync_ledger_receiving, ledger.table ?: ""))
+                else if (ledger.running) Text(stringResource(R.string.sync_ledger_progress, ledger.table ?: "", ledger.sent))
+                if (ledger.waiting > 0) Text(stringResource(R.string.sync_ledger_waiting, ledger.waiting))
                 if (ledger.errors > 0) Text(
                     stringResource(R.string.sync_ledger_errors, ledger.errors, ledger.lastError.orEmpty()),
                     color = MaterialTheme.colorScheme.error,

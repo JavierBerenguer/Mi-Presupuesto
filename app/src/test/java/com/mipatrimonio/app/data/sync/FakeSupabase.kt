@@ -10,7 +10,7 @@ import java.util.Base64
 /**
  * Supabase falso para las tablas del libro. Reproduce lo observable del real:
  * - una sola marca `updated_at` por petición (todas las filas de un lote empatan) y paginación por clave
- *   `and=(or(updated_at.gt.X,and(updated_at.eq.X,id.gt.Y)),or(perfil_id.eq.P,perfil_id.is.null))` con `order`;
+ *   `and=(or(updated_at.gt.X,and(updated_at.eq.X,id.gt.Y)))` con `order`;
  * - el disparador `resolver_conflicto` (editado_en nulo o futuro → ahora; más antiguo → fila descartada; igual con
  *   contenido distinto → ahora) y `tocar_updated_at`, que sube `updated_at` aunque el reenvío sea idéntico;
  * - la clave natural única de `presupuesto_categorias` (409 si otro id repite presupuesto + categoría).
@@ -23,12 +23,16 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
     var cutAtPost: Int? = null
     /** Ids que el servidor rechaza con 400. */
     val rejectedIds = mutableSetOf<String>()
-    /** Si es true, todo POST responde 404 (tablas sin crear). */
-    var missingTables = false
+    /** Tablas sin crear: los GET y/o los POST de las tablas del libro responden 404. */
+    var getMissing = false
+    var postMissing = false
+    /** Si es true, los editado_en que guarda el servidor llevan microsegundos y `+00:00`, como PostgREST. */
+    var postgresTimestamps = false
     /** Peticiones GET recibidas, tal cual. */
     val gets = mutableListOf<String>()
     /** Orden global de las peticiones a tablas (`GET tabla` / `POST tabla`). */
     val events = mutableListOf<String>()
+    private val POSTGRES = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx")
     private val LEDGER = LedgerTable.entries.map { it.remote }.toSet()
     private var tick = 0L
 
@@ -66,18 +70,17 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
 
     private fun get(table: String, params: Map<String, String>, raw: String): SyncHttpResponse {
         events += "GET $table"
+        if (getMissing && table in LEDGER) return SyncHttpResponse(404, """{"message":"relation does not exist"}""")
         if ("and" !in params) return SyncHttpResponse(200, "[]") // tablas que este falso no modela
         gets += raw
         val and = params.getValue("and")
         val key = Regex("""updated_at\.gt\.([^,]+),and\(updated_at\.eq\.[^,]+,id\.gt\.([^)]*)\)""").find(and)!!
         val (afterAt, afterId) = key.groupValues[1] to key.groupValues[2]
-        val profile = Regex("""perfil_id\.eq\.([^,)]+)""").find(and)?.groupValues?.get(1)
         val limit = params.getValue("limit").toInt()
         check(params.getValue("order") == "updated_at.asc,id.asc") { "orden inesperado" }
         val page = rows(table).values.filter {
             val at = it.getString("updated_at")
-            (at > afterAt || (at == afterAt && it.getString("id") > afterId)) &&
-                (profile == null || it.isNull("perfil_id") || !it.has("perfil_id") || it.getString("perfil_id") == profile)
+            at > afterAt || (at == afterAt && it.getString("id") > afterId)
         }.sortedWith(compareBy({ it.getString("updated_at") }, { it.getString("id") })).take(limit)
         return SyncHttpResponse(200, JSONArray(page).toString())
     }
@@ -86,7 +89,7 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
         events += "POST $table"
         if (table !in LEDGER) return SyncHttpResponse(201, "") // el resto de tablas no se modela
         posts += table to JSONArray(body).length()
-        if (missingTables) return SyncHttpResponse(404, """{"message":"relation does not exist"}""")
+        if (postMissing) return SyncHttpResponse(404, """{"message":"relation does not exist"}""")
         if (cutAtPost == posts.size) { cutAtPost = null; posts.removeAt(posts.lastIndex); throw SyncConnectionException("corte") }
         val incoming = JSONArray(body)
         val objects = (0 until incoming.length()).map { incoming.getJSONObject(it) }
@@ -118,7 +121,7 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
             if (edited == previous && !identical) edited = serverNow
             else if (edited.isBefore(previous)) return
         }
-        merged.put("editado_en", edited.toString())
+        merged.put("editado_en", if (postgresTimestamps) POSTGRES.format(edited.atOffset(java.time.ZoneOffset.UTC)) else edited.toString())
         merged.put("updated_at", at) // tocar_updated_at: también en un reenvío idéntico
         store[row.getString("id")] = merged
     }

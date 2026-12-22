@@ -409,7 +409,7 @@ class LedgerRepository(
         if (categoryDao.count() == 0) {
             val now = clock()
             // Hora 0: una categoría sembrada pierde ante cualquier versión del servidor (T-139).
-            categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(updatedAt = 0, sortOrder = i) })
+            categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(updatedAt = seedTime(c.id, now), sortOrder = i) })
         }
     }
 
@@ -422,7 +422,7 @@ class LedgerRepository(
             val existingById = categoryDao.getAllLive().associateBy { it.id }
             if (currentVersion < 2) {
                 val missing = DefaultCategories.all.mapIndexedNotNull { index, category ->
-                    category.takeIf { it.id !in existingById }?.toEntity(updatedAt = 0, sortOrder = index)
+                    category.takeIf { it.id !in existingById }?.toEntity(updatedAt = seedTime(category.id, now), sortOrder = index)
                 }
                 if (missing.isNotEmpty()) categoryDao.upsertAll(missing)
             }
@@ -439,13 +439,20 @@ class LedgerRepository(
         settings.setCategoryCatalogVersion(DefaultCategories.CATALOG_VERSION)
     }
 
+    /**
+     * Hora de una categoría sembrada: 0 si es nueva (pierde ante cualquier versión del servidor); la actual si la
+     * fila existe marcada como borrada, porque recrearla es una edición y con hora 0 perdería ante el borrado.
+     */
+    private suspend fun seedTime(categoryId: String, now: Long): Long =
+        if (db.syncDao().categoryIncludingDeleted(categoryId) != null) now else 0
+
     suspend fun ensureInvestmentCategories() = db.withTransaction {
         val now = clock()
         val initial = categoryDao.getAllLive().map { it.toDomain() }
         var root = investmentRoot(initial)
         if (root == null) {
             root = requireNotNull(DefaultCategories.all.find { it.id == INVESTMENT_ROOT_ID })
-            categoryDao.upsert(root.toEntity(updatedAt = 0))
+            categoryDao.upsert(root.toEntity(updatedAt = seedTime(root.id, now)))
         }
         val markedKinds = categoryDao.getAllLive().mapNotNull { entity ->
             entity.investmentKind?.let { value -> runCatching { enumValueOf<InvestmentKind>(value) }.getOrNull() }
@@ -466,7 +473,7 @@ class LedgerRepository(
                 archived = false,
                 icon = "investment",
             )
-            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = if (selected == null) 0 else now))
+            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = if (selected == null) seedTime(category.id, now) else now))
         }
     }
 

@@ -3,6 +3,7 @@ package com.mipatrimonio.app.data.sync
 import com.mipatrimonio.app.data.db.BudgetCategoryEntity
 import com.mipatrimonio.app.data.db.BudgetEntity
 import com.mipatrimonio.app.data.db.CategoryEntity
+import com.mipatrimonio.app.data.db.LedgerNames
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -15,25 +16,25 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * Traducción determinista de ids locales a los `uuid` de Supabase. Fórmula exacta (para la web, T-140):
- * un id local que ya es un UUID canónico (8-4-4-4-12 hexadecimal) viaja tal cual, en minúsculas; cualquier otro es
- * `UUID.nameUUIDFromBytes("mipatrimonio:<user_id>:<tabla>:<id local>".getBytes(UTF-8))`, es decir MD5 versión 3
- * de Java **sin espacio de nombres** (no `uuid3` de Python, que antepone uno). `<user_id>` es el `sub` de la
- * sesión de Supabase y `<tabla>` es `apuntes`, `transferencias`, `categorias` o `presupuestos`.
+ * Traducción determinista de ids locales a los `uuid` de Supabase (una sola cuenta por base de datos). Fórmula exacta
+ * (para la web, T-140): un id local que ya es un UUID canónico (8-4-4-4-12 hexadecimal) viaja tal cual, en minúsculas;
+ * cualquier otro es `UUID.nameUUIDFromBytes("mipatrimonio:<tabla>:<id local>".getBytes(UTF-8))`, es decir MD5 versión 3
+ * de Java **sin espacio de nombres** (no `uuid3` de Python, que antepone uno). `<tabla>` es `apuntes`,
+ * `transferencias`, `categorias` o `presupuestos`.
  * Id de `presupuesto_categorias`: la misma función sobre
- * `"mipatrimonio:<user_id>:presupuesto_categorias:<uuid del presupuesto>:<uuid de la categoría>"`.
- * Las cuentas siguen con `SyncRepository.accountIdToRemoteId` (sin user_id, ya publicado así).
+ * `"mipatrimonio:presupuesto_categorias:<uuid del presupuesto>:<uuid de la categoría>"`.
+ * Las cuentas siguen con `SyncRepository.accountIdToRemoteId`.
  */
 internal object LedgerIds {
     private val CANONICAL = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
-    fun remote(userId: String, table: LedgerTable, localId: String): String =
-        if (CANONICAL.matches(localId)) localId.lowercase() else nameUuid("mipatrimonio:$userId:${table.remote}:$localId")
+    fun remote(table: LedgerTable, localId: String): String =
+        if (CANONICAL.matches(localId)) localId.lowercase() else nameUuid("mipatrimonio:${table.remote}:$localId")
 
     fun account(localId: String): String = SyncRepository.accountIdToRemoteId(localId)
 
-    fun rule(userId: String, remoteBudgetId: String, remoteCategoryId: String): String =
-        nameUuid("mipatrimonio:$userId:${LedgerNames.REGLAS}:$remoteBudgetId:$remoteCategoryId")
+    fun rule(remoteBudgetId: String, remoteCategoryId: String): String =
+        nameUuid("mipatrimonio:${LedgerNames.REGLAS}:$remoteBudgetId:$remoteCategoryId")
 
     private fun nameUuid(text: String) = UUID.nameUUIDFromBytes(text.toByteArray(Charsets.UTF_8)).toString()
 }
@@ -43,14 +44,24 @@ internal object LedgerConflict {
     fun remoteWins(remoteEditedAt: Long, localEditedAt: Long) = remoteEditedAt > localEditedAt
 }
 
-/** Datos del entorno para construir filas: usuario, perfil activo y divisa de cada cuenta local. */
-internal class LedgerEnv(val userId: String, val profileId: String?, val currencies: Map<String, String>) {
+/** Datos del entorno para construir filas: perfil activo y divisa de cada cuenta local. */
+internal class LedgerEnv(val profileId: String?, val currencies: Map<String, String>) {
     fun currency(accountId: String) = currencies[accountId] ?: "EUR"
-    fun id(table: LedgerTable, localId: String) = LedgerIds.remote(userId, table, localId)
+    fun id(table: LedgerTable, localId: String) = LedgerIds.remote(table, localId)
 }
 
 /** Fila lista para enviar. [key] es el id local (la regla usa `presupuesto|categoría`). */
 internal class LedgerRow(val key: String, val json: JSONObject) {
+    /**
+     * `editado_en` exacto que el servidor guardó (con microsegundos), si coincide con la hora local truncada a ms:
+     * se envía ese texto para que el disparador aplique la cláusula de igualdad en vez de descartar el cambio.
+     * No entra en la huella.
+     */
+    var exactEditedAt: String? = null
+
+    /** Cuerpo que viaja: el JSON con la hora exacta del servidor si procede. */
+    fun wire(): JSONObject = exactEditedAt?.let { JSONObject(json.toString()).put("editado_en", it) } ?: json
+
     /** Huella estable del contenido completo: un cambio en cualquier columna la altera. */
     val hash: String by lazy {
         val canonical = json.keys().asSequence().sorted().joinToString("\n") { "$it=${json.get(it)}" }
@@ -112,7 +123,7 @@ internal object LedgerMapper {
         val category = env.id(LedgerTable.CATEGORIAS, e.categoryId)
         return LedgerRow(
             ruleKey(e.budgetId, e.categoryId),
-            JSONObject().put("id", LedgerIds.rule(env.userId, budget, category))
+            JSONObject().put("id", LedgerIds.rule(budget, category))
                 .put("deleted_at", e.deletedAt?.let(::iso) ?: JSONObject.NULL)
                 .put("editado_en", iso(editedAt(e))).put("editado_por", "movil")
                 .put("presupuesto_id", budget).put("categoria_id", category)

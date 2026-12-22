@@ -82,6 +82,8 @@ class SyncRepository(
         }
         settings.setSyncProfile(null)
         settings.setSyncEmail(null)
+        // Otra cuenta no debe heredar la puerta abierta: el usuario la enciende de nuevo.
+        settings.setSyncLedgerEnabled(false)
         settings.setSyncAccountHistorySupported(false)
         settings.setSyncAccountShareSupported(false)
     }
@@ -110,26 +112,31 @@ class SyncRepository(
         val config = settings.settings.first()
         principalProfile(profiles)?.let { if (it.id != config.syncProfileId) settings.setSyncProfile(it.id) }
         settings.settings.first().syncProfileId?.let { dropStaleAccountRows(it) }
+        // La puerta se comprueba solo aquí: apagada, ni se envían ni se reciben las cinco tablas.
         val ledgerEnabled = settings.settings.first().syncLedgerEnabled
         if (ledgerEnabled) ledgerSync.beginRun()
-        val ledgerReceived = ledgerEnabled && runLedgerStep("recepción") { pullLedger(client) }
-        dao.dropSupersededOutbox()
-        publishAccounts()
-        publishAccountBalances()
-        while (processNextOutbox() == OutboxResult.SENT) Unit
-        // Primero la recepción completa del libro y solo después el envío (también cubre un móvil sin marcas).
-        if (ledgerReceived) runLedgerStep("envío") { publishLedger(client) }
-        if (ledgerEnabled) ledgerSync.endRun()
+        try {
+            val ledgerReceived = ledgerEnabled && runLedgerStep("recepción") { pullLedgerTables(client) }
+            dao.dropSupersededOutbox()
+            publishAccounts()
+            publishAccountBalances()
+            while (processNextOutbox() == OutboxResult.SENT) Unit
+            // Primero la recepción completa del libro y solo después el envío (también cubre un móvil sin marcas).
+            if (ledgerReceived) runLedgerStep("envío") { publishLedgerNow(client) }
+        } finally {
+            if (ledgerEnabled) ledgerSync.endRun() // también tras un corte de red o de sesión
+        }
         settings.setSyncLastSuccessAt(clock())
     }
 
     /** Enciende o apaga la puerta de las tablas del libro (apagada por defecto). Encender no sincroniza por sí solo. */
     suspend fun setLedgerEnabled(enabled: Boolean) = settings.setSyncLedgerEnabled(enabled)
 
-    /** Recibe las cinco tablas del libro en orden: categorías y presupuestos antes que lo que las referencia. */
-    suspend fun pullLedger(client: SyncAuthClient? = null) {
-        if (!settings.settings.first().syncLedgerEnabled) return
-        LedgerTable.entries.forEach { pullTable(it.remote, client) }
+    private suspend fun pullLedgerTables(client: SyncAuthClient) = LedgerTable.entries.forEach { pullLedgerTable(it.remote, client) }
+
+    /** Recibe una tabla del libro (sin comprobar la puerta: lo hace [synchronize]; las pruebas la llaman directamente). */
+    internal suspend fun pullLedgerTable(table: String, client: SyncAuthClient) {
+        ledgerSync.pull(requireNotNull(LedgerTable.byRemote(table)) { "No es una tabla del libro" }, client, ::remoteError)
     }
 
     /**
@@ -137,11 +144,7 @@ class SyncRepository(
      * se reanuda). Las filas rechazadas por el servidor se cuentan y se muestran en [ledgerProgress]; no hacen fallar la
      * sincronización ni se reintentan hasta que la fila cambie.
      */
-    suspend fun publishLedger(client: SyncAuthClient? = null) {
-        if (!settings.settings.first().syncLedgerEnabled) return
-        val authClient = client ?: configuredAuth() ?: throw SyncSessionExpiredException()
-        ledgerSync.push(authClient, ::remoteError)
-    }
+    internal suspend fun publishLedgerNow(client: SyncAuthClient) = ledgerSync.push(client, ::remoteError)
 
     /**
      * Un fallo de las tablas del libro (p. ej. aún sin crear en el servidor) no impide el resto de la sincronización:
@@ -186,7 +189,6 @@ class SyncRepository(
     suspend fun pullTable(table: String, authClient: SyncAuthClient? = null) {
         require(table in PULL_TABLES)
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
-        LedgerTable.byRemote(table)?.let { return ledgerSync.pull(it, client, ::remoteError) }
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
         var greatest = cursor
@@ -684,7 +686,7 @@ class SyncRepository(
     private fun isoToMillis(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()
 
     companion object {
-        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "resumen_cartera", "cuentas_app", "saldos_cuenta") + LedgerTable.entries.map { it.remote }
+        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "resumen_cartera", "cuentas_app", "saldos_cuenta")
         private const val PAGE_SIZE = 1000
         private const val MAX_ATTEMPTS = 10
         private const val EPOCH_CURSOR = "1970-01-01T00:00:00Z"

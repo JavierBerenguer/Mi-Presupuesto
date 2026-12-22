@@ -33,8 +33,8 @@ internal enum class LedgerApply { APPLIED, IGNORED, HELD, SKIPPED }
 
 /** Avance y problemas de las tablas del libro; `errors` suma filas rechazadas, ilegibles y pasos fallidos. */
 data class LedgerProgress(
-    val running: Boolean = false, val table: String? = null, val sent: Int = 0,
-    val errors: Int = 0, val lastError: String? = null,
+    val running: Boolean = false, val receiving: Boolean = false, val table: String? = null, val sent: Int = 0,
+    val errors: Int = 0, val lastError: String? = null, val waiting: Int = 0,
 )
 
 class LedgerSyncException(message: String) : Exception(message)
@@ -62,13 +62,16 @@ internal class LedgerSync(
     private var failures = 0
     private var lastProblem: String? = null
 
-    /** Empieza una vuelta de sincronización: olvida los problemas de la anterior. */
-    fun beginRun() {
-        unreadable = 0; rejected = 0; failures = 0; lastProblem = null
-        state.value = LedgerProgress(running = true)
+    private var waiting = 0
+
+    /** Empieza una vuelta: olvida los problemas de la anterior, salvo las filas ilegibles, que son persistentes. */
+    suspend fun beginRun() {
+        val persisted = marks.allProblems()
+        unreadable = persisted.size; rejected = 0; failures = 0; waiting = 0; lastProblem = persisted.lastOrNull()
+        state.value = LedgerProgress(running = true, receiving = true, errors = unreadable, lastError = lastProblem)
     }
 
-    fun endRun() { state.value = state.value.copy(running = false, table = null) }
+    fun endRun() { state.value = state.value.copy(running = false, receiving = false, table = null) }
 
     /** Un paso entero fallado (p. ej. tablas aún sin crear): se muestra y no impide el resto de la sincronización. */
     fun recordFailure(step: String, message: String) {
@@ -77,58 +80,71 @@ internal class LedgerSync(
     }
 
     private fun publishProblems() {
-        state.value = state.value.copy(errors = unreadable + rejected + failures, lastError = lastProblem)
+        state.value = state.value.copy(errors = unreadable + rejected + failures, lastError = lastProblem, waiting = waiting)
     }
 
-    private suspend fun environment(client: SyncAuthClient) = LedgerEnv(
-        client.userId(),
+    private suspend fun environment() = LedgerEnv(
         settings.settings.first().syncProfileId,
         db.accountDao().getAllForBackup().associate { it.id to it.currency },
     )
 
     // ───────────── Envío ─────────────
 
-    /** Devuelve las filas rechazadas que se conocen (nuevas o de vueltas anteriores). Un corte de red se propaga. */
-    suspend fun push(client: SyncAuthClient, remoteError: (SyncHttpResponse) -> Exception): Int = pushLock.withLock {
-        val env = environment(client)
-        var sent = 0
-        rejected = 0
-        fun report(table: LedgerTable) {
-            state.value = state.value.copy(running = true, table = table.remote, sent = sent)
-            publishProblems()
-        }
-        for (table in LedgerTable.entries) {
-            val known = marks.load(table)
-            val buffer = mutableListOf<Pair<LedgerRow, String>>()
-            var consecutive = 0
-            suspend fun flushRejected() { if (buffer.isNotEmpty()) { marks.saveRejected(table, buffer.toList()); buffer.clear() } }
-            forEachPage(table, env) { rows ->
-                val pending = rows.filter { row ->
-                    val mark = known[row.key]
-                    when {
-                        mark == row.hash -> false
-                        marks.rejection(mark, row) != null -> { rejected++; lastProblem = marks.rejection(mark, row); false }
-                        else -> true
-                    }
-                }
-                pending.chunked(BATCH).forEach { batch ->
-                    postWithFallback(client, table, batch, remoteError).forEach { (row, error) ->
-                        if (error == null) {
-                            marks.saveSent(table, listOf(row)); sent++; consecutive = 0
-                            flushRejected() // el servidor sí acepta filas: los rechazos eran de esas filas, no del servicio
-                        } else {
-                            consecutive++; buffer += row to error; rejected++; lastProblem = error
-                            if (consecutive >= MAX_CONSECUTIVE_ERRORS) throw LedgerSyncException("Supabase rechaza las filas de ${table.remote}: $error")
+    /** Envía lo pendiente por lotes. Un corte de red o de sesión se propaga; los rechazos se cuentan en el progreso. */
+    suspend fun push(client: SyncAuthClient, remoteError: (SyncHttpResponse) -> Exception) {
+        pushLock.withLock {
+            val env = environment()
+            var sent = 0
+            rejected = 0
+            for (table in LedgerTable.entries) {
+                state.value = state.value.copy(running = true, receiving = false, table = table.remote, sent = sent)
+                val known = marks.load(table)
+                val serverTimes = marks.loadServerTimes(table)
+                val buffer = mutableListOf<Pair<LedgerRow, String>>()
+                var consecutive = 0
+                var accepted = false
+                suspend fun flushRejected() { if (buffer.isNotEmpty()) { marks.saveRejected(table, buffer.toList()); buffer.clear() } }
+                try {
+                    forEachPage(table, env) { rows ->
+                        val pending = rows.filter { row ->
+                            val mark = known[row.key]
+                            val rejection = marks.rejection(mark, row)
+                            if (rejection != null) { rejected++; lastProblem = rejection }
+                            mark != row.hash && rejection == null
+                        }
+                        pending.forEach { row -> row.exactEditedAt = serverTimes[row.key]?.takeIf { matchesLocalTime(it, row) } }
+                        pending.chunked(BATCH).forEach { batch ->
+                            postWithFallback(client, table, batch, remoteError).forEach { (row, error) ->
+                                if (error == null) {
+                                    marks.saveSent(table, listOf(row)); sent++; consecutive = 0; accepted = true
+                                    // El servidor acepta filas de esta tabla: los rechazos eran de esas filas, no del servicio.
+                                    flushRejected()
+                                } else {
+                                    consecutive++; buffer += row to error; rejected++; lastProblem = error
+                                    if (consecutive >= MAX_CONSECUTIVE_ERRORS) throw TableAbort("Supabase rechaza las filas de ${table.remote}: $error")
+                                }
+                            }
+                            state.value = state.value.copy(sent = sent); publishProblems()
                         }
                     }
-                    report(table)
+                    // Si ninguna fila de la tabla entró, el rechazo es del servicio y no se marca nada (se reintentará).
+                    if (accepted) flushRejected()
+                } catch (abort: TableAbort) {
+                    recordFailure(table.remote, abort.message.orEmpty()) // solo se corta esta tabla; siguen las demás
                 }
             }
-            flushRejected()
+            state.value = state.value.copy(running = false, table = null, sent = sent)
+            publishProblems()
         }
-        report(LedgerTable.TRANSFERENCIAS)
-        rejected
     }
+
+    private class TableAbort(message: String) : Exception(message)
+
+    /** La hora local (ms) coincide con la del servidor truncada a ms: la fila no cambió de hora desde que se recibió. */
+    private fun matchesLocalTime(serverText: String, row: LedgerRow): Boolean = runCatching {
+        OffsetDateTime.parse(serverText).toInstant().toEpochMilli() ==
+            OffsetDateTime.parse(row.json.getString("editado_en")).toInstant().toEpochMilli()
+    }.getOrDefault(false)
 
     /** Un lote; si el servidor lo rechaza (4xx) se reintenta fila a fila. `null` = aceptada, texto = motivo. */
     private suspend fun postWithFallback(
@@ -136,7 +152,7 @@ internal class LedgerSync(
     ): List<Pair<LedgerRow, String?>> {
         val response = client.authorized(
             SyncHttpRequest(
-                "POST", "/rest/v1/${table.remote}?on_conflict=id", body = JSONArray(batch.map { it.json }).toString(),
+                "POST", "/rest/v1/${table.remote}?on_conflict=id", body = JSONArray(batch.map { it.wire() }).toString(),
                 headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"),
             ),
         )
@@ -183,26 +199,31 @@ internal class LedgerSync(
      * antes de ella y se reintenta en la siguiente vuelta. Una fila ilegible se cuenta y se muestra, y el cursor la pasa.
      */
     suspend fun pull(table: LedgerTable, client: SyncAuthClient, remoteError: (SyncHttpResponse) -> Exception) {
-        val ctx = LedgerPull(db, environment(client))
+        val ctx = LedgerPull(db, environment())
+        state.value = state.value.copy(running = true, receiving = true, table = table.remote)
+        val problems = marks.loadProblems(table).toMutableMap()
         val start = parseCursor(sync.cursor(table.remote)?.ultimoUpdatedAt)
         var last = start
         var safe = start
         var held = false
         do {
-            val response = client.authorized(SyncHttpRequest("GET", pagePath(table, last, ctx.env.profileId)))
+            val response = client.authorized(SyncHttpRequest("GET", pagePath(table, last)))
             if (response.status !in 200..299) throw remoteError(response)
             val rows = JSONArray(response.body)
             db.withTransaction {
                 repeat(rows.length()) { index ->
                     val row = rows.getJSONObject(index)
+                    val id = row.optString("id")
                     when (apply(table, row, ctx)) {
-                        LedgerApply.HELD -> held = true
-                        LedgerApply.SKIPPED -> {
-                            unreadable++; lastProblem = "${table.remote} ${row.optString("id")}: fila ilegible"
-                            publishProblems()
+                        LedgerApply.HELD -> { held = true; waiting++ }
+                        LedgerApply.SKIPPED -> if (problems[id] == null) {
+                            val message = "${table.remote} $id: fila ilegible"
+                            marks.saveProblem(table, id, message); problems[id] = message
+                            unreadable++; lastProblem = message
                         }
-                        else -> Unit
+                        else -> if (problems.remove(id) != null) { marks.clearProblem(table, id); unreadable-- }
                     }
+                    publishProblems()
                     last = row.getString("updated_at") to row.getString("id")
                     if (!held) safe = last
                 }
@@ -216,14 +237,9 @@ internal class LedgerSync(
         return if (parts != null && parts.size == 2) parts[0] to parts[1] else (value ?: EPOCH) to NIL_ID
     }
 
-    private fun pagePath(table: LedgerTable, after: Pair<String, String>, profileId: String?): String {
-        val conditions = buildList {
-            add("or(updated_at.gt.${after.first},and(updated_at.eq.${after.first},id.gt.${after.second}))")
-            // Las filas sin perfil (la web puede no ponerlo) también son del usuario: se reciben.
-            if (table.filtersByProfile && profileId != null) add("or(perfil_id.eq.$profileId,perfil_id.is.null)")
-        }
-        val filter = URLEncoder.encode("(" + conditions.joinToString(",") + ")", "UTF-8")
-        return "/rest/v1/${table.remote}?select=*&and=$filter&order=updated_at.asc,id.asc&limit=$PAGE_SIZE"
+    private fun pagePath(table: LedgerTable, after: Pair<String, String>): String {
+        val keyset = "(or(updated_at.gt.${after.first},and(updated_at.eq.${after.first},id.gt.${after.second})))"
+        return "/rest/v1/${table.remote}?select=*&and=${URLEncoder.encode(keyset, "UTF-8")}&order=updated_at.asc,id.asc&limit=$PAGE_SIZE"
     }
 
     suspend fun apply(table: LedgerTable, row: JSONObject, ctx: LedgerPull): LedgerApply = try {
@@ -255,11 +271,9 @@ internal class LedgerSync(
             Decision.IGNORE -> return LedgerApply.IGNORED
             Decision.DELETE -> {
                 val remoteMs = editedAt(row)
-                // El borrado suelta a los hijos con la hora del borrado: un hijo editado después no baja de hora.
-                val children = sync.liveChildrenOfTransaction(local!!.id)
-                dao.markDeleted(local.id, remoteMs)
-                children.filter { it.updatedAt > remoteMs }.forEach { sync.restoreTransactionUpdatedAt(it.id, it.updatedAt) }
-                return confirm(LedgerTable.APUNTES, ctx) { LedgerMapper.transaction(dao.getByIdIncludingDeleted(local.id)!!, it) }
+                // `markDeleted` suelta a los hijos con MAX(su hora, la del borrado): un hijo editado después no baja de hora.
+                dao.markDeleted(local!!.id, remoteMs)
+                return confirm(LedgerTable.APUNTES, ctx, row) { LedgerMapper.transaction(dao.getByIdIncludingDeleted(local.id)!!, it) }
             }
             Decision.WRITE -> Unit
         }
@@ -278,7 +292,7 @@ internal class LedgerSync(
             groupParentId = row.text("grupo_padre_id")?.let { ctx.transactionId(it) ?: it }, deletedAt = null,
         )
         dao.upsert(entity)
-        return confirm(LedgerTable.APUNTES, ctx) { LedgerMapper.transaction(entity, it) }
+        return confirm(LedgerTable.APUNTES, ctx, row) { LedgerMapper.transaction(entity, it) }
     }
 
     private suspend fun applyTransfer(row: JSONObject, ctx: LedgerPull): LedgerApply {
@@ -288,7 +302,7 @@ internal class LedgerSync(
             Decision.IGNORE -> return LedgerApply.IGNORED
             Decision.DELETE -> {
                 dao.markDeleted(local!!.id, editedAt(row))
-                return confirm(LedgerTable.TRANSFERENCIAS, ctx) { LedgerMapper.transfer(dao.getByIdIncludingDeleted(local.id)!!, it) }
+                return confirm(LedgerTable.TRANSFERENCIAS, ctx, row) { LedgerMapper.transfer(dao.getByIdIncludingDeleted(local.id)!!, it) }
             }
             Decision.WRITE -> Unit
         }
@@ -303,7 +317,7 @@ internal class LedgerSync(
             createdAt = local?.createdAt ?: createdAt(row), updatedAt = editedAt(row), categoryId = category, deletedAt = null,
         )
         dao.upsert(entity)
-        return confirm(LedgerTable.TRANSFERENCIAS, ctx) { LedgerMapper.transfer(entity, it) }
+        return confirm(LedgerTable.TRANSFERENCIAS, ctx, row) { LedgerMapper.transfer(entity, it) }
     }
 
     private suspend fun applyCategory(row: JSONObject, ctx: LedgerPull): LedgerApply {
@@ -313,12 +327,12 @@ internal class LedgerSync(
             Decision.IGNORE -> return LedgerApply.IGNORED
             Decision.DELETE -> {
                 dao.markDeleted(listOf(local!!.id), editedAt(row))
-                return confirm(LedgerTable.CATEGORIAS, ctx) { LedgerMapper.category(sync.categoryIncludingDeleted(local.id)!!, it) }
+                return confirm(LedgerTable.CATEGORIAS, ctx, row) { LedgerMapper.category(sync.categoryIncludingDeleted(local.id)!!, it) }
             }
             Decision.WRITE -> Unit
         }
         val id = local?.id ?: row.getString("id")
-        val kind = row.text("tipo_inversion")?.also { enumValueOf<InvestmentKind>(it) }
+        val kind = row.text("tipo_inversion")?.takeIf { runCatching { enumValueOf<InvestmentKind>(it) }.isSuccess }
             ?.takeIf { sync.otherCategoryWithKindIncludingDeleted(it, id) == null }
         val entity = CategoryEntity(
             id = id, name = row.getString("nombre"), kind = local?.kind ?: "GASTO",
@@ -327,7 +341,7 @@ internal class LedgerSync(
             icon = row.text("icono"), investmentKind = kind, deletedAt = null, updatedAt = editedAt(row),
         )
         dao.upsert(entity)
-        return confirm(LedgerTable.CATEGORIAS, ctx) { LedgerMapper.category(entity, it) }
+        return confirm(LedgerTable.CATEGORIAS, ctx, row) { LedgerMapper.category(entity, it) }
     }
 
     private suspend fun applyBudget(row: JSONObject, ctx: LedgerPull): LedgerApply {
@@ -337,7 +351,7 @@ internal class LedgerSync(
             Decision.IGNORE -> return LedgerApply.IGNORED
             Decision.DELETE -> {
                 dao.markDeleted(local!!.id, editedAt(row))
-                return confirm(LedgerTable.PRESUPUESTOS, ctx) { LedgerMapper.budget(sync.budgetIncludingDeleted(local.id)!!, it) }
+                return confirm(LedgerTable.PRESUPUESTOS, ctx, row) { LedgerMapper.budget(sync.budgetIncludingDeleted(local.id)!!, it) }
             }
             Decision.WRITE -> Unit
         }
@@ -353,7 +367,7 @@ internal class LedgerSync(
             alertThresholdPct = row.optInt("umbral_alerta_porcentaje", 90), deletedAt = null, updatedAt = editedAt(row),
         )
         dao.upsert(entity)
-        return confirm(LedgerTable.PRESUPUESTOS, ctx) { LedgerMapper.budget(entity, it) }
+        return confirm(LedgerTable.PRESUPUESTOS, ctx, row) { LedgerMapper.budget(entity, it) }
     }
 
     private suspend fun applyRule(row: JSONObject, ctx: LedgerPull): LedgerApply {
@@ -370,14 +384,14 @@ internal class LedgerSync(
                 listOf(BudgetCategoryEntity(budgetId, categoryId, row.optBoolean("incluye_subcategorias", false), null, editedAt(row))),
             )
         }
-        return confirm(LedgerTable.REGLAS, ctx) { env ->
+        return confirm(LedgerTable.REGLAS, ctx, row) { env ->
             LedgerMapper.rule(dao.getRulesForBudgetIncludingDeleted(budgetId).first { it.categoryId == categoryId }, env)
         }
     }
 
     /** Guarda la marca de lo recién aplicado: no es un cambio local y no debe reenviarse. */
-    private suspend fun confirm(table: LedgerTable, ctx: LedgerPull, build: suspend (LedgerEnv) -> LedgerRow): LedgerApply {
-        marks.saveSent(table, listOf(build(ctx.env)))
+    private suspend fun confirm(table: LedgerTable, ctx: LedgerPull, row: JSONObject, build: suspend (LedgerEnv) -> LedgerRow): LedgerApply {
+        marks.saveReceived(table, build(ctx.env), row.getString("editado_en"))
         return LedgerApply.APPLIED
     }
 

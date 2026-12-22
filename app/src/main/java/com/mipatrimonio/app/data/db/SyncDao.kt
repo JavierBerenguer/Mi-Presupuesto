@@ -3,7 +3,6 @@ package com.mipatrimonio.app.data.db
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
-import com.mipatrimonio.app.data.sync.LedgerNames
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -33,10 +32,6 @@ interface SyncDao {
     suspend fun transactionsAfterIncludingDeleted(after: String, limit: Int): List<TransactionEntity>
     @Query("SELECT * FROM transfer WHERE id > :after ORDER BY id LIMIT :limit")
     suspend fun transfersAfterIncludingDeleted(after: String, limit: Int): List<TransferEntity>
-    @Query("SELECT * FROM txn WHERE groupParentId = :parentId AND deletedAt IS NULL")
-    suspend fun liveChildrenOfTransaction(parentId: String): List<TransactionEntity>
-    @Query("UPDATE txn SET updatedAt = :at WHERE id = :id AND deletedAt IS NULL")
-    suspend fun restoreTransactionUpdatedAt(id: String, at: Long)
     @Query("SELECT id FROM txn") suspend fun transactionIdsIncludingDeleted(): List<String>
     @Query("SELECT id FROM transfer") suspend fun transferIdsIncludingDeleted(): List<String>
     @Query("SELECT id FROM category") suspend fun categoryIdsIncludingDeleted(): List<String>

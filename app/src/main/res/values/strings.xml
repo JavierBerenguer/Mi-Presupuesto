@@ -20,5 +20,7 @@
     <string name="sync_ledger_switch">Sincronizar apuntes y presupuestos</string>
     <string name="sync_ledger_warning">Al activarlo se recibe todo lo guardado en la nube y después se sube todo el historial de apuntes, transferencias, categorías y presupuestos. Puede tardar. Restaurar una copia lo desactiva.</string>
     <string name="sync_ledger_progress">Enviando %1$s: %2$d filas enviadas</string>
+    <string name="sync_ledger_receiving">Recibiendo %1$s…</string>
+    <string name="sync_ledger_waiting">%1$d filas esperan a datos que aún no han llegado (por ejemplo, su categoría).</string>
     <string name="sync_ledger_errors">Problemas (%1$d). Último: %2$s</string>
 </resources>
