@@ -266,7 +266,7 @@ class BackupViewModel(
                 .onSuccess { data ->
                     restoreData = data
                     mutableState.value = BackupUiState(
-                        restorePreview = BackupSummary(data.createdAt, data.counts()),
+                        restorePreview = BackupSummary(data.createdAt, data.visibleCounts(), data.counts()),
                         showRestoreConfirmation = true,
                     )
                     mutableCloudState.value = mutableCloudState.value.copy(busy = false, operation = null)
@@ -353,7 +353,7 @@ class BackupViewModel(
             }.onSuccess { data ->
                 restoreData = data
                 mutableState.value = BackupUiState(
-                    restorePreview = BackupSummary(data.createdAt, data.counts()),
+                    restorePreview = BackupSummary(data.createdAt, data.visibleCounts(), data.counts()),
                     showRestoreConfirmation = true,
                 )
             }.onFailure(::showError)

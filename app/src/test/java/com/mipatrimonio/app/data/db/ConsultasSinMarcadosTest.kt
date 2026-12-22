@@ -15,21 +15,24 @@ class ConsultasSinMarcadosTest {
         val carpeta = File("src/main/java/com/mipatrimonio/app/data/db")
         assertTrue("No se encuentra ${carpeta.absolutePath}", carpeta.isDirectory)
         var examinadas = 0
-        val infractores = carpeta.listFiles { f -> f.extension == "kt" }.orEmpty().sortedBy { it.name }.flatMap { file ->
+        val infractores = carpeta.walkTopDown().filter { it.extension == "kt" }.sortedBy { it.path }.flatMap { file ->
             val texto = file.readText()
             Regex("""@Query\(""").findAll(texto).mapNotNull { inicio ->
                 val resto = texto.substring(inicio.range.last + 1)
                 val metodo = Regex("""\bfun\s+(\w+)""").find(resto)?.groupValues?.get(1) ?: return@mapNotNull null
                 val sql = resto.substring(0, resto.indexOf("fun $metodo"))
-                val tocaTablas = sql.trimStart().trimStart('"').trimStart().startsWith("SELECT", ignoreCase = true) &&
-                    tablas.containsMatchIn(sql)
+                val limpio = sql.replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), " ")
+                    .replace(Regex("""//[^\n]*"""), " ").trimStart().trimStart('"').trimStart()
+                val escribe = Regex("""^(UPDATE|DELETE|INSERT)\b""", RegexOption.IGNORE_CASE).containsMatchIn(limpio)
+                val tocaTablas = !escribe && tablas.containsMatchIn(sql)
                 if (tocaTablas) examinadas++
-                if (tocaTablas && "deletedAt" !in sql && !metodo.endsWith("IncludingDeleted")) "${file.name}: $metodo" else null
+                val filtra = Regex("""deletedAt\s+IS\s+NULL""", RegexOption.IGNORE_CASE).containsMatchIn(sql)
+                if (tocaTablas && !filtra && !metodo.endsWith("IncludingDeleted")) "${file.name}: $metodo" else null
             }.toList()
-        }
+        }.toList()
         assertTrue("La vigilancia no examinó ninguna consulta ($examinadas)", examinadas > 15)
         assertTrue(
-            "Consultas que leen filas marcadas sin filtrar deletedAt ni llamarse ...IncludingDeleted: $infractores",
+            "Consultas que leen filas marcadas sin `deletedAt IS NULL` ni llamarse ...IncludingDeleted: $infractores",
             infractores.isEmpty(),
         )
     }

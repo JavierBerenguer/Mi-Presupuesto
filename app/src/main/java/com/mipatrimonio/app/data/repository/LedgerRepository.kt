@@ -327,14 +327,7 @@ class LedgerRepository(
     }
 
     suspend fun deleteTransaction(id: String) = db.withTransaction {
-        markTransactionDeleted(id, clock())
-    }
-
-    /** Único camino para borrar un apunte: suelta a sus hijos, anula su registro de notificación y lo marca. */
-    private suspend fun markTransactionDeleted(id: String, at: Long) {
-        transactionDao.clearGroup(id, at)
-        db.notificationDao().clearTransactionFromRecords(id)
-        transactionDao.markDeleted(id, at)
+        transactionDao.markDeleted(id, clock())
     }
 
     private suspend fun validateTransactionGroupChange(transaction: Transaction) {
@@ -413,7 +406,10 @@ class LedgerRepository(
 
     /** Siembra las categorías iniciales una sola vez (identificadores estables). */
     suspend fun seedDefaultCategoriesIfEmpty() = db.withTransaction {
-        if (categoryDao.count() == 0) categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(clock(), i) })
+        if (categoryDao.count() == 0) {
+            val now = clock()
+            categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(updatedAt = now, sortOrder = i) })
+        }
     }
 
     /** Actualiza una sola vez el catálogo predefinido sin alterar categorías del usuario ni historial. */
@@ -425,7 +421,7 @@ class LedgerRepository(
             val existingById = categoryDao.getAllLive().associateBy { it.id }
             if (currentVersion < 2) {
                 val missing = DefaultCategories.all.mapIndexedNotNull { index, category ->
-                    category.takeIf { it.id !in existingById }?.toEntity(now, index)
+                    category.takeIf { it.id !in existingById }?.toEntity(updatedAt = now, sortOrder = index)
                 }
                 if (missing.isNotEmpty()) categoryDao.upsertAll(missing)
             }
@@ -437,7 +433,7 @@ class LedgerRepository(
             DefaultCategories.legacyIds.mapNotNull(existingById::get).forEach { legacy ->
                 if (!legacy.archived) categoryDao.upsert(legacy.copy(archived = true, updatedAt = now))
             }
-            updateRemovedChildrenCategories(existingById)
+            updateRemovedChildrenCategories(existingById, now)
         }
         settings.setCategoryCatalogVersion(DefaultCategories.CATALOG_VERSION)
     }
@@ -473,18 +469,21 @@ class LedgerRepository(
         }
     }
 
-    private suspend fun updateRemovedChildrenCategories(existingById: Map<String, com.mipatrimonio.app.data.db.CategoryEntity>) {
+    private suspend fun updateRemovedChildrenCategories(
+        existingById: Map<String, com.mipatrimonio.app.data.db.CategoryEntity>,
+        now: Long,
+    ) {
         val presentIds = DefaultCategories.removedChildrenIds.filter(existingById::containsKey)
         if (presentIds.isEmpty()) return
         val usage = categoryUsageUnchecked(presentIds)
         if (usage.budgets > 0) {
             presentIds.mapNotNull(existingById::get).forEach { category ->
-                if (!category.archived) categoryDao.upsert(category.copy(archived = true, updatedAt = clock()))
+                if (!category.archived) categoryDao.upsert(category.copy(archived = true, updatedAt = now))
             }
             Log.i("CategoryCatalog", "Actualización v3: categorías infantiles archivadas por uso en presupuestos")
             return
         }
-        retireCategories(presentIds, null, clock())
+        retireCategories(presentIds, null, now)
     }
 
     private fun investmentRoot(categories: List<Category>): Category? =

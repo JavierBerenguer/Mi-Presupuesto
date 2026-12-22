@@ -99,7 +99,7 @@ class BackupBorradosTest {
         db.budgetDao().getAllRulesIncludingDeleted().single().let { assertNull(it.deletedAt); assertEquals(0L, it.updatedAt) }
     }
 
-    @Test fun `los recuentos de la pantalla solo cuentan lo vivo`() = runBlocking {
+    @Test fun `el archivo cuenta todas las filas y la pantalla solo las vivas`() = runBlocking {
         db.accountDao().insertAllForRestore(listOf(AccountEntity("a", "Cuenta", "CORRIENTE", "EUR", 0, false, 1, 1)))
         db.categoryDao().insertAllForRestore(
             listOf(
@@ -113,12 +113,21 @@ class BackupBorradosTest {
                 TransactionEntity("t2", "GASTO", 10, "EUR", 1, "a", "d", "", "", "", "MANUAL", 1, 8, null, 8),
             ),
         )
-        val counts = BackupRepository(db, settingsRule.repository, "test").export().counts()
-        assertEquals(1, counts["category"])
-        assertEquals(1, counts["txn"])
-        assertEquals(1, counts["account"])
-        // El recuento declarado sigue coincidiendo al leer la copia.
-        BackupJson().decode(BackupJson().encode(BackupRepository(db, settingsRule.repository, "test").export()))
-        Unit
+        val repository = BackupRepository(db, settingsRule.repository, "test")
+        val data = repository.export()
+
+        assertEquals(2, data.counts()["category"])
+        assertEquals(2, data.counts()["txn"])
+        assertEquals(1, data.visibleCounts()["category"])
+        assertEquals(1, data.visibleCounts()["txn"])
+        assertEquals(1, data.visibleCounts()["account"])
+
+        val bytes = BackupJson().encode(data)
+        assertEquals(2, JSONObject(bytes.toString(Charsets.UTF_8)).getJSONObject("counts").getInt("txn"))
+        val decoded = BackupJson().decode(bytes)
+        assertEquals(data.counts(), decoded.counts())
+        repository.restore(decoded)
+        assertEquals(2, db.transactionDao().getAllIncludingDeleted().size)
+        assertEquals(1, db.transactionDao().getAllLive().size)
     }
 }

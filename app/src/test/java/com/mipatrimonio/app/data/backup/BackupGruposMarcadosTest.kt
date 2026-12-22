@@ -7,6 +7,11 @@ import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.data.repository.RecurringRepository
+import com.mipatrimonio.app.domain.model.RecurringKind
+import com.mipatrimonio.app.domain.model.RecurringPeriodUnit
+import com.mipatrimonio.app.domain.model.RecurringRule
+import com.mipatrimonio.app.domain.model.ReminderOption
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
@@ -57,6 +62,28 @@ class BackupGruposMarcadosTest {
         ledger.saveTransaction(parent.copy(accountId = "usd", currency = "USD"))
         exportValidateRestore()
         assertEquals("USD", db.transactionDao().getById("P")?.currency)
+    }
+
+    @Test fun `editar una orden con un hijo colgando de su repeticion suelta al hijo y la copia es valida`() = runBlocking {
+        val recurring = RecurringRepository(db, clock = { now++ }, today = { LocalDate.of(2026, 10, 1) })
+        recurring.saveRule(
+            RecurringRule(
+                "r", RecurringKind.GASTO, 100, "EUR", "eur", null, null, "Alquiler", "", LocalDate.of(2026, 10, 1),
+                1, RecurringPeriodUnit.MES, null, ReminderOption.NO, null, null, false, 1, 1,
+            ),
+        )
+        recurring.generatePending(LocalDate.of(2026, 10, 1))
+        val repetition = "recurrente:r:${LocalDate.of(2026, 10, 1).toEpochDay()}"
+        ledger.groupTransactions(repetition, listOf("Q"))
+
+        recurring.saveRule(
+            recurring.rules.first().single().copy(accountId = "usd", currency = "USD"),
+        )
+        exportValidateRestore()
+
+        val child = db.transactionDao().getById("Q")
+        assertNull(child?.groupParentId)
+        assertEquals(null, child?.deletedAt)
     }
 
     private suspend fun exportValidateRestore() {

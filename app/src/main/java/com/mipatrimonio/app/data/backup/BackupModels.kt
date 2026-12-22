@@ -47,12 +47,11 @@ data class BackupData(
     fun counts(): Map<String, Int> = linkedMapOf(
         "account" to accounts.size,
         "account_balance" to accountBalances.size,
-        // Lo marcado como borrado no se cuenta: la pantalla muestra lo mismo que antes de las marcas.
-        "category" to categories.count { it.deletedAt == null },
-        "txn" to transactions.count { it.deletedAt == null },
-        "transfer" to transfers.count { it.deletedAt == null },
-        "budget" to budgets.count { it.deletedAt == null },
-        "budget_category" to budgetCategories.count { it.deletedAt == null },
+        "category" to categories.size,
+        "txn" to transactions.size,
+        "transfer" to transfers.size,
+        "budget" to budgets.size,
+        "budget_category" to budgetCategories.size,
         "recurring_rule" to recurringRules.size,
         "notification_authorization" to authorizations.size,
         "notification_account_mapping" to notificationAccountMappings.size,
@@ -61,9 +60,19 @@ data class BackupData(
         "notification_rule" to notificationRules.size,
         "notification_record" to notificationRecords.size,
     )
+
+    /** Lo que ve el usuario: sin lo marcado como borrado (cuentas y saldos, como siempre). */
+    fun visibleCounts(): Map<String, Int> = counts().toMutableMap().apply {
+        put("category", categories.count { it.deletedAt == null })
+        put("txn", transactions.count { it.deletedAt == null })
+        put("transfer", transfers.count { it.deletedAt == null })
+        put("budget", budgets.count { it.deletedAt == null })
+        put("budget_category", budgetCategories.count { it.deletedAt == null })
+    }
 }
 
-data class BackupSummary(val createdAt: Long, val counts: Map<String, Int>)
+/** `counts` es lo que muestra la pantalla (sin lo marcado); `fileCounts`, lo que lleva el archivo. */
+data class BackupSummary(val createdAt: Long, val counts: Map<String, Int>, val fileCounts: Map<String, Int> = counts)
 
 sealed class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class InvalidPasswordOrDamaged(cause: Throwable? = null) :
