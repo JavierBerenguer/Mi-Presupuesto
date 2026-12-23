@@ -64,6 +64,13 @@ class HomeAggregatorTest {
     private fun budget(id: String, category: String?, limit: Long, period: BudgetPeriod = BudgetPeriod.MENSUAL, currency: String = "EUR") =
         Budget(id, category, period, limit, currency, false)
 
+    @Test fun `Inicio ignora un global vencido incluso si quedan presupuestos por categoria`() {
+        val expired = budget("global", null, 500_00).copy(endDate = today.withDayOfMonth(1).minusDays(1))
+        val active = budget("active", "ocio", 80_00)
+        assertNull(state(budgets = listOf(expired)).budgetRemaining)
+        assertEquals(80_00L, state(budgets = listOf(expired, active)).budgetRemaining?.remainingMinor)
+    }
+
     @Test
     fun `sin cuentas es primer uso`() {
         assertFalse(state(accounts = emptyList()).hasAccounts)
@@ -234,6 +241,12 @@ class HomeAggregatorTest {
 
         assertEquals(0L, summary.gainMinor)
         assertNull(summary.returnRate)
+    }
+
+    @Test fun `un dividendo se reconoce por su tipo aunque el id no tenga prefijo`() {
+        val dividend = tx(INGRESO, 25_00, date = today, id = "abono").copy(investmentKind = InvestmentKind.DIVIDENDO)
+        val ordinary = tx(INGRESO, 40_00, date = today, id = "inversion:otra")
+        assertEquals(25_00L, state(txs = listOf(dividend, ordinary)).returnsThisMonthMinor)
     }
 
     @Test fun `rendimientos coinciden con dividendos de ingresos ponderados y ejecutados`() {

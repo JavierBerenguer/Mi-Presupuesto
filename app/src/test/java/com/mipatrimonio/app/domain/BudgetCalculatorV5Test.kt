@@ -31,14 +31,11 @@ class BudgetCalculatorV5Test {
         val negative = BudgetCalculator.status(selected, transactions, categories, date(), today())
         assertEquals(-10L, negative.spentMinor)
         assertEquals(0, negative.percentage)
-        assertEquals(-10L, BudgetCalculator.matchingTransactions(
-            selected, transactions, categories, negative.range, today(),
-        ).sumOf { if (it.type == GASTO) it.amountMinor else -it.amountMinor })
+        assertEquals(-10L, negative.included.sumOf { if (it.type == GASTO) it.amountMinor else -it.amountMinor })
         val global = budget()
-        assertEquals(5L, BudgetCalculator.status(global, transactions, categories, date(), today()).spentMinor)
-        assertEquals(listOf(5L), BudgetCalculator.matchingTransactions(
-            global, transactions, categories, date()..date().plusDays(30), today(),
-        ).map { it.amountMinor })
+        val globalStatus = BudgetCalculator.status(global, transactions, categories, date(), today())
+        assertEquals(5L, globalStatus.spentMinor)
+        assertEquals(listOf(5L), globalStatus.included.map { it.amountMinor })
     }
 
     @Test fun `global excluye inversiones sin categoria salvo comision`() {
@@ -50,10 +47,9 @@ class BudgetCalculatorV5Test {
         )
         val transactions = InvestmentStats.budgetTransactions(flows, emptyList())
         val global = budget()
-        assertEquals(2L, BudgetCalculator.status(global, transactions, emptyList(), date(), today()).spentMinor)
-        assertEquals(listOf("inversion:fee"), BudgetCalculator.matchingTransactions(
-            global, transactions, emptyList(), date()..date().plusDays(30), today(),
-        ).map { it.id })
+        val globalStatus = BudgetCalculator.status(global, transactions, emptyList(), date(), today())
+        assertEquals(2L, globalStatus.spentMinor)
+        assertEquals(listOf("inversion:fee"), globalStatus.included.map { it.id })
     }
 
     @Test fun `global cuenta un apunte normal en categoria reservada`() {
@@ -61,8 +57,7 @@ class BudgetCalculatorV5Test {
         val transaction = tx(GASTO, 100_00, category = "buy")
         val result = BudgetCalculator.status(budget(), listOf(transaction), listOf(reserved), date(), today())
         assertEquals(100_00L, result.spentMinor)
-        assertEquals(listOf(transaction), BudgetCalculator.matchingTransactions(
-            budget(), listOf(transaction), listOf(reserved), result.range, today()))
+        assertEquals(listOf(transaction), result.included)
     }
 
     @Test fun `un importe que queda en cero por la parte de la cuenta no aparece ni se cuenta`() {
@@ -74,8 +69,7 @@ class BudgetCalculatorV5Test {
         listOf(budget(), budget(rules = listOf(BudgetCategoryRule("parent", false)))).forEach { budget ->
             val result = BudgetCalculator.status(budget, prepared, categories, date(), today())
             assertEquals(5L, result.spentMinor)
-            assertEquals(listOf(expense.id), BudgetCalculator.matchingTransactions(
-                budget, prepared, categories, result.range, today()).map { it.id })
+            assertEquals(listOf(expense.id), result.included.map { it.id })
         }
         val foreign = tx(GASTO, 1, account = "shared", currency = "USD")
         val foreignOnly = BudgetCalculator.prepareTransactions(listOf(foreign), listOf(shared), emptyList(), categories)
@@ -161,6 +155,18 @@ class BudgetCalculatorV5Test {
             listOf(tx(GASTO, 10, category = "child")), listOf(archived, categories[1]), date(), today(),
         )
         assertEquals(10, result.spentMinor)
+    }
+
+    @Test fun `orden reciente primero sin reagrupar las categorias del mismo dia`() {
+        val first = tx(GASTO, 10, category = "parent").copy(id = "a", date = date())
+        val second = first.copy(id = "b", categoryId = "other")
+        val third = first.copy(id = "c")
+        val fee = first.copy(id = "fee", date = date().plusDays(1), investmentKind = InvestmentKind.COMISION)
+        val rules = listOf(BudgetCategoryRule("parent", true), BudgetCategoryRule("other", false))
+        for (candidate in listOf(budget(), budget(rules = rules))) {
+            val result = BudgetCalculator.status(candidate, listOf(first, second, third, fee), categories, date(), today())
+            assertEquals(listOf(fee, first, second, third), result.included)
+        }
     }
 
     private fun date() = LocalDate.of(2026, 3, 1)

@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -104,7 +105,7 @@ fun MiPatrimonioApp(
     ) { padding ->
         AppNavHost(
             navController = navController,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             automationPermissionRequested = automationPermissionRequested,
             onAutomationPermissionRequested = { automationPermissionRequested = true },
         )

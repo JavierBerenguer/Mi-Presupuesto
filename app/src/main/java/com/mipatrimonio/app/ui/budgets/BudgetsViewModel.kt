@@ -5,14 +5,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mipatrimonio.app.data.repository.ArchivedBudgetCategoryException
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.mapInvestmentCashFlows
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.BudgetStatus
-import com.mipatrimonio.app.domain.calc.AccountShare
-import com.mipatrimonio.app.domain.calc.InvestmentStats
 import com.mipatrimonio.app.domain.model.Budget
 import com.mipatrimonio.app.domain.model.BudgetCategoryRule
 import com.mipatrimonio.app.domain.model.BudgetPeriod
@@ -38,10 +37,8 @@ data class BudgetsUiState(
     val categories: List<Category> = emptyList(),
     val baseCurrency: String = "EUR",
     val hideAmounts: Boolean = false,
-    val selectedMonth: YearMonth = YearMonth.now(),
-    val today: LocalDate = LocalDate.now(),
-    val expenseStatistics: MonthlyStatistics = MonthlyStatistics(emptyList(), 0, 0),
-    val incomeStatistics: MonthlyStatistics = MonthlyStatistics(emptyList(), 0, 0),
+    val selectedMonth: YearMonth,
+    val today: LocalDate,
 )
 
 data class BudgetDraft(
@@ -50,10 +47,11 @@ data class BudgetDraft(
     val amount: String = "",
     val currency: String = "EUR",
     val period: BudgetPeriod = BudgetPeriod.MENSUAL,
-    val startDate: LocalDate = YearMonth.now().atDay(1),
+    val startDate: LocalDate,
     val endDate: LocalDate? = null,
     val alertThresholdPct: Int = 90,
     val categoryRules: List<BudgetCategoryRule> = emptyList(),
+    val needsCategories: Boolean = false,
 )
 
 sealed interface BudgetSaveResult {
@@ -63,6 +61,8 @@ sealed interface BudgetSaveResult {
     data object InvalidDates : BudgetSaveResult
     data object MissingUniqueEnd : BudgetSaveResult
     data object InvalidThreshold : BudgetSaveResult
+    data object MissingCategories : BudgetSaveResult
+    data object ArchivedCategory : BudgetSaveResult
     data object Duplicate : BudgetSaveResult
     data class Failure(val message: String?) : BudgetSaveResult
 }
@@ -73,7 +73,7 @@ class BudgetsViewModel(
     private val today: () -> LocalDate = LocalDate::now,
     sync: SyncRepository? = null,
 ) : ViewModel() {
-    private val selectedMonth = MutableStateFlow(YearMonth.now())
+    private val selectedMonth = MutableStateFlow(YearMonth.from(today()))
 
     var draft by mutableStateOf<BudgetDraft?>(null)
         private set
@@ -84,14 +84,6 @@ class BudgetsViewModel(
 
     private val remoteMovements = sync?.movimientos ?: flowOf(emptyList())
     private val remoteProducts = sync?.productos ?: flowOf(emptyList())
-    private val statisticsTransactions = combine(
-        ledger.transactions, ledger.accounts, ledger.categories, remoteMovements,
-    ) { transactions, accounts, categories, movements ->
-        AccountShare.weightedTransactions(
-            transactions + InvestmentStats.statTransactions(mapInvestmentCashFlows(movements, accounts), categories),
-            accounts,
-        )
-    }
     private val budgetTransactions = combine(
         ledger.transactions, ledger.accounts, ledger.categories, remoteMovements, remoteProducts,
     ) { transactions, accounts, categories, movements, products ->
@@ -102,14 +94,9 @@ class BudgetsViewModel(
         )
     }
 
-    private val transactionLists = combine(statisticsTransactions, budgetTransactions) { statistics, budgets ->
-        statistics to budgets
-    }
-
     val uiState: StateFlow<BudgetsUiState> = combine(
-        ledger.budgets, transactionLists, ledger.categories, settings.settings, selectedMonth,
-    ) { budgets, lists, categories, config, month ->
-        val (statistics, transactions) = lists
+        ledger.budgets, budgetTransactions, ledger.categories, settings.settings, selectedMonth,
+    ) { budgets, transactions, categories, config, month ->
         val currentDate = today()
         val statuses = budgets.asSequence()
             .filterNot(Budget::archived)
@@ -126,20 +113,32 @@ class BudgetsViewModel(
             hideAmounts = config.hideAmounts,
             selectedMonth = month,
             today = currentDate,
-            expenseStatistics = monthlyStatistics(
-                statistics, categories, config.baseCurrency, month, StatisticsKind.GASTOS, currentDate,
-            ),
-            incomeStatistics = monthlyStatistics(
-                statistics, categories, config.baseCurrency, month, StatisticsKind.INGRESOS, currentDate,
-            ),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsUiState())
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        BudgetsUiState(selectedMonth = selectedMonth.value, today = today()),
+    )
 
     fun previousMonth() { selectedMonth.value = selectedMonth.value.minusMonths(1) }
     fun nextMonth() { selectedMonth.value = selectedMonth.value.plusMonths(1) }
 
-    fun startDraft(budget: Budget?, baseCurrency: String) {
-        draft = budget?.toDraft() ?: BudgetDraft(currency = baseCurrency)
+    fun startDraft(budget: Budget?, copyName: String? = null) {
+        val state = uiState.value
+        if (budget == null) {
+            draft = BudgetDraft(currency = state.baseCurrency, startDate = today().withDayOfMonth(1))
+            return
+        }
+        val byId = state.categories.associateBy(Category::id)
+        val rules = budget.categoryRules.filter { rule ->
+            val category = byId[rule.categoryId] ?: return@filter false
+            copyName == null || !category.archived
+        }
+        draft = budget.toDraft().copy(
+            id = if (copyName == null) budget.id else null,
+            name = copyName ?: budget.name,
+            categoryRules = rules,
+            needsCategories = budget.categoryRules.isNotEmpty() && rules.isEmpty(),
+        )
     }
 
     fun updateDraft(value: BudgetDraft) { draft = value }
@@ -148,7 +147,11 @@ class BudgetsViewModel(
 
     fun updatePendingRules(rules: List<BudgetCategoryRule>) { pendingRules = rules }
 
-    fun applyCategories() { draft = draft?.copy(categoryRules = pendingRules) }
+    fun applyCategories() {
+        draft = draft?.let {
+            it.copy(categoryRules = pendingRules, needsCategories = it.needsCategories && pendingRules.isEmpty())
+        }
+    }
 
     fun save(draft: BudgetDraft, onResult: (BudgetSaveResult) -> Unit) {
         val state = uiState.value
@@ -158,12 +161,13 @@ class BudgetsViewModel(
         viewModelScope.launch {
             runCatching { ledger.saveBudget(budget) }
                 .onSuccess { onResult(BudgetSaveResult.Success) }
-                .onFailure { onResult(BudgetSaveResult.Failure(it.message)) }
+                .onFailure {
+                    val error = if (it is ArchivedBudgetCategoryException) {
+                        BudgetSaveResult.ArchivedCategory
+                    } else BudgetSaveResult.Failure(it.message)
+                    onResult(error)
+                }
         }
-    }
-
-    fun duplicate(budget: Budget, onResult: (BudgetSaveResult) -> Unit) {
-        save(budget.toDraft().copy(id = null, name = "${budget.name} (copia)"), onResult)
     }
 
     fun setArchived(budget: Budget, archived: Boolean) {
@@ -182,6 +186,7 @@ private fun buildBudget(
     draft: BudgetDraft,
     budgets: List<Budget>,
 ): Pair<BudgetSaveResult?, Budget?> {
+    if (draft.needsCategories) return BudgetSaveResult.MissingCategories to null
     if (draft.name.isBlank()) return BudgetSaveResult.InvalidName to null
     val limit = runCatching { MoneyMath.parse(draft.amount)?.let { MoneyMath.toMinor(it, draft.currency) } }.getOrNull()
     if (limit == null || limit <= 0L) return BudgetSaveResult.InvalidLimit to null

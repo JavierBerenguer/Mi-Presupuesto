@@ -48,7 +48,7 @@ import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.model.Transaction
-import com.mipatrimonio.app.domain.model.InvestmentKind
+import com.mipatrimonio.app.ui.common.label
 import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.CategoryIconBadge
@@ -75,44 +75,51 @@ fun BudgetsScreen(
     var page by rememberSaveable { mutableStateOf(BudgetPage.List) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     if (state.loading) return LoadingBox()
+    val back: () -> Unit = {
+        page = if (page == BudgetPage.Categories) BudgetPage.Form else BudgetPage.List
+    }
+    BackHandler(enabled = page != BudgetPage.List, onBack = back)
+    val draft = viewModel.draft
+    val savedRules = state.budgets.find { it.id == draft?.id }?.categoryRules.orEmpty()
+    val offered = remember(state.categories, savedRules) {
+        offeredBudgetCategories(state.categories, savedRules)
+    }
     when (page) {
         BudgetPage.List -> BudgetList(
             state = state,
             onPrevious = viewModel::previousMonth,
             onNext = viewModel::nextMonth,
-            onNew = { viewModel.startDraft(null, state.baseCurrency); page = BudgetPage.Form },
+            onNew = { viewModel.startDraft(null); page = BudgetPage.Form },
             onOpen = { detailId = it.id; page = BudgetPage.Detail },
         )
-        BudgetPage.Form -> viewModel.draft?.let { draft ->
-            BackHandler { page = BudgetPage.List }
+        BudgetPage.Form -> draft?.let {
             BudgetForm(
                 draft = draft,
                 onDraftChange = viewModel::updateDraft,
-                categories = state.categories,
-                onBack = { page = BudgetPage.List },
+                categories = offered,
+                onBack = back,
                 onCategories = { viewModel.startCategories(); page = BudgetPage.Categories },
                 onSave = { result -> viewModel.save(draft, result) },
             )
         } ?: run { page = BudgetPage.List }
-        BudgetPage.Categories -> viewModel.draft?.let { draft ->
-            BackHandler { page = BudgetPage.Form }
+        BudgetPage.Categories -> draft?.let {
             BudgetCategoryPicker(
                 categories = state.categories,
                 rules = viewModel.pendingRules,
-                savedRules = state.budgets.find { it.id == draft.id }?.categoryRules.orEmpty(),
+                offered = offered,
                 onRulesChange = viewModel::updatePendingRules,
-                onBack = { page = BudgetPage.Form },
+                onBack = back,
                 onDone = { viewModel.applyCategories(); page = BudgetPage.Form },
             )
         } ?: run { page = BudgetPage.List }
         BudgetPage.Detail -> state.budgets.find { it.id == detailId }?.let { budget ->
-            BackHandler { page = BudgetPage.List }
+            val copyName = stringResource(R.string.pres_copy_name, budget.name)
             BudgetDetail(
                 budget = budget,
                 state = state,
-                onBack = { page = BudgetPage.List },
-                onEdit = { viewModel.startDraft(budget, state.baseCurrency); page = BudgetPage.Form },
-                onDuplicate = { viewModel.duplicate(budget) {} },
+                onBack = back,
+                onEdit = { viewModel.startDraft(budget); page = BudgetPage.Form },
+                onDuplicate = { viewModel.startDraft(budget, copyName); page = BudgetPage.Form },
                 onArchive = { viewModel.setArchived(budget, true); page = BudgetPage.List },
                 onDelete = { viewModel.delete(budget); page = BudgetPage.List },
             )
@@ -233,7 +240,11 @@ private fun BudgetForm(
             item {
                 SectionCard(Modifier.clickable(onClick = onCategories)) {
                     Text(stringResource(R.string.pres_categories), style = MaterialTheme.typography.labelLarge)
-                    Text(budgetSelectionLabel(categories, draft.categoryRules))
+                    if (draft.needsCategories) {
+                        Text(stringResource(R.string.pres_categories_unavailable), color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text(budgetSelectionLabel(categories, draft.categoryRules))
+                    }
                 }
             }
             item { Text(stringResource(R.string.pres_income_explanation), style = MaterialTheme.typography.bodySmall) }
@@ -248,6 +259,7 @@ private fun BudgetForm(
             error?.let { item { Text(stringResource(it), color = MaterialTheme.colorScheme.error) } }
         }
         Button(
+            enabled = !draft.needsCategories,
             onClick = {
                 onSave { result ->
                     error = result.errorResource()
@@ -277,11 +289,7 @@ private fun BudgetDetail(
     val history = BudgetCalculator.recentWindows(budget, current.range.endInclusive, 6).map { range ->
         BudgetCalculator.statusForRange(budget, state.transactions, state.categories, range, state.today)
     }
-    val matching = if (current.applies) {
-        BudgetCalculator.matchingTransactions(
-            budget, state.transactions, state.categories, current.range, state.today,
-        )
-    } else emptyList()
+    val matching = current.included
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageHeader(budget.name, onBack)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -352,14 +360,7 @@ private fun movementTitle(transaction: Transaction): String {
     val kind = transaction.investmentKind ?: return transaction.description
         .ifBlank { transaction.merchant }
         .ifBlank { stringResource(if (transaction.type == TransactionType.GASTO) R.string.pres_expense else R.string.pres_income) }
-    val operation = stringResource(
-        when (kind) {
-            InvestmentKind.COMPRA -> R.string.mov_investment_purchase
-            InvestmentKind.VENTA -> R.string.mov_investment_sale
-            InvestmentKind.DIVIDENDO -> R.string.mov_investment_dividend
-            InvestmentKind.COMISION -> R.string.mov_investment_fee
-        },
-    )
+    val operation = kind.label()
     return if (transaction.description.isBlank()) operation
     else stringResource(R.string.mov_investment_title, operation, transaction.description)
 }
@@ -407,6 +408,8 @@ private fun BudgetSaveResult.errorResource(): Int? = when (this) {
     BudgetSaveResult.InvalidDates -> R.string.pres_error_dates
     BudgetSaveResult.MissingUniqueEnd -> R.string.pres_error_unique_end
     BudgetSaveResult.InvalidThreshold -> R.string.pres_error_threshold
+    BudgetSaveResult.MissingCategories -> R.string.pres_categories_unavailable
+    BudgetSaveResult.ArchivedCategory -> R.string.pres_error_archived
     BudgetSaveResult.Duplicate -> R.string.pres_error_duplicate
     is BudgetSaveResult.Failure -> R.string.pres_error_save
 }

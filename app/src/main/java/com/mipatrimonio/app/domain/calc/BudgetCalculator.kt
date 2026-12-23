@@ -26,6 +26,7 @@ data class BudgetStatus(
     val range: ClosedRange<LocalDate>,
     val excludedCount: Int,
     val applies: Boolean = true,
+    val included: List<Transaction> = emptyList(),
 ) {
     /** Solo para componentes gráficos; las decisiones financieras usan [percentage]. */
     val consumedRatio: Double get() = percentage.toDouble() / 100.0
@@ -114,7 +115,8 @@ object BudgetCalculator {
     ): BudgetStatus {
         val (eligible, foreign) = eligibleTransactions(budget, transactions, categories, range, today)
             .partition { it.currency == budget.currency }
-        val spent = netSpent(includedTransactions(budget, eligible, categories))
+        val included = includedTransactions(budget, eligible, categories)
+        val spent = netSpent(included)
         val percentage = percentage(spent, budget.limitMinor)
         val level = when {
             spent > budget.limitMinor -> BudgetLevel.SUPERADO
@@ -123,6 +125,7 @@ object BudgetCalculator {
         }
         return BudgetStatus(
             budget, spent, Math.subtractExact(budget.limitMinor, spent), percentage, level, range, foreign.size,
+            included = included,
         )
     }
 
@@ -145,18 +148,6 @@ object BudgetCalculator {
         return windows.toList().asReversed()
     }
 
-    fun matchingTransactions(
-        budget: Budget,
-        transactions: List<Transaction>,
-        categories: List<Category>,
-        range: ClosedRange<LocalDate>,
-        today: LocalDate,
-    ): List<Transaction> {
-        val eligible = eligibleTransactions(budget, transactions, categories, range, today)
-            .filter { it.currency == budget.currency }
-        return includedTransactions(budget, eligible, categories)
-    }
-
     private fun includedTransactions(
         budget: Budget,
         eligible: List<Transaction>,
@@ -166,9 +157,9 @@ object BudgetCalculator {
         val roots = eligible.mapNotNull(Transaction::categoryId).distinct().associateWith {
             StatsCalculator.rootCategory(it, categories)?.id ?: it
         }
-        return eligible.groupBy { roots[it.categoryId] }.values
-            .filter { netSpent(it) > 0L }
-            .flatten()
+        val spendingRoots = eligible.groupBy { roots[it.categoryId] }
+            .filterValues { netSpent(it) > 0L }.keys
+        return eligible.filter { roots[it.categoryId] in spendingRoots }
             .sortedByDescending(Transaction::date)
     }
 

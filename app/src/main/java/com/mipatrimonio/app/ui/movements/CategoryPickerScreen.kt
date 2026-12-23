@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -418,6 +419,34 @@ private fun UnderlineTabs(
 
 @Composable
 private fun CategoryActionBar(onUnassigned: (() -> Unit)?, onNewCategory: (() -> Unit)?, unassignedLabel: String) {
+    PickerBottomBar {
+        if (onUnassigned != null) {
+            OutlinedButton(
+                onClick = onUnassigned,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Text(unassignedLabel, maxLines = 2, textAlign = TextAlign.Center)
+            }
+        }
+        if (onNewCategory != null) {
+            Button(
+                onClick = onNewCategory,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = null)
+                Text(
+                    stringResource(R.string.aj_new_category),
+                    modifier = Modifier.padding(start = 6.dp),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PickerBottomBar(content: @Composable RowScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().imePadding(),
         color = MaterialTheme.colorScheme.surface,
@@ -428,28 +457,7 @@ private fun CategoryActionBar(onUnassigned: (() -> Unit)?, onNewCategory: (() ->
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (onUnassigned != null) {
-                    OutlinedButton(
-                        onClick = onUnassigned,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Text(unassignedLabel, maxLines = 2, textAlign = TextAlign.Center)
-                    }
-                }
-                if (onNewCategory != null) {
-                    Button(
-                        onClick = onNewCategory,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Text(
-                            stringResource(R.string.aj_new_category),
-                            modifier = Modifier.padding(start = 6.dp),
-                            maxLines = 2,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
+                content()
             }
         }
     }

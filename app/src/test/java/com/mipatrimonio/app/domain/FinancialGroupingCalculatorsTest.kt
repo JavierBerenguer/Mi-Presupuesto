@@ -12,8 +12,6 @@ import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
-import com.mipatrimonio.app.ui.budgets.StatisticsKind
-import com.mipatrimonio.app.ui.budgets.monthlyStatistics
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -38,8 +36,6 @@ class FinancialGroupingCalculatorsTest {
         assertEquals(2000L, StatsCalculator.expenseByCategory(transactions, categories, "EUR", range, parentDate.plusMonths(2)).single().amountMinor)
         val budget = Budget("b", "Comida", 10000, "EUR", BudgetPeriod.MENSUAL, range.start, null, 90, emptyList(), false)
         assertEquals(2000L, BudgetCalculator.status(budget, transactions, categories, parentDate, parentDate.plusMonths(2)).spentMinor)
-        assertEquals(2000L, monthlyStatistics(transactions, categories, "EUR", YearMonth.from(parentDate), StatisticsKind.GASTOS, parentDate.plusMonths(2)).totalMinor)
-        assertEquals(0L, monthlyStatistics(transactions, categories, "EUR", YearMonth.from(childDate), StatisticsKind.INGRESOS, childDate.plusMonths(1)).totalMinor)
     }
 
     @Test fun `saldo conserva caja aunque los apuntes esten agrupados`() {

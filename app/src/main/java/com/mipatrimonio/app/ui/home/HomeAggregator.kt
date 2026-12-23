@@ -113,8 +113,9 @@ fun budgetRemaining(
     today: LocalDate,
 ): BudgetRemaining? {
     val monthly = budgets.filter { !it.archived && it.period == BudgetPeriod.MENSUAL && it.currency == baseCurrency }
-    if (monthly.isEmpty()) return null
     val statuses = monthly.map { BudgetCalculator.status(it, transactions, categories, today, today) }
+        .filter { it.applies }
+    if (statuses.isEmpty()) return null
     val global = statuses.firstOrNull { it.budget.categoryRules.isEmpty() }
     val remaining = global?.remainingMinor ?: statuses.fold(0L) { sum, status ->
         Math.addExact(sum, status.remainingMinor)
@@ -204,9 +205,7 @@ fun buildHomeState(
     val monthInvestments = InvestmentStats.breakdownMinor(
         investmentCashFlows, StatsCalculator.monthRange(thisMonth), includedAccountIds,
     )
-    val dividendIds = investmentCashFlows.asSequence().filter { it.kind == InvestmentKind.DIVIDENDO }
-        .map { "inversion:${it.id}" }.toSet()
-    val dividendTransactions = statisticsTransactions.filter { it.id in dividendIds }
+    val dividendTransactions = statisticsTransactions.filter { it.investmentKind == InvestmentKind.DIVIDENDO }
     val monthReturns = StatsCalculator.totals(
         dividendTransactions, baseCurrency, StatsCalculator.monthRange(thisMonth), today, categories,
     ).incomeMinor

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
@@ -67,7 +68,7 @@ class BudgetsScreenTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val restoration by lazy { StateRestorationTester(compose) }
-    private val today = LocalDate.now()
+    private val today = LocalDate.of(2026, 3, 15)
     private lateinit var db: AppDatabase
     private lateinit var ledger: LedgerRepository
 
@@ -211,7 +212,7 @@ class BudgetsScreenTest {
         show()
         compose.onNodeWithText("Salidas").performClick()
         listOf(
-            "Cena", "Ocio › Restaurante", "−100,00 €", "Bizum de Ana", "+40,00 €",
+            "85,00 € de 200,00 €", "Cena", "Ocio › Restaurante", "−100,00 €", "Bizum de Ana", "+40,00 €",
             "Compra · Fondo mundial", "Inversiones › Compra", "−25,00 €",
         ).forEach { scrollTo(it); compose.onNodeWithText(it).assertIsDisplayed() }
 
@@ -229,6 +230,35 @@ class BudgetsScreenTest {
         waitUntil { compose.onAllNodesWithText("Quedan 240,00 €").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Ha entrado más de lo que ha salido en este presupuesto.").assertIsDisplayed()
         compose.onNodeWithText("0 %").assertIsDisplayed()
+    }
+
+    @Test fun `duplicar con la unica categoria archivada exige elegir antes de guardar`() {
+        saveBudget("Salidas", listOf(BudgetCategoryRule("vieja", false)))
+        runBlocking { ledger.saveCategory(category("vieja", "Discoteca", "ocio").copy(archived = true)) }
+        show()
+        compose.onNodeWithText("Salidas").performClick()
+        scrollTo("Duplicar")
+        compose.onNodeWithText("Duplicar").performClick()
+        name().assertTextContains("Salidas (copia)")
+        compose.onNodeWithText("Guardar").assertIsNotEnabled()
+        compose.onNodeWithText("Las categorías originales", substring = true).assertIsDisplayed()
+        openPicker()
+        row("Casa").performClick()
+        compose.onNodeWithText("Aceptar").performClick()
+        compose.onNodeWithText("Guardar").performClick()
+        val copy = awaitBudget { it.name == "Salidas (copia)" }
+        assertEquals(listOf(BudgetCategoryRule("casa", true)), copy.categoryRules)
+    }
+
+    @Test fun `una hija marcada de principal archivada se ve y se puede desmarcar`() {
+        saveBudget("Salidas", listOf(BudgetCategoryRule("cine", false)))
+        runBlocking { db.categoryDao().upsert(category("ocio", "Ocio").copy(archived = true).toEntity(updatedAt = 2)) }
+        show()
+        openForm("Salidas")
+        openPicker()
+        assertEquals(ToggleableState.On, stateOf("Cine (Ocio)"))
+        row("Cine (Ocio)").performClick()
+        assertEquals(ToggleableState.Off, stateOf("Cine (Ocio)"))
     }
 
     private fun show() {
