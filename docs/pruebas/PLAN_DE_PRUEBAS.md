@@ -235,5 +235,14 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AF4. Al elegir categorías, marca una principal entera, quita una subcategoría y busca otra. Con el teclado abierto, los botones quedan pegados a él, sin hueco.
 - [ ] AF5. **Duplicar** abre el formulario con la copia; no se crea hasta que guardas.
 
+## AG. Aspecto nuevo de la app: Inicio e Inversiones (T-160, con la próxima versión)
+
+- [ ] AG1. Recorre **Inicio** e **Inversiones** en claro y en oscuro (Más › Ajustes): todo se lee bien y las cifras son las de antes.
+- [ ] AG2. En los gráficos de evolución, pulsa y arrastra: sale el importe de cada fecha. El eje ya no empieza en cero, para que se note la evolución.
+- [ ] AG3. **Inversiones › Composición:** cambia entre cuadrados y anillo, y entre Productos y Tipos. Al pulsar un cuadrado salen su importe y su porcentaje.
+- [ ] AG4. Pulsa el **ojo** en Inicio: no queda ningún importe a la vista.
+- [ ] AG5. Abre un formulario de apunte y uno de operación: los selectores (Gasto, Ingreso… y Compra, Venta…) se ven enteros y marcan la opción elegida.
+- [ ] AG6. Con la letra del teléfono en grande, ninguna cifra sale cortada.
+
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*
