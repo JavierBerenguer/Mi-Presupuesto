@@ -14,6 +14,8 @@ data class PortfolioProduct(
     val id: String, val name: String, val type: String, val valueMinor: Long,
     val contributedMinor: Long, val gainMinor: Long, val returnRate: BigDecimal,
     val irr: BigDecimal?, val units: BigDecimal, val priceMinor: Long?, val weight: BigDecimal,
+    /** Precio sin redondear a céntimos, para lo que cotiza muy barato. */
+    val price: BigDecimal? = priceMinor?.let { BigDecimal.valueOf(it, 2) },
 ) {
     val hasUnknownContributed: Boolean get() = valueMinor > 0L && contributedMinor <= 0L
 }
@@ -63,7 +65,7 @@ object PortfolioSummaryParser {
                 value.moneyMinor("aportado"), value.moneyMinor("ganancia"), value.decimal("rentabilidad"),
                 value.nullableDecimal("tir"), value.decimal("unidades"),
                 value.nullableDecimal("precio")?.let { MoneyMath.toMinor(it, "EUR") },
-                weight(productValue, portfolioValue),
+                weight(productValue, portfolioValue), value.nullableDecimal("precio"),
             )
         }
         val excludedByClass = excludedProducts.groupBy { it.getString("tipo") }
@@ -132,7 +134,8 @@ object PortfolioSummaryParser {
                         item.moneyMinor("realizado"),
                     ),
                     classes = classes, products = products,
-                    history = series?.validHistory(series.optJSONArray("fechas") ?: wholeSeries?.optJSONArray("fechas")),
+                    history = series?.validHistory(series.optJSONArray("fechas") ?: wholeSeries?.optJSONArray("fechas"))
+                        ?.dropWhile { it.investmentMinor == 0L }, // Antes de la primera compra no hay curva.
                 ),
             )
         }

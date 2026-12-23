@@ -70,6 +70,21 @@ class PortfolioRevaluationTest {
         assertSame(other, result.portfolios[1].summary)
     }
 
+    @Test fun `las partes de un producto siguen sumando el total`() {
+        val product = summary.products.single()
+        val parts = listOf("0.7", "1.3").map { units ->
+            val value = BigDecimal(units).multiply(BigDecimal(5_00)).toLong()
+            Portfolio(units, summary.copy(
+                total = summary.total.copy(valueMinor = value), history = null,
+                products = listOf(product.copy(units = BigDecimal(units), valueMinor = value)),
+            ))
+        }
+        val result = revalue(summary.copy(portfolios = parts), listOf(price(value = "6.55")), zone)
+        assertEquals(13_10L, result.total.valueMinor)
+        assertEquals(13_10.0, result.portfolios.sumOf { it.summary.total.valueMinor }.toDouble(), 1.0)
+        assertEquals("6.55", result.portfolios[0].summary.products.single().price?.toPlainString())
+    }
+
     @Test fun `historico ausente sigue ausente tras revalorizar`() {
         val result = revalue(summary.copy(history = null), listOf(price()), zone)
         assertEquals(12_00L, result.total.valueMinor)

@@ -51,12 +51,13 @@ class PortfolioSummaryParserTest {
         assertEquals("8", first.products.single().units.toPlainString())
         assertEquals("Fondo", first.products.single().name)
         assertEquals("1", first.products.single().weight.stripTrailingZeros().toPlainString())
-        assertEquals(listOf(9_000L, 10_000L), first.history?.map { it.investmentMinor })
+        assertEquals(listOf(10_000L), first.history?.map { it.investmentMinor })
         val second = summary.portfolios[1].summary
         assertEquals(0L, second.total.contributedMinor)
         assertTrue(second.products.single().hasUnknownContributed)
         assertEquals(listOf(2_345L), second.history?.map { it.investmentMinor })
         assertEquals(12_345L, summary.total.valueMinor)
+        assertEquals("1.234", first.products.single().price?.toPlainString())
     }
 
     @Test fun `carteras ausentes o ilegibles no impiden ver el total`() {
@@ -75,7 +76,7 @@ class PortfolioSummaryParserTest {
             "serie":{"fechas":["2026-01-01","2026-01-02"],"inversion":[90,123.45]},
             "carteras":[
               {"nombre":"Trade Republic","valor":100,"aportado":90,"ganancia":10,"rentabilidad":0.1111,"tir":0.1,"realizado":2,
-               "porClase":[{"clase":"fondo","valor":100}],"serie":{"inversion":[90,100]},
+               "porClase":[{"clase":"fondo","valor":100}],"serie":{"inversion":[0,100]},
                "productos":[{"id":"p1","unidades":8,"valor":100,"aportado":90,"ganancia":10}]},
               {"nombre":"Neverless","valor":23.45,"aportado":null,"ganancia":null,"rentabilidad":null,"tir":null,"realizado":0,
                "porClase":[{"clase":"fondo","valor":23.45}],"serie":{"fechas":["2026-01-02"],"inversion":[23.45]},

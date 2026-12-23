@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -126,6 +127,15 @@ class CapturasAspectoTest {
     @Test fun inversionesCarteraOscuro() = capturePortfolio("Inversiones_cartera_oscuro", portfolio = "Neverless")
 
     @Test fun inversionesCarteraClaro() = capturePortfolio("Inversiones_cartera_claro", dark = false, portfolio = "Trade Republic")
+
+    @Test fun inversionesPestanasEligenCartera() {
+        val chosen = mutableListOf<String?>()
+        capturePortfolio("Inversiones_pestanas", portfolio = "Neverless", onSelectPortfolio = { chosen += it }) {
+            compose.onNodeWithText("Neverless").assertIsSelected()
+            listOf("Todas", "Trade Republic", "Neverless", "Equito").forEach { compose.onNodeWithText(it).performScrollTo().performClick() }
+        }
+        assertEquals(listOf(null, "Trade Republic", "Neverless", "Equito"), chosen)
+    }
 
     @Test fun inversionesImportarExportar() {
         var calls = ""
@@ -309,6 +319,7 @@ class CapturasAspectoTest {
         loss: Boolean = false,
         withInvestments: Boolean = true,
         portfolio: String? = null,
+        onSelectPortfolio: (String?) -> Unit = {},
         onImportTradeRepublic: () -> Unit = {},
         onImportNeverless: () -> Unit = {},
         onExport: () -> Unit = {},
@@ -323,7 +334,7 @@ class CapturasAspectoTest {
             portfolio = portfolio,
         ).let { it.copy(evolution = buildPortfolioEvolution(it.shown?.history, Period.ANIO, today)) }
         capture(name, dark, fontScale, Destino.Cartera, before) {
-            PortfolioContent(state, {}, {}, {}, {}, {}, {}, {}, onImportTradeRepublic, onImportNeverless, onExport)
+            PortfolioContent(state, {}, {}, {}, {}, {}, {}, onSelectPortfolio, onImportTradeRepublic, onImportNeverless, onExport)
         }
     }
 

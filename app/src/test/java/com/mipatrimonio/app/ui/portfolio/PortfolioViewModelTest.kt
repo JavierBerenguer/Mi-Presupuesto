@@ -80,21 +80,30 @@ class PortfolioViewModelTest {
     }
 
     @Test fun `exportar guarda lo que se ve y avisa si falla`() = runTest {
-        val gateway = FakeGateway(true).apply { summary.value = PortfolioSummaryParser.parse(VALID_JSON) }
+        val base = (PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success).summary
+        val part = base.copy(products = base.products.map { it.copy(units = BigDecimal("0.5")) })
+        val gateway = FakeGateway(true).apply { summary.value = PortfolioSummaryResult.Success(base.copy(portfolios = listOf(Portfolio("Equito", part)))) }
         var written: String? = null
         val results = mutableListOf<Boolean>()
         val viewModel = PortfolioViewModel(gateway, ledger, files = object : CsvExportFileAccess {
             override suspend fun write(uri: Uri, bytes: ByteArray) { written = bytes.decodeToString() }
         })
-        viewModel.uiState.first { !it.loading }
-        viewModel.exportPositions(Uri.EMPTY) { results += it }
-        assertTrue(written.orEmpty().contains("\"Fondo\";\"fondo\""))
+        // Sin esperar a la pantalla: es lo que ocurre si Android recrea la app con el selector abierto.
+        results += export(viewModel, null)
+        assertTrue(written.orEmpty().contains("\"Fondo\";\"fondo\";\"Equito\";1;"))
+        results += export(viewModel, "Equito")
+        assertTrue(written.orEmpty().contains("\"Fondo\";\"fondo\";\"Equito\";0,5;"))
         val failing = PortfolioViewModel(gateway, ledger, files = object : CsvExportFileAccess {
             override suspend fun write(uri: Uri, bytes: ByteArray) = throw IllegalStateException("sin espacio")
         })
-        failing.uiState.first { !it.loading }
-        failing.exportPositions(Uri.EMPTY) { results += it }
-        assertEquals(listOf(true, false), results)
+        results += export(failing, null)
+        assertEquals(listOf(true, true, false), results)
+    }
+
+    private suspend fun export(viewModel: PortfolioViewModel, portfolio: String?): Boolean {
+        val saved = CompletableDeferred<Boolean>()
+        viewModel.exportPositions(Uri.EMPTY, portfolio) { saved.complete(it) }
+        return saved.await()
     }
 
     @Test fun `guardar compra llama al gateway con los datos validados`() = runTest {

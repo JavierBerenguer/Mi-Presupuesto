@@ -29,6 +29,15 @@ class PositionsCsvTest {
         assertEquals(listOf("\"Fondo \"\"A\"\"\";\"fondo\";\"TR\";1;5;5;7,5;7,5;2,5;50;100"), rows)
     }
 
+    @Test fun `precio con seis decimales y sin la cartera donde ya se vendio`() {
+        val sold = fund.copy(units = BigDecimal.ZERO, valueMinor = 0, contributedMinor = 0, gainMinor = 0)
+        val cheap = fund.copy(price = BigDecimal("0.0043"))
+        val held = Portfolio("Neverless", summary(listOf(cheap)))
+        fun row(vararg portfolios: Portfolio) = positionsCsv(summary(listOf(cheap)).copy(portfolios = portfolios.toList()), null).split("\r\n")[1]
+        assertEquals("\"Fondo \"\"A\"\"\";\"fondo\";\"Neverless\";2;10;5;15;0,0043;5;50;75", row(Portfolio("TR", summary(listOf(sold))), held))
+        assertTrue(row(Portfolio("TR", summary(listOf(sold)))).contains(";\"TR\";"))
+    }
+
     private fun product(id: String, name: String, value: Long, contributed: Long, units: String, rate: String, weight: String) = PortfolioProduct(
         id, name, "fondo", value, contributed, if (contributed == 0L) 0L else value - contributed, BigDecimal(rate), null, BigDecimal(units), 7_50, BigDecimal(weight),
     )

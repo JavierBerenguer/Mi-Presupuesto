@@ -10,7 +10,8 @@ internal fun PortfolioSummary.productsByValue() = products.sortedByDescending(Po
 
 /** Posiciones de la cartera [portfolio] (o de todas) para abrir en una hoja de cálculo, como las exporta el escritorio. */
 internal fun positionsCsv(whole: PortfolioSummary, portfolio: String?): String {
-    val shown = whole.portfolios.firstOrNull { it.name == portfolio }?.summary ?: whole
+    val chosen = whole.portfolios.firstOrNull { it.name == portfolio }
+    val shown = chosen?.summary ?: whole
     val currency = " (${whole.currency})"
     val header = listOf(
         "Producto", "Tipo", "Cartera", "Unidades", "Inversión$currency", "Precio medio$currency", "Valor de mercado$currency",
@@ -20,11 +21,11 @@ internal fun positionsCsv(whole: PortfolioSummary, portfolio: String?): String {
         val contributed = product.contributedMinor.takeUnless { product.hasUnknownContributed }
         listOf(
             product.name, product.type,
-            portfolio ?: whole.portfolioNames(product.id),
+            chosen?.name ?: whole.portfolioNames(product.id),
             product.units.setScale(8, RoundingMode.HALF_UP),
             contributed?.let(::euros),
             contributed?.takeIf { it > 0 && product.units.signum() > 0 }?.let { euros(it).divide(product.units, 6, RoundingMode.HALF_UP) },
-            euros(product.valueMinor), product.priceMinor?.let(::euros),
+            euros(product.valueMinor), product.price?.setScale(6, RoundingMode.HALF_UP),
             contributed?.let { euros(product.gainMinor) }, contributed?.takeIf { it > 0 }?.let { hundredths(product.returnRate) },
             hundredths(product.weight),
         )
@@ -33,7 +34,9 @@ internal fun positionsCsv(whole: PortfolioSummary, portfolio: String?): String {
 }
 
 private fun PortfolioSummary.portfolioNames(productId: String): String {
-    val names = portfolios.filter { part -> part.summary.products.any { it.id == productId } }.map { it.name }
+    val parts = portfolios.mapNotNull { part -> part.summary.products.firstOrNull { it.id == productId }?.let { part.name to it } }
+    // Donde ya se vendió todo no cuenta, salvo que se haya vendido en todas.
+    val names = parts.filter { (_, held) -> held.units.signum() > 0 || held.valueMinor > 0L }.ifEmpty { parts }.map { it.first }
     return if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " y " + names.last()
 }
 

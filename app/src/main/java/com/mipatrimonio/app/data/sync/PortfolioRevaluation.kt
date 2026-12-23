@@ -41,7 +41,7 @@ fun revaluePortfolio(
         val updated = product.copy(
             valueMinor = newValue, gainMinor = gain,
             returnRate = if (product.contributedMinor > 0) rate(gain, product.contributedMinor) else product.returnRate,
-            priceMinor = MoneyMath.toMinor(price.euro, "EUR"),
+            priceMinor = MoneyMath.toMinor(price.euro, "EUR"), price = price.euro,
         )
         ProductUpdate(updated, delta, price.row.clase.trim().ifEmpty { "Otros" }, price)
     }

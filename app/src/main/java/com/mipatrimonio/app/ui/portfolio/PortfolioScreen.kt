@@ -140,8 +140,9 @@ fun PortfolioScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var buying by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var exporting by rememberSaveable { mutableStateOf<String?>(null) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) viewModel.exportPositions(uri) { saved ->
+        if (uri != null) viewModel.exportPositions(uri, exporting) { saved ->
             Toast.makeText(context, if (saved) R.string.cartera_exported else R.string.cartera_export_failed, Toast.LENGTH_LONG).show()
         }
     }
@@ -151,7 +152,10 @@ fun PortfolioScreen(
         onSelectPortfolio = viewModel::selectPortfolio,
         onImportTradeRepublic = onImportTradeRepublic,
         onImportNeverless = onImportNeverless,
-        onExport = { exporter.launch("posiciones-${LocalDate.now()}.csv") },
+        onExport = {
+            exporting = state.portfolio
+            exporter.launch("posiciones-${LocalDate.now()}.csv")
+        },
     )
     if (buying) InvestmentMovementDialog(requireAccount = false, onDismiss = {
         buying = false
@@ -202,7 +206,7 @@ internal fun PortfolioContent(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(stringResource(R.string.cartera_title), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     MainAmount(MoneyMath.format(summary.total.valueMinor, summary.currency))
-                                    if (summary.total.contributedMinor > 0L) VariationBadge(
+                                    if (state.portfolio == null || summary.total.contributedMinor > 0L) VariationBadge(
                                         summary.total.gainMinor,
                                         stringResource(R.string.cartera_gain_pair, MoneyMath.format(summary.total.gainMinor, summary.currency), signedPercent(summary.total.returnRate)),
                                     )
@@ -247,7 +251,7 @@ internal fun PortfolioContent(
                                 PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport)
                                 summary.productsByValue().forEach { product ->
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                                    ProductRow(product, summary.currency, colors.product(product.id)) { onOpenProduct(product.id) }
+                                    ProductRow(product, summary.currency, colors.product(product.id), state.portfolio != null) { onOpenProduct(product.id) }
                                 }
                             }
                         }
@@ -437,7 +441,7 @@ private fun PortfolioMetrics(summary: PortfolioSummary) {
 }
 
 @Composable
-private fun ProductRow(product: PortfolioProduct, currency: String, color: Color, onClick: () -> Unit) {
+private fun ProductRow(product: PortfolioProduct, currency: String, color: Color, inPortfolio: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp).height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -445,7 +449,7 @@ private fun ProductRow(product: PortfolioProduct, currency: String, color: Color
         Box(Modifier.width(5.dp).fillMaxHeight().background(color, RoundedCornerShape(3.dp)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(product.name, style = MaterialTheme.typography.titleMedium)
-            SecondaryText(stringResource(R.string.cartera_type_and_weight, product.type, percent(product.weight)))
+            SecondaryText(stringResource(if (inPortfolio) R.string.cartera_type_and_portfolio_weight else R.string.cartera_type_and_weight, product.type, percent(product.weight)))
             SecondaryText(stringResource(R.string.cartera_units_value, formatDecimal(product.units, UNIT_DECIMALS)))
             SecondaryText(
                 if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)

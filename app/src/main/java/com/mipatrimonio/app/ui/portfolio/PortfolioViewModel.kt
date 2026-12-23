@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -201,16 +202,14 @@ class PortfolioViewModel(
 
     fun selectPortfolio(name: String?) { portfolio.value = name }
 
-    /** Guarda en [uri] las posiciones que se están viendo; [onDone] recibe si se han guardado. */
-    fun exportPositions(uri: Uri, onDone: (Boolean) -> Unit) {
-        val state = uiState.value
-        val whole = state.summary
-        val store = files
-        if (whole == null || store == null) { onDone(false); return }
+    /** Guarda en [uri] las posiciones de [portfolio] (nulo, todas); [onDone] recibe si se han guardado. */
+    fun exportPositions(uri: Uri, portfolio: String?, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             val saved = try {
-                store.write(uri, positionsCsv(whole, state.portfolio).toByteArray())
-                true
+                // Al volver del selector de archivos, Android puede haber recreado la app: se espera a los datos.
+                val whole = uiState.first { !it.loading }.summary
+                if (whole != null) files?.write(uri, positionsCsv(whole, portfolio).toByteArray())
+                whole != null && files != null
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
             onDone(saved)
         }
