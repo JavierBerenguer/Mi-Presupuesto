@@ -1,0 +1,434 @@
+[
+  {
+    "nombre": "Categorías, grupos y comisión en febrero",
+    "mes": "2026-02",
+    "hoy": "2026-02-20",
+    "cuentas_app": [
+      {
+        "id": "entera",
+        "nombre": "Cuenta íntegra",
+        "moneda": "EUR",
+        "parte_patrimonio": 10000
+      },
+      {
+        "id": "media",
+        "nombre": "Cuenta compartida",
+        "moneda": "EUR",
+        "parte_patrimonio": 5000
+      },
+      {
+        "id": "dolares",
+        "nombre": "Cuenta dólares",
+        "moneda": "USD",
+        "parte_patrimonio": 10000
+      }
+    ],
+    "categorias": [
+      {
+        "id": "hogar",
+        "nombre": "Hogar",
+        "padre_id": null
+      },
+      {
+        "id": "hija",
+        "nombre": "Hija",
+        "padre_id": "hogar"
+      },
+      {
+        "id": "nieta",
+        "nombre": "Nieta",
+        "padre_id": "hija"
+      },
+      {
+        "id": "comision",
+        "nombre": "Comisión",
+        "padre_id": null,
+        "tipo_inversion": "COMISION"
+      }
+    ],
+    "presupuestos": [
+      {
+        "id": "reglas",
+        "nombre": "Hogar",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-01-31",
+        "fecha_fin": null,
+        "limite": "20.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90,
+        "archivado": false
+      },
+      {
+        "id": "todos",
+        "nombre": "Todos los gastos",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-02-01",
+        "fecha_fin": null,
+        "limite": "32.50",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 100,
+        "archivado": false
+      },
+      {
+        "id": "cero",
+        "nombre": "Sin límite",
+        "periodo": "UNICO",
+        "fecha_inicio": "2026-02-01",
+        "fecha_fin": "2026-02-28",
+        "limite": "0.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90,
+        "archivado": false
+      },
+      {
+        "id": "archivo",
+        "nombre": "Archivado",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-02-01",
+        "fecha_fin": null,
+        "limite": "1.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90,
+        "archivado": true
+      },
+      {
+        "id": "borrado",
+        "nombre": "Borrado",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-02-01",
+        "fecha_fin": null,
+        "limite": "1.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90,
+        "deleted_at": "2026-02-01"
+      },
+      {
+        "id": "pasado",
+        "nombre": "Pasado",
+        "periodo": "UNICO",
+        "fecha_inicio": "2026-01-01",
+        "fecha_fin": "2026-01-31",
+        "limite": "1.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      },
+      {
+        "id": "futuro",
+        "nombre": "Futuro",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-03-01",
+        "fecha_fin": null,
+        "limite": "1.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      }
+    ],
+    "presupuesto_categorias": [
+      {
+        "id": "r1",
+        "presupuesto_id": "reglas",
+        "categoria_id": "hogar",
+        "incluye_subcategorias": true
+      },
+      {
+        "id": "r2",
+        "presupuesto_id": "reglas",
+        "categoria_id": "nieta",
+        "incluye_subcategorias": false,
+        "deleted_at": "2026-02-01"
+      },
+      {
+        "id": "r3",
+        "presupuesto_id": "borrado",
+        "categoria_id": "hogar",
+        "incluye_subcategorias": true
+      }
+    ],
+    "apuntes": [
+      {
+        "id": "exacta",
+        "tipo": "GASTO",
+        "importe": "5.00",
+        "fecha": "2026-02-05",
+        "cuenta_id": "entera",
+        "categoria_id": "hogar",
+        "moneda": "EUR"
+      },
+      {
+        "id": "directa",
+        "tipo": "GASTO",
+        "importe": "5.00",
+        "fecha": "2026-02-06",
+        "cuenta_id": "entera",
+        "categoria_id": "hija",
+        "moneda": "EUR"
+      },
+      {
+        "id": "nieta_gasto",
+        "tipo": "GASTO",
+        "importe": "7.00",
+        "fecha": "2026-02-07",
+        "cuenta_id": "entera",
+        "categoria_id": "nieta",
+        "moneda": "EUR"
+      },
+      {
+        "id": "compartido",
+        "tipo": "GASTO",
+        "importe": "10.00",
+        "fecha": "2026-02-08",
+        "cuenta_id": "media",
+        "categoria_id": "hogar",
+        "moneda": "EUR"
+      },
+      {
+        "id": "grupo",
+        "tipo": "GASTO",
+        "importe": "10.00",
+        "fecha": "2026-02-09",
+        "cuenta_id": "entera",
+        "categoria_id": "hogar",
+        "moneda": "EUR"
+      },
+      {
+        "id": "devolucion",
+        "tipo": "INGRESO",
+        "importe": "2.00",
+        "fecha": "2026-02-09",
+        "cuenta_id": "entera",
+        "categoria_id": "hogar",
+        "grupo_padre_id": "grupo",
+        "moneda": "EUR"
+      },
+      {
+        "id": "favor",
+        "tipo": "GASTO",
+        "importe": "2.00",
+        "fecha": "2026-02-10",
+        "cuenta_id": "entera",
+        "categoria_id": "hogar",
+        "moneda": "EUR"
+      },
+      {
+        "id": "favor_hija",
+        "tipo": "INGRESO",
+        "importe": "3.00",
+        "fecha": "2026-02-10",
+        "cuenta_id": "entera",
+        "categoria_id": "hogar",
+        "grupo_padre_id": "favor",
+        "moneda": "EUR"
+      },
+      {
+        "id": "sin_categoria",
+        "tipo": "GASTO",
+        "importe": "2.00",
+        "fecha": "2026-02-11",
+        "cuenta_id": "entera",
+        "categoria_id": null,
+        "moneda": "EUR"
+      },
+      {
+        "id": "otra_divisa",
+        "tipo": "GASTO",
+        "importe": "9.00",
+        "fecha": "2026-02-12",
+        "cuenta_id": "dolares",
+        "categoria_id": "hogar",
+        "moneda": "USD"
+      },
+      {
+        "id": "posterior",
+        "tipo": "GASTO",
+        "importe": "50.00",
+        "fecha": "2026-02-25",
+        "cuenta_id": "entera",
+        "categoria_id": "hogar",
+        "moneda": "EUR"
+      },
+      {
+        "id": "eliminado",
+        "tipo": "GASTO",
+        "importe": "50.00",
+        "fecha": "2026-02-12",
+        "cuenta_id": "entera",
+        "categoria_id": "hogar",
+        "deleted_at": "2026-02-13",
+        "moneda": "EUR"
+      }
+    ],
+    "movimientos": [
+      {
+        "id": "comision_inversion",
+        "tipo": "comision",
+        "importe": "1.00",
+        "fecha": "2026-02-14",
+        "cuenta_id": "media"
+      },
+      {
+        "id": "compra_inversion",
+        "tipo": "compra",
+        "importe": "20.00",
+        "fecha": "2026-02-14",
+        "cuenta_id": "entera"
+      }
+    ],
+    "esperado": [
+      {
+        "id": "reglas",
+        "desde": "2026-01-31",
+        "hasta": "2026-02-27",
+        "gastado": "23.00",
+        "restante": "-3.00",
+        "porcentaje": 115,
+        "nivel": "SUPERADO",
+        "excluidos": 1
+      },
+      {
+        "id": "todos",
+        "desde": "2026-02-01",
+        "hasta": "2026-02-28",
+        "gastado": "32.50",
+        "restante": "0.00",
+        "porcentaje": 100,
+        "nivel": "AVISO",
+        "excluidos": 1
+      },
+      {
+        "id": "cero",
+        "desde": "2026-02-01",
+        "hasta": "2026-02-28",
+        "gastado": "32.50",
+        "restante": "-32.50",
+        "porcentaje": 0,
+        "nivel": "SUPERADO",
+        "excluidos": 1
+      }
+    ]
+  },
+  {
+    "nombre": "Umbral, límite y fin recortado",
+    "mes": "2026-03",
+    "hoy": "2026-03-31",
+    "cuentas_app": [
+      {
+        "id": "cuenta",
+        "nombre": "Cuenta",
+        "moneda": "EUR",
+        "parte_patrimonio": 10000
+      }
+    ],
+    "categorias": [],
+    "presupuesto_categorias": [],
+    "movimientos": [],
+    "presupuestos": [
+      {
+        "id": "aviso",
+        "nombre": "Aviso",
+        "periodo": "SEMANAL",
+        "fecha_inicio": "2026-02-27",
+        "fecha_fin": "2026-03-04",
+        "limite": "10.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      },
+      {
+        "id": "limite",
+        "nombre": "Límite",
+        "periodo": "UNICO",
+        "fecha_inicio": "2026-03-01",
+        "fecha_fin": "2026-03-31",
+        "limite": "9.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      },
+      {
+        "id": "redondeo",
+        "nombre": "Redondeo",
+        "periodo": "UNICO",
+        "fecha_inicio": "2026-03-01",
+        "fecha_fin": "2026-03-31",
+        "limite": "200.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 5
+      }
+    ],
+    "apuntes": [
+      {
+        "id": "gasto",
+        "tipo": "GASTO",
+        "importe": "9.00",
+        "fecha": "2026-03-01",
+        "cuenta_id": "cuenta",
+        "categoria_id": null,
+        "moneda": "EUR"
+      }
+    ],
+    "esperado": [
+      {
+        "id": "aviso",
+        "desde": "2026-02-27",
+        "hasta": "2026-03-04",
+        "gastado": "9.00",
+        "restante": "1.00",
+        "porcentaje": 90,
+        "nivel": "AVISO",
+        "excluidos": 0
+      },
+      {
+        "id": "limite",
+        "desde": "2026-03-01",
+        "hasta": "2026-03-31",
+        "gastado": "9.00",
+        "restante": "0.00",
+        "porcentaje": 100,
+        "nivel": "AVISO",
+        "excluidos": 0
+      },
+      {
+        "id": "redondeo",
+        "desde": "2026-03-01",
+        "hasta": "2026-03-31",
+        "gastado": "9.00",
+        "restante": "191.00",
+        "porcentaje": 5,
+        "nivel": "AVISO",
+        "excluidos": 0
+      }
+    ]
+  },
+  {
+    "nombre": "Aniversario de 29 de febrero",
+    "mes": "2025-02",
+    "hoy": "2025-02-28",
+    "cuentas_app": [],
+    "categorias": [],
+    "presupuesto_categorias": [],
+    "apuntes": [],
+    "movimientos": [],
+    "presupuestos": [
+      {
+        "id": "anual",
+        "nombre": "Anual",
+        "periodo": "ANUAL",
+        "fecha_inicio": "2024-02-29",
+        "fecha_fin": null,
+        "limite": "10.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      }
+    ],
+    "esperado": [
+      {
+        "id": "anual",
+        "desde": "2024-02-29",
+        "hasta": "2025-02-27",
+        "gastado": "0.00",
+        "restante": "10.00",
+        "porcentaje": 0,
+        "nivel": "NORMAL",
+        "excluidos": 0
+      }
+    ]
+  }
+]
