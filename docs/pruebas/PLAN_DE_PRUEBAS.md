@@ -3,8 +3,8 @@
 Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo ya probado se quita. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones actuales:**
-- **App:** publicada, v1.20.1 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.20.1), verificada el 2026-12-23.
-- **Rumbo:** rama `main` de `JavierBerenguer/Rumbo-Patrimonio`, en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Tras actualizarlo, reinícialo con `Iniciar.bat`.
+- **App:** v1.21.0, versión de prueba (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.21.0), aún sin fusionar en `main`. La última verificada es la v1.20.1.
+- **Web:** rama `claude/supabase`, ya puesta en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Ciérrala y ábrela con `Iniciar.bat`.
 
 *El 02/11 Claude y Codex pasaron lo que no escribe en la nube (informes T-113 del escritorio y T-114 del móvil) y se quitó lo comprobado. Lo que queda escribe en la nube, necesita notificaciones reales de TR o tus datos reales en el móvil.*
 
@@ -195,10 +195,18 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 ---
 
 ## AC. Cuadre de cifras en el móvil (T-145)
+*Requisito:* app **v1.21.0**.
 - [ ] AC1. Archiva una cuenta en euros con saldo: aparece el aviso con el importe y desaparece de patrimonio, Cuentas y saldo de Movimientos. Su apunte histórico sigue en la lista.
 - [ ] AC2. Abre un producto con valor y aportado desconocido: Inversiones y detalle muestran «Sin dato de aportado»; en el detalle, Aportado muestra «Sin dato».
 - [ ] AC3. Registra una compra, una venta y un dividendo ejecutados en el mes. Inicio muestra Invertido, Retirado y Rendimientos por separado. Sin movimientos, no muestra esas líneas.
 - [ ] AC4. En una cuenta con 50 % de patrimonio, comprueba que Rendimientos coincide con el dividendo ponderado que figura en Ingresos.
+
+## AD. Nombres unificados (T-147)
+*Requisito:* app **v1.21.0**.
+- [ ] AD1. Comprobar que la pestaña principal muestra «Apuntes» y la pestaña de productos muestra «Inversiones».
+- [ ] AD2. Comprobar que gastos e ingresos se presentan como apuntes, y compras, ventas, dividendos y comisiones de productos como operaciones; confirmar que los formularios dicen «Nuevo gasto», «Editar gasto», «Nuevo ingreso» y «Editar ingreso».
+- [ ] AD3. Comprobar «Patrimonio total», «Liquidez disponible», «Órdenes permanentes», «Divisa» y «Unidades» en sus pantallas y mensajes.
+- [ ] AD4. Con la letra del teléfono en grande, comprueba que «Inversiones» y «Apuntes» caben en la barra inferior.
 
 ## AE. Web: menú de tres áreas, Día a día y nombres (T-148, T-150, T-152 y T-153, 23/12)
 *Requisito:* cierra la web y ábrela otra vez con `Iniciar.bat`, con conexión. «Mis datos» ya no existe: donde este plan diga **Mis datos › Movimientos**, ahora es **Inversiones › Operaciones**; **Saldos y valores** es **Patrimonio › Inmuebles, deudas y otros**; **Importar** y **Copias** están en **General**.
@@ -211,9 +219,3 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*
-
-## AD. Nombres unificados (T-147)
-- [ ] AD1. Comprobar que la pestaña principal muestra «Apuntes» y la pestaña de productos muestra «Inversiones».
-- [ ] AD2. Comprobar que gastos e ingresos se presentan como apuntes, y compras, ventas, dividendos y comisiones de productos como operaciones; confirmar que los formularios dicen «Nuevo gasto», «Editar gasto», «Nuevo ingreso» y «Editar ingreso».
-- [ ] AD3. Comprobar «Patrimonio total», «Liquidez disponible», «Órdenes permanentes», «Divisa» y «Unidades» en sus pantallas y mensajes.
-- [ ] AD4. Con la letra del teléfono en grande, comprueba que «Inversiones» y «Apuntes» caben en la barra inferior.
