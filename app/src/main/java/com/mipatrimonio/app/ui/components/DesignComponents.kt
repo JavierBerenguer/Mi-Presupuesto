@@ -42,6 +42,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +55,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +90,7 @@ fun MainAmount(text: String, modifier: Modifier = Modifier) {
         text = text,
         modifier = modifier,
         style = LargeAmountStyle.copy(color = LocalContentColor.current),
+        maxLines = 1,
         autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 40.sp, stepSize = 1.sp),
     )
 }
@@ -246,12 +256,16 @@ fun SegmentedControl(
     selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
+    val scroll = rememberScrollState()
+    var selectedCenter by remember { mutableIntStateOf(0) }
+    // Si no caben todas, la elegida queda siempre a la vista.
+    LaunchedEffect(selectedCenter, scroll.maxValue) { scroll.scrollTo(selectedCenter - scroll.viewportSize / 2) }
     Box(
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(unselectedContainerColor)
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scroll)
             .padding(4.dp)
             .selectableGroup(),
         propagateMinConstraints = true,
@@ -261,6 +275,10 @@ fun SegmentedControl(
                 val selected = index == selectedIndex
                 Box(
                     Modifier
+                        .then(
+                            if (selected) Modifier.onPlaced { selectedCenter = (it.positionInParent().x + it.size.width / 2f).toInt() }
+                            else Modifier,
+                        )
                         .heightIn(min = 48.dp)
                         .clip(OptionShape)
                         .background(if (selected) selectedContainerColor else unselectedContainerColor)
@@ -340,7 +358,7 @@ fun VariationText(
 /** Antepone flecha y signo según [value]; con cero, el texto queda igual. */
 internal fun withVariationSign(value: Long, text: String): String = when {
     value > 0 -> if (text.startsWith("+")) "▲ $text" else "▲ +$text"
-    value < 0 -> if (text.startsWith("-") || text.startsWith("−")) "▼ $text" else "▼ −$text"
+    value < 0 -> "▼ −" + text.removePrefix("-").removePrefix("−")
     else -> text
 }
 
@@ -360,6 +378,9 @@ fun RoundHeaderButton(
     }
 }
 
+/** Ancho de «Presupuesto» en negrita, medido en tamaños de letra. */
+private const val LONGEST_LABEL_WIDTHS = 6.6f
+
 @Composable
 fun BottomNavBar(
     selected: Destino,
@@ -371,6 +392,9 @@ fun BottomNavBar(
 ) {
     Surface(modifier.fillMaxWidth().heightIn(min = 72.dp), color = containerColor) {
         val borderColor = MaterialTheme.colorScheme.outline
+        // Un mismo tamaño para los cinco nombres, limitado para que «Presupuesto» quepa en su quinta parte de pantalla.
+        val fitting = (LocalConfiguration.current.screenWidthDp / Destino.principales.size / LONGEST_LABEL_WIDTHS).dp
+        val labelSize = with(LocalDensity.current) { minOf(11.sp.toPx(), fitting.toPx()).toSp() }
         Row(
             Modifier.fillMaxWidth()
                 .selectableGroup()
@@ -384,7 +408,7 @@ fun BottomNavBar(
                         .weight(1f)
                         .heightIn(min = 72.dp)
                         .selectable(isSelected, role = Role.Tab, onClick = { onSelected(destination) })
-                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                        .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
@@ -395,17 +419,15 @@ fun BottomNavBar(
                     ) {
                         Icon(destination.icono, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                     }
-                    // Con letra grande el nombre se ajusta al hueco en vez de partirse.
-                    BasicText(
+                    Text(
                         androidx.compose.ui.res.stringResource(destination.titulo),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = color,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                        ),
+                        color = color,
+                        fontSize = labelSize,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.5.sp, stepSize = 0.5.sp),
                     )
                 }
             }

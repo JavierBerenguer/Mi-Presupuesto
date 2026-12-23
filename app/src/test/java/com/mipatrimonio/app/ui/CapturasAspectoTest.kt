@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
@@ -65,22 +67,28 @@ class CapturasAspectoTest {
     @Test fun inicioSinInversiones() = captureHome("Inicio_sin_inversiones", withInvestments = false)
 
     @Test
-    @Config(qualifiers = "w390dp-h1900dp-mdpi")
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesOscuro() = capturePortfolio("Inversiones_oscuro")
 
     @Test
-    @Config(qualifiers = "w390dp-h1900dp-mdpi")
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesClaro() = capturePortfolio("Inversiones_claro", dark = false)
 
     @Test
-    @Config(qualifiers = "w360dp-h1900dp-mdpi")
+    @Config(qualifiers = "w360dp-h2300dp-mdpi")
     fun inversionesLetraGrande() = capturePortfolio("Inversiones_letra_grande", fontScale = 1.3f)
 
     @Test
-    @Config(qualifiers = "w390dp-h1900dp-mdpi")
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesPerdidas() = capturePortfolio("Inversiones_perdidas", loss = true)
 
     @Test fun inversionesSinDatos() = capturePortfolio("Inversiones_sin_datos", withInvestments = false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
+    fun inversionesAnillo() = capturePortfolio("Inversiones_anillo") {
+        compose.onNodeWithContentDescription("Ver en anillo").performClick()
+    }
 
     private fun captureHome(
         name: String,
@@ -114,6 +122,7 @@ class CapturasAspectoTest {
         fontScale: Float = 1f,
         loss: Boolean = false,
         withInvestments: Boolean = true,
+        before: () -> Unit = {},
     ) {
         val summary = if (withInvestments) summary(loss) else null
         val state = PortfolioUiState(
@@ -123,7 +132,7 @@ class CapturasAspectoTest {
             period = Period.ANIO,
             evolution = buildPortfolioEvolution(summary?.history, Period.ANIO, today),
         )
-        capture(name, dark, fontScale, Destino.Cartera) {
+        capture(name, dark, fontScale, Destino.Cartera, before) {
             PortfolioContent(state, {}, {}, {}, {}, {}, {})
         }
     }
@@ -133,6 +142,7 @@ class CapturasAspectoTest {
         dark: Boolean,
         fontScale: Float,
         destination: Destino,
+        before: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
@@ -147,6 +157,7 @@ class CapturasAspectoTest {
                 }
             }
         }
+        before()
         compose.waitForIdle()
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val module = if (File("src/main").isDirectory) File(".") else File("app")

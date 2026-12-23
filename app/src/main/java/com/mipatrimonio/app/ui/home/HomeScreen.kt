@@ -59,6 +59,7 @@ import com.mipatrimonio.app.ui.common.monthLabel
 import com.mipatrimonio.app.ui.common.monthName
 import com.mipatrimonio.app.ui.portfolio.formatDesktopTime
 import com.mipatrimonio.app.ui.portfolio.formatPortfolioPriceTime
+import com.mipatrimonio.app.ui.portfolio.percentSign
 import com.mipatrimonio.app.ui.portfolio.signedPercent
 import com.mipatrimonio.app.ui.portfolio.variationPercent
 import com.mipatrimonio.app.ui.common.resolvedIconKey
@@ -66,7 +67,6 @@ import com.mipatrimonio.app.ui.components.SegmentedControl
 import com.mipatrimonio.app.ui.components.RoundHeaderButton
 import com.mipatrimonio.app.ui.components.VariationBadge
 import com.mipatrimonio.app.ui.components.VariationText
-import com.mipatrimonio.app.ui.components.variationColor
 import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.components.ProgressBar
 import com.mipatrimonio.app.ui.components.SectionCard
@@ -243,7 +243,7 @@ private fun SummaryCards(
 @Composable
 private fun InvestmentGain(summary: InvestmentSummary, format: (Long) -> String, hideAmounts: Boolean) {
     VariationText(if (hideAmounts) 0L else summary.gainMinor, format(summary.gainMinor))
-    summary.returnRate?.let { Text(signedPercent(it), color = variationColor(summary.gainMinor), style = MaterialTheme.typography.bodySmall) }
+    summary.returnRate?.let { VariationText(percentSign(it), signedPercent(it)) }
 }
 
 @Composable

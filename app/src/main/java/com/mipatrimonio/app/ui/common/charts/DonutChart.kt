@@ -131,7 +131,7 @@ fun DonutChart(
 }
 
 @Composable
-private fun DonutSelection(slice: DonutSlice, percentage: String, formatValue: (Long) -> String) {
+internal fun DonutSelection(slice: DonutSlice, percentage: String, formatValue: (Long) -> String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceVariant,

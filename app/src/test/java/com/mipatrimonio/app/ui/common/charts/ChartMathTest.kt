@@ -126,6 +126,26 @@ class ChartMathTest {
         assertEquals(listOf(50, 50), percentages(listOf(Long.MAX_VALUE, Long.MAX_VALUE)))
     }
 
+    @Test
+    fun `los cuadrados llenan el espacio en proporcion y sin salirse`() {
+        val cases = listOf(listOf(5L), listOf(40L, 20L, 15L, 12L, 8L, 5L), listOf(1_000_000L, 3L, 1L), List(20) { 7L })
+        cases.forEach { values ->
+            val tiles = treemapTiles(values, width = 320f, height = 300f)
+            assertEquals(values.size, tiles.size)
+            tiles.forEachIndexed { index, tile ->
+                assertEquals(96_000.0 * values[index] / values.sum(), (tile.width * tile.height).toDouble(), 1.0)
+                assertTrue(tile.x >= 0f && tile.y >= 0f)
+                assertTrue(tile.x + tile.width <= 320.01f && tile.y + tile.height <= 300.01f)
+            }
+            for (a in tiles.indices) for (b in a + 1 until tiles.size) {
+                val overlapX = minOf(tiles[a].x + tiles[a].width, tiles[b].x + tiles[b].width) - maxOf(tiles[a].x, tiles[b].x)
+                val overlapY = minOf(tiles[a].y + tiles[a].height, tiles[b].y + tiles[b].height) - maxOf(tiles[a].y, tiles[b].y)
+                assertTrue("$values", overlapX <= 0.01f || overlapY <= 0.01f)
+            }
+        }
+        assertTrue(treemapTiles(emptyList(), 320f, 300f).isEmpty())
+    }
+
     private fun assertOffset(point: ChartOffset, x: Float, y: Float) {
         assertEquals(x, point.x, TOLERANCE)
         assertEquals(y, point.y, TOLERANCE)
