@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import com.mipatrimonio.app.data.importer.ImportExecutionReport
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.data.sync.PortfolioProduct
@@ -231,9 +232,13 @@ class CapturasAspectoTest {
         val state = TradeRepublicImportUiState(loading = false, accounts = listOf(account),
             accountId = account.id, fileName = "extracto.csv", plan = plan)
         capture(name, true, 1f, null, before = {
-            if (hidden) assertAmountsHidden(1_200L)
+            if (hidden) assertAmountsHidden(1_200L, 1_234L)
         }, title = R.string.import_tr_nav_title) {
-            TradeRepublicImportContent(state, hideAmounts = hidden)
+            // El motivo de una fila omitida puede llevar el importe de otro dividendo.
+            val report = ImportExecutionReport(1, omitted = 1, omittedByReason = mapOf(
+                "Hay un dividendo de este producto el 2026-12-01 con otro importe (${MoneyMath.format(1_234L, "EUR")}): revisa si es el mismo" to 1,
+            ))
+            TradeRepublicImportContent(if (hidden) state.copy(report = report) else state, hideAmounts = hidden)
         }
     }
 

@@ -26,7 +26,6 @@
     <string name="pres_covered">Cubierto</string>
     <string name="pres_left">Quedan %1$s</string>
     <string name="pres_over_by">Superado en %1$s</string>
-    <string name="pres_amount_of">%1$s de %2$s</string>
     <string name="pres_other">Otros</string>
     <string name="pres_transfer_note">Las transferencias entre tus cuentas no cuentan como gasto ni ingreso.</string>
     <string name="pres_delete_title">Eliminar presupuesto</string>
@@ -63,8 +62,6 @@
     <string name="pres_period_half_yearly">Cada semestre</string>
     <string name="pres_period_yearly">Cada año</string>
     <string name="pres_period_once">Una vez</string>
-    <string name="pres_history">Últimas ventanas</string>
-    <string name="pres_window">Del %1$s al %2$s</string>
     <string name="pres_computed_transactions">Movimientos incluidos</string>
     <string name="pres_no_transactions">No hay movimientos que computen en esta ventana.</string>
     <string name="pres_expense">Gasto</string>
@@ -103,4 +100,5 @@
     <string name="pres_history_accessible">Del %1$s al %2$s, %3$s, %4$s</string>
     <string name="pres_movement_metadata">%1$s · %2$s</string>
     <string name="pres_all_categories_hint_hidden">Sin compras, ventas ni dividendos. Una categoría en la que entra más de lo que sale no suma al gasto.</string>
+    <string name="pres_show_more">Ver más (quedan %1$d)</string>
 </resources>

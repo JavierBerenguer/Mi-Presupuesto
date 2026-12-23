@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -205,7 +206,7 @@ internal fun NeverlessImportContent(
                 item {
                     Button(onClick = onConfirm, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = ButtonShape) {
                         Text(if (plan.operations.isEmpty()) stringResource(R.string.import_tr_confirm)
-                        else stringResource(R.string.neverless_confirm_operations, plan.operations.size))
+                        else pluralStringResource(R.plurals.neverless_confirm_operations, plan.operations.size, plan.operations.size))
                     }
                 }
             }
@@ -240,8 +241,8 @@ private fun NeverlessSummary(plan: NeverlessPlan, state: NeverlessImportUiState)
                         runCatching { LocalDate.parse(row["Date"].take(10)) }.getOrNull()
                     }.maxOrNull()
                 }
-                Text(if (latestDate == null) stringResource(R.string.neverless_rows, preview.table.rows.size)
-                    else stringResource(R.string.neverless_rows_until, preview.table.rows.size, formatDate(latestDate)),
+                Text(if (latestDate == null) pluralStringResource(R.plurals.neverless_rows, preview.table.rows.size, preview.table.rows.size)
+                    else pluralStringResource(R.plurals.neverless_rows_until, preview.table.rows.size, preview.table.rows.size, formatDate(latestDate)),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SummaryLine(stringResource(R.string.neverless_account, preview.accountName))
             }

@@ -347,6 +347,8 @@ private fun BudgetForm(
     }
 }
 
+private const val MOVEMENTS_STEP = 30
+
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun BudgetDetail(
@@ -365,6 +367,7 @@ internal fun BudgetDetail(
     )
     val history = state.historyByBudgetId[budget.id].orEmpty()
     val matching = current.included
+    var shown by rememberSaveable(budget.id, state.selectedMonth.toString()) { mutableStateOf(MOVEMENTS_STEP) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageHeader(budget.name, onBack, onEdit)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -375,9 +378,13 @@ internal fun BudgetDetail(
             item {
                 SectionCard(title = stringResource(R.string.pres_computed_transactions)) {
                     if (matching.isEmpty()) Text(stringResource(R.string.pres_no_transactions))
-                    matching.forEach { transaction ->
+                    matching.take(shown).forEach { transaction ->
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                         IncludedMovementRow(transaction, state.categories, state.hideAmounts)
+                    }
+                    // Un presupuesto anual puede tener cientos: se añaden por tandas para no dibujarlos de golpe.
+                    if (matching.size > shown) TextButton({ shown += MOVEMENTS_STEP }, Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.pres_show_more, matching.size - shown))
                     }
                 }
             }
@@ -435,6 +442,12 @@ private fun BudgetOverview(status: BudgetStatus, state: BudgetsUiState) {
 private fun BudgetHistory(history: List<BudgetStatus>, hidden: Boolean) {
     val budget = history.last().budget
     val monthly = budget.period == BudgetPeriod.MENSUAL
+    val pattern = when (budget.period) {
+        BudgetPeriod.MENSUAL -> "MMM"
+        BudgetPeriod.TRIMESTRAL, BudgetPeriod.SEMESTRAL -> "MMM yy"
+        BudgetPeriod.ANUAL -> "yyyy"
+        BudgetPeriod.SEMANAL, BudgetPeriod.UNICO -> "d/M"
+    }
     SectionCard {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(if (monthly) R.string.pres_history_months else R.string.pres_history_periods), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
@@ -483,7 +496,7 @@ private fun BudgetHistory(history: List<BudgetStatus>, hidden: Boolean) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 history.forEach { status ->
-                    val label = status.range.start.format(DateTimeFormatter.ofPattern(if (monthly) "MMM" else "d/M", Locale.forLanguageTag("es-ES"))).trimEnd('.')
+                    val label = status.range.start.format(DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag("es-ES"))).replace(".", "")
                     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

@@ -82,7 +82,7 @@ internal fun TradeRepublicImportContent(
         Text(stringResource(R.string.import_tr_intro))
         DropdownField(
             stringResource(R.string.import_tr_account), state.accounts,
-            state.accounts.firstOrNull { it.id == state.accountId }, { it.name }, { onSelectAccount(it?.id) },
+            state.accounts.firstOrNull { it.id == state.accountId }, { it.name }, { if (!state.busy) onSelectAccount(it?.id) },
             noneLabel = stringResource(R.string.import_tr_select_account),
         )
         if (state.accounts.isEmpty()) Text(stringResource(R.string.import_tr_create_account), color = MaterialTheme.colorScheme.error)
@@ -140,13 +140,13 @@ internal fun TradeRepublicImportContent(
             if (plan.toReview > 0) {
                 Text(stringResource(R.string.import_tr_beta_warning), color = MaterialTheme.colorScheme.error)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onIgnoreAll, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) { Text(stringResource(R.string.import_tr_ignore_all)) }
+                    OutlinedButton(onClick = onIgnoreAll, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) { Text(stringResource(R.string.import_tr_ignore_all)) }
                     if (plan.rows.any {
                             it.status == com.mipatrimonio.app.data.importer.ImportRowStatus.REVIEW &&
                                 it.source.kind != com.mipatrimonio.app.data.importer.ImportedKind.DIVIDENDO
                         }
                     ) {
-                        Button(onClick = onAcceptAll, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) { Text(stringResource(R.string.import_tr_accept_all)) }
+                        Button(onClick = onAcceptAll, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) { Text(stringResource(R.string.import_tr_accept_all)) }
                     }
                 }
             }
@@ -167,13 +167,13 @@ internal fun TradeRepublicImportContent(
                             ImportReviewDecisionState.IMPORT_INVESTMENT -> stringResource(R.string.import_tr_status_investment)
                         })
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { onSetDecision(row.source.externalId, ImportRowDecision.Ignore) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) {
+                            OutlinedButton(onClick = { onSetDecision(row.source.externalId, ImportRowDecision.Ignore) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) {
                                 Text(stringResource(R.string.import_tr_ignore))
                             }
                             when (item.action) {
                                 ImportReviewAction.IMPORT_MOVEMENT -> Button(onClick = {
                                     onSetDecision(row.source.externalId, ImportRowDecision.AsTransaction())
-                                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) { Text(stringResource(R.string.import_tr_as_movement)) }
+                                }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = ButtonShape) { Text(stringResource(R.string.import_tr_as_movement)) }
                                 ImportReviewAction.SELECT_INVESTMENT -> Unit
                                 ImportReviewAction.NONE -> Unit
                             }
@@ -185,7 +185,7 @@ internal fun TradeRepublicImportContent(
                                 options = state.products,
                                 selected = state.products.firstOrNull { it.id == selectedProductId },
                                 optionLabel = { it.nombre },
-                                onSelected = { product -> product?.let { onSetDecision(row.source.externalId, ImportRowDecision.AsInvestment(it.id)) } },
+                                onSelected = { product -> product?.takeUnless { state.busy }?.let { onSetDecision(row.source.externalId, ImportRowDecision.AsInvestment(it.id)) } },
                                 noneLabel = stringResource(R.string.import_tr_select_product),
                             )
                         }
@@ -195,7 +195,7 @@ internal fun TradeRepublicImportContent(
                                 label = stringResource(R.string.import_tr_category),
                                 categories = state.categories,
                                 selectedId = selectedCategoryId,
-                                onSelected = { id -> id?.let { onSetDecision(row.source.externalId, ImportRowDecision.AsTransaction(it)) } },
+                                onSelected = { id -> id?.takeUnless { state.busy }?.let { onSetDecision(row.source.externalId, ImportRowDecision.AsTransaction(it)) } },
                                 noneLabel = stringResource(R.string.import_tr_select_category),
                                 allowNone = false,
                                 excludeReserved = true,
@@ -215,7 +215,7 @@ internal fun TradeRepublicImportContent(
             Text(stringResource(R.string.import_tr_report, report.totalCreated, report.transactions, report.investmentDividends, report.failedInvestmentDividends, report.omitted),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (report.omittedByReason.isNotEmpty()) {
-                Text(stringResource(R.string.import_tr_omitted_reasons, report.omittedByReason.entries.joinToString { "${it.key}: ${it.value}" }))
+                Text(stringResource(R.string.import_tr_omitted_reasons, report.omittedByReason.entries.map { "${privateImportReason(it.key, hideAmounts)}: ${it.value}" }.joinToString()))
             }
         }
     }

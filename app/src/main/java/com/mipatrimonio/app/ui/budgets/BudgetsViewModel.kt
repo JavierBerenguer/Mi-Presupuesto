@@ -196,10 +196,7 @@ private fun budgetHistory(
             if (range == current.range) {
                 current
             } else {
-                val status = BudgetCalculator.status(budget, transactions, categories, range.start, today)
-                // status selecciona la primera ventana del mes; una semana posterior puede compartir el mes.
-                if (status.range == range) status
-                else BudgetCalculator.statusForRange(budget, transactions, categories, range, today)
+                BudgetCalculator.statusForRange(budget, transactions, categories, range, today)
             }
         }
 }
