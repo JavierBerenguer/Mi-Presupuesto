@@ -219,6 +219,9 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AE7. **Día a día › Categorías**: crea una categoría y cambia el nombre y el color de otra. Tras sincronizar, el móvil enseña lo mismo.
 - [ ] AE8. **Día a día › Presupuestos**: crea uno, cambia su límite, duplícalo y archívalo. Tras sincronizar, el móvil enseña lo mismo.
 - [ ] AE9. Abre un presupuesto en la web, cámbialo en el móvil y sincroniza. Al guardar en la web avisa de que ha cambiado y no pisa lo del móvil.
+- [ ] AE10. **Categorías**: cambia entre Gastos e Ingresos, elige una en la lista y otra en la gráfica, y abre sus apuntes. Las cifras son las de Resumen del mes.
+- [ ] AE11. **Presupuestos › Movimientos incluidos**: cada uno sale con su icono y su categoría, y entre todos dan lo gastado.
+- [ ] AE12. En **Apuntes** y en los formularios, los desplegables se abren todos igual y encuentras una categoría escribiendo parte del nombre.
 
 ## AF. Presupuestos en neto y selector de categorías (T-154, con la próxima versión)
 
