@@ -134,14 +134,15 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] U1. **Mis datos › Saldos y valores › Apollo › + Anotar:** fecha nueva (p. ej. 01/03/2026), valor y aportado. Se guarda sin el aviso «Las cuentas publicadas por el móvil son de solo lectura…» y aparece en la tabla y en la curva de Apollo.
 - [ ] U2. «Anotar todos de una vez» con dos o más productos manuales también guarda sin el aviso.
 
-## V. Enviar el extracto de Neverless desde el móvil (T-122 escritorio y T-123 app, 13/11)
-*Requisitos:* migración de Storage ya aplicada (13/11); reiniciar el escritorio con `Iniciar.bat`; app **v1.13.0**; sesión de sincronización activa.
-- [ ] V1. **Más › Enviar extracto de Neverless:** la entrada está justo debajo de Importar/Exportar. Al entrar dice «No hay ningún extracto pendiente».
-- [ ] V2. Elige un archivo que no sea de Neverless (p. ej. el CSV de TR): dice «Este archivo no parece un extracto de Neverless» y no sube nada.
-- [ ] V3. Elige el CSV de Neverless: «Extracto enviado…» y el estado pasa a «pendiente de importar, enviado el <fecha y hora>».
-- [ ] V4. Envía otro (o el mismo) con uno pendiente: pide confirmación para sustituirlo. En Supabase › Storage › `importaciones` solo hay un `neverless.csv`.
-- [ ] V5. *(T-124)* Reinicia el escritorio con `Iniciar.bat` (el extracto del 13/11 sigue pendiente): abajo a la derecha aparece unos segundos «Neverless actualizado desde el móvil: 0 nuevos · 154 ya estaban · 0 saldos» y desaparece solo (también se puede cerrar con ×). Al recargar, no se repite y la página carga sin quedarse en blanco.
-- [ ] V6. Vuelve a la pantalla del móvil: «No hay ningún extracto pendiente». En Storage ya no está el archivo.
+## V. Importar Neverless en el móvil (T-158, con la próxima versión)
+*Requisitos:* sesión de sincronización activa y conexión. Sustituye a «Enviar extracto de Neverless».
+- [ ] V1. **Más › Importar Neverless** está donde antes ponía «Enviar extracto de Neverless», que ya no aparece.
+- [ ] V2. Elige un archivo que no sea de Neverless (p. ej. el CSV de TR): dice «Este archivo no parece un extracto de Neverless» y no guarda nada.
+- [ ] V3. Elige el extracto que ya importaste: sale «Operaciones nuevas: 0» y todas como ya registradas.
+- [ ] V4. Elige un extracto más reciente: las operaciones y los saldos nuevos son los que esperas, y las unidades coinciden con la app de Neverless. Confirma.
+- [ ] V5. Vuelve a elegir ese mismo archivo: no hay nada nuevo que guardar.
+- [ ] V6. Sincroniza y abre la web: están las mismas operaciones, una sola vez, y el saldo de Neverless es el mismo. Al importar allí el mismo CSV salen 0 nuevas.
+- [ ] V7. Sin conexión: explica que no se pudo consultar la nube y no guarda nada.
 
 ## W. Multicuenta en notificaciones: cuenta conjunta de Trade Republic (T-126, 09/12)
 *Requisitos:* app **v1.14.0** (Room v25: la actualización conserva los datos); cuenta «Conjunta» creada con «Uso en app».
