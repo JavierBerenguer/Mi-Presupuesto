@@ -2,6 +2,7 @@ package com.mipatrimonio.app.ui.movements
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +43,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,7 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,31 +84,16 @@ fun CategoryPickerScreen(
     showUnassigned: Boolean = true,
     excludeReserved: Boolean = false,
 ) {
-    val visibleCategories = remember(categories, excludeReserved) {
-        selectableCategories(categories, excludeReserved)
-    }
-    val selectableFrequentCategories = remember(frequentCategories, excludeReserved) {
-        selectableCategories(frequentCategories, excludeReserved)
-    }
-    var query by remember { mutableStateOf("") }
-    val tabs = if (selectableFrequentCategories.isEmpty()) {
-        listOf(CategoryTab.TREE, CategoryTab.ALPHABETICAL)
-    } else {
-        listOf(CategoryTab.FREQUENT, CategoryTab.TREE, CategoryTab.ALPHABETICAL)
-    }
-    var selectedTab by remember(tabs) { mutableStateOf(tabs.first()) }
-    val expanded = remember { mutableStateListOf<String>() }
-    val matches = remember(visibleCategories, query) {
-        if (query.isBlank()) visibleCategories else visibleCategories.filter { category ->
-            categoryPath(category, categories).contains(query.trim(), ignoreCase = true)
-        }
-    }
-
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        topBar = {
-            SecondaryTopBar(title = stringResource(R.string.mov_choose_category), onBack = onBack)
+    CategoryPickerBody(
+        title = stringResource(R.string.mov_choose_category),
+        categories = remember(categories, excludeReserved) { selectableCategories(categories, excludeReserved) },
+        allCategories = categories,
+        frequentCategories = remember(frequentCategories, excludeReserved) {
+            selectableCategories(frequentCategories, excludeReserved)
         },
+        onCategoryClick = { onSelected(it.id) },
+        onBack = onBack,
+        selectedId = selectedId,
         bottomBar = {
             if (showUnassigned || onNewCategory != null) {
                 CategoryActionBar(
@@ -115,6 +103,42 @@ fun CategoryPickerScreen(
                 )
             }
         },
+    )
+}
+
+/** Buscador, pestañas y listas comunes. Con [toggleState] cada fila lleva casilla; sin él se elige una sola. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CategoryPickerBody(
+    title: String,
+    categories: List<Category>,
+    allCategories: List<Category>,
+    frequentCategories: List<Category>,
+    onCategoryClick: (Category) -> Unit,
+    onBack: () -> Unit,
+    bottomBar: @Composable () -> Unit,
+    selectedId: String? = null,
+    toggleState: ((Category) -> ToggleableState)? = null,
+    header: @Composable () -> Unit = {},
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val tabs = if (frequentCategories.isEmpty()) {
+        listOf(CategoryTab.TREE, CategoryTab.ALPHABETICAL)
+    } else {
+        listOf(CategoryTab.FREQUENT, CategoryTab.TREE, CategoryTab.ALPHABETICAL)
+    }
+    var selectedTab by rememberSaveable(tabs) { mutableStateOf(tabs.first()) }
+    var expanded by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    val matches = remember(categories, allCategories, query) {
+        if (query.isBlank()) categories else categories.filter { category ->
+            categoryPath(category, allCategories).contains(query.trim(), ignoreCase = true)
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        topBar = { SecondaryTopBar(title = title, onBack = onBack) },
+        bottomBar = bottomBar,
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding),
@@ -161,6 +185,7 @@ fun CategoryPickerScreen(
                 onSelected = { selectedTab = tabs[it] },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             )
+            header()
             Box(Modifier.weight(1f)) {
                 when {
                     matches.isEmpty() -> {
@@ -171,31 +196,37 @@ fun CategoryPickerScreen(
                         )
                     }
                     query.isNotBlank() -> CategoryList(
-                        categories = matches.sortedBy { categoryPath(it, categories).lowercase() },
-                        allCategories = categories,
+                        categories = matches.sortedBy { categoryPath(it, allCategories).lowercase() },
+                        allCategories = allCategories,
                         selectedId = selectedId,
-                        onSelected = onSelected,
+                        onCategoryClick = onCategoryClick,
+                        toggleState = toggleState,
                         modifier = Modifier.fillMaxSize(),
                     )
                     selectedTab == CategoryTab.FREQUENT -> CategoryList(
-                        categories = selectableFrequentCategories,
-                        allCategories = categories,
+                        categories = frequentCategories,
+                        allCategories = allCategories,
                         selectedId = selectedId,
-                        onSelected = onSelected,
+                        onCategoryClick = onCategoryClick,
+                        toggleState = toggleState,
                         modifier = Modifier.fillMaxSize(),
                     )
                     selectedTab == CategoryTab.ALPHABETICAL -> CategoryList(
-                        categories = visibleCategories.sortedBy { categoryPath(it, categories).lowercase() },
-                        allCategories = categories,
+                        categories = categories.sortedBy { categoryPath(it, allCategories).lowercase() },
+                        allCategories = allCategories,
                         selectedId = selectedId,
-                        onSelected = onSelected,
+                        onCategoryClick = onCategoryClick,
+                        toggleState = toggleState,
                         modifier = Modifier.fillMaxSize(),
                     )
                     else -> CategoryTree(
-                        categories = visibleCategories,
+                        categories = categories,
+                        allCategories = allCategories,
                         selectedId = selectedId,
                         expanded = expanded,
-                        onSelected = onSelected,
+                        onExpand = { id -> expanded = if (id in expanded) expanded - id else expanded + id },
+                        onCategoryClick = onCategoryClick,
+                        toggleState = toggleState,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -209,7 +240,8 @@ private fun CategoryList(
     categories: List<Category>,
     allCategories: List<Category>,
     selectedId: String?,
-    onSelected: (String?) -> Unit,
+    onCategoryClick: (Category) -> Unit,
+    toggleState: ((Category) -> ToggleableState)?,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -219,7 +251,8 @@ private fun CategoryList(
                 allCategories = allCategories,
                 title = alphabeticalCategoryName(category, allCategories),
                 selected = category.id == selectedId,
-                onClick = { onSelected(category.id) },
+                onClick = { onCategoryClick(category) },
+                toggleState = toggleState?.invoke(category),
             )
         }
     }
@@ -228,12 +261,18 @@ private fun CategoryList(
 @Composable
 private fun CategoryTree(
     categories: List<Category>,
+    allCategories: List<Category>,
     selectedId: String?,
-    expanded: MutableList<String>,
-    onSelected: (String?) -> Unit,
+    expanded: Set<String>,
+    onExpand: (String) -> Unit,
+    onCategoryClick: (Category) -> Unit,
+    toggleState: ((Category) -> ToggleableState)?,
     modifier: Modifier = Modifier,
 ) {
-    val roots = categories.filter { it.parentId == null }.sortedBy { it.name.lowercase() }
+    val ids = categories.mapTo(mutableSetOf(), Category::id)
+    // Una hija marcada cuya principal no se ofrece tiene que verse para poder quitarla.
+    val roots = categories.filter { it.parentId == null || (toggleState != null && it.parentId !in ids) }
+        .sortedBy { it.name.lowercase() }
     val children = categories.filter { it.parentId != null }.groupBy(Category::parentId)
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = 24.dp)) {
         roots.forEach { parent ->
@@ -241,15 +280,14 @@ private fun CategoryTree(
             item(key = parent.id) {
                 CategoryRow(
                     category = parent,
-                    allCategories = categories,
-                    title = parent.name,
+                    allCategories = allCategories,
+                    title = if (parent.parentId == null) parent.name else alphabeticalCategoryName(parent, allCategories),
                     selected = parent.id == selectedId,
-                    onClick = { onSelected(parent.id) },
+                    onClick = { onCategoryClick(parent) },
+                    toggleState = toggleState?.invoke(parent),
                     trailing = if (subcategories.isEmpty()) null else {
                         {
-                            IconButton(onClick = {
-                                if (parent.id in expanded) expanded.remove(parent.id) else expanded.add(parent.id)
-                            }) {
+                            IconButton(onClick = { onExpand(parent.id) }) {
                                 Icon(
                                     if (parent.id in expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                                     contentDescription = stringResource(
@@ -265,10 +303,11 @@ private fun CategoryTree(
                 items(subcategories, key = Category::id) { child ->
                     CategoryRow(
                         category = child,
-                        allCategories = categories,
+                        allCategories = allCategories,
                         title = child.name,
                         selected = child.id == selectedId,
-                        onClick = { onSelected(child.id) },
+                        onClick = { onCategoryClick(child) },
+                        toggleState = toggleState?.invoke(child),
                         modifier = Modifier.padding(start = 28.dp),
                     )
                 }
@@ -284,29 +323,52 @@ private fun CategoryRow(
     title: String,
     selected: Boolean,
     onClick: () -> Unit,
+    toggleState: ToggleableState?,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val isSelected = selected
+    val interaction = if (toggleState == null) {
+        Modifier.clickable(role = Role.RadioButton, onClick = onClick).semantics { this.selected = selected }
+    } else {
+        val description = stringResource(
+            when (toggleState) {
+                ToggleableState.On -> R.string.mov_category_checked
+                ToggleableState.Indeterminate -> R.string.mov_category_partially_checked
+                ToggleableState.Off -> R.string.mov_category_unchecked
+            },
+        )
+        Modifier.triStateToggleable(toggleState, role = Role.Checkbox, onClick = onClick)
+            .semantics { stateDescription = description }
+    }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                .clickable(role = Role.RadioButton, onClick = onClick)
-                .semantics { this.selected = isSelected }
+                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                .then(interaction)
                 .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (toggleState != null) {
+                TriStateCheckbox(state = toggleState, onClick = null, modifier = Modifier.padding(end = 12.dp))
+            }
             CategoryIconBadge(category, allCategories, size = 36.dp)
             Spacer(Modifier.width(12.dp))
-            Text(
-                title,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-            if (isSelected) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+                if (toggleState != null && category.archived) {
+                    Text(
+                        stringResource(R.string.mov_category_archived),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (selected) {
                 Icon(
                     Icons.Outlined.Check,
                     contentDescription = null,

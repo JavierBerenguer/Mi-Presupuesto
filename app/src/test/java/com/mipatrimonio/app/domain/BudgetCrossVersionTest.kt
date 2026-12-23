@@ -40,10 +40,9 @@ class BudgetCrossVersionTest {
             val cuentas = accounts(caso.getJSONArray("cuentas_app"))
             val categorias = categories(caso.getJSONArray("categorias"))
             val movimientos = movements(caso.getJSONArray("movimientos"))
-            val transactions = AccountShare.weightedTransactions(
-                transactions(caso.getJSONArray("apuntes"), cuentas) +
-                    InvestmentStats.statTransactions(mapInvestmentCashFlows(movimientos, cuentas), categorias),
-                cuentas,
+            val transactions = BudgetCalculator.prepareTransactions(
+                transactions(caso.getJSONArray("apuntes"), cuentas), cuentas,
+                mapInvestmentCashFlows(movimientos, cuentas), categorias,
             )
             val budgets = budgets(caso, caso.getJSONArray("presupuestos"))
             val statuses = budgets.filterNot(Budget::archived)

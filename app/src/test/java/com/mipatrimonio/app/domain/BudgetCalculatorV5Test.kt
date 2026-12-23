@@ -1,13 +1,18 @@
 package com.mipatrimonio.app.domain
 
+import com.mipatrimonio.app.domain.TestData.account
 import com.mipatrimonio.app.domain.TestData.category
 import com.mipatrimonio.app.domain.TestData.tx
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.BudgetLevel
+import com.mipatrimonio.app.domain.calc.InvestmentCashFlow
+import com.mipatrimonio.app.domain.calc.InvestmentStats
 import com.mipatrimonio.app.domain.model.Budget
 import com.mipatrimonio.app.domain.model.BudgetCategoryRule
 import com.mipatrimonio.app.domain.model.BudgetPeriod
+import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.domain.model.TransactionType.GASTO
+import com.mipatrimonio.app.domain.model.TransactionType.INGRESO
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +21,86 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BudgetCalculatorV5Test {
+    @Test fun `neto negativo y global excluye grupos a favor`() {
+        val transactions = listOf(
+            tx(GASTO, 20, category = "parent"),
+            tx(INGRESO, 30, category = "child"),
+            tx(GASTO, 5, category = "other"),
+        )
+        val selected = budget(rules = listOf(BudgetCategoryRule("parent", true)))
+        val negative = BudgetCalculator.status(selected, transactions, categories, date(), today())
+        assertEquals(-10L, negative.spentMinor)
+        assertEquals(0, negative.percentage)
+        assertEquals(-10L, BudgetCalculator.matchingTransactions(
+            selected, transactions, categories, negative.range, today(),
+        ).sumOf { if (it.type == GASTO) it.amountMinor else -it.amountMinor })
+        val global = budget()
+        assertEquals(5L, BudgetCalculator.status(global, transactions, categories, date(), today()).spentMinor)
+        assertEquals(listOf(5L), BudgetCalculator.matchingTransactions(
+            global, transactions, categories, date()..date().plusDays(30), today(),
+        ).map { it.amountMinor })
+    }
+
+    @Test fun `global excluye inversiones sin categoria salvo comision`() {
+        val flows = listOf(
+            InvestmentCashFlow("buy", "a1", date(), InvestmentKind.COMPRA, 20),
+            InvestmentCashFlow("sell", "a1", date(), InvestmentKind.VENTA, 5),
+            InvestmentCashFlow("dividend", "a1", date(), InvestmentKind.DIVIDENDO, 3),
+            InvestmentCashFlow("fee", "a1", date(), InvestmentKind.COMISION, 2),
+        )
+        val transactions = InvestmentStats.budgetTransactions(flows, emptyList())
+        val global = budget()
+        assertEquals(2L, BudgetCalculator.status(global, transactions, emptyList(), date(), today()).spentMinor)
+        assertEquals(listOf("inversion:fee"), BudgetCalculator.matchingTransactions(
+            global, transactions, emptyList(), date()..date().plusDays(30), today(),
+        ).map { it.id })
+    }
+
+    @Test fun `global cuenta un apunte normal en categoria reservada`() {
+        val reserved = category("buy").copy(investmentKind = InvestmentKind.COMPRA)
+        val transaction = tx(GASTO, 100_00, category = "buy")
+        val result = BudgetCalculator.status(budget(), listOf(transaction), listOf(reserved), date(), today())
+        assertEquals(100_00L, result.spentMinor)
+        assertEquals(listOf(transaction), BudgetCalculator.matchingTransactions(
+            budget(), listOf(transaction), listOf(reserved), result.range, today()))
+    }
+
+    @Test fun `un importe que queda en cero por la parte de la cuenta no aparece ni se cuenta`() {
+        val shared = account("shared").copy(shareBasisPoints = 4_000)
+        val expense = tx(GASTO, 5, category = "parent")
+        val prepared = BudgetCalculator.prepareTransactions(
+            listOf(tx(GASTO, 1, account = "shared", category = "parent"), expense), listOf(account("a1"), shared), emptyList(), categories,
+        )
+        listOf(budget(), budget(rules = listOf(BudgetCategoryRule("parent", false)))).forEach { budget ->
+            val result = BudgetCalculator.status(budget, prepared, categories, date(), today())
+            assertEquals(5L, result.spentMinor)
+            assertEquals(listOf(expense.id), BudgetCalculator.matchingTransactions(
+                budget, prepared, categories, result.range, today()).map { it.id })
+        }
+        val foreign = tx(GASTO, 1, account = "shared", currency = "USD")
+        val foreignOnly = BudgetCalculator.prepareTransactions(listOf(foreign), listOf(shared), emptyList(), categories)
+        assertEquals(0, BudgetCalculator.status(budget(), foreignOnly, categories, date(), today()).excludedCount)
+    }
+
+    @Test fun `categoria inexistente forma grupo propio y no se mezcla con lo que no tiene categoria`() {
+        val transactions = listOf(
+            tx(INGRESO, 30, category = "missing"), tx(GASTO, 7), tx(INGRESO, 2), tx(GASTO, 10, category = "other"),
+        )
+        assertEquals(15L, BudgetCalculator.status(budget(), transactions, categories, date(), today()).spentMinor)
+    }
+
+    @Test fun `ingreso futuro no resta e ingreso en otra divisa se cuenta como excluido`() {
+        val selected = budget(rules = listOf(BudgetCategoryRule("parent", true)))
+        val transactions = listOf(
+            tx(GASTO, 20, category = "parent"),
+            tx(INGRESO, 5, category = "parent", date = LocalDate.of(2026, 3, 20)),
+            tx(INGRESO, 5, category = "parent", currency = "USD"),
+        )
+        val result = BudgetCalculator.status(selected, transactions, categories, date(), LocalDate.of(2026, 3, 15))
+        assertEquals(20L, result.spentMinor)
+        assertEquals(1, result.excludedCount)
+    }
+
     private val categories = listOf(
         category("parent"), category("child", parentId = "parent"), category("other"),
     )

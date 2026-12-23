@@ -1,5 +1,8 @@
 package com.mipatrimonio.app.ui.budgets
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.repository.LedgerRepository
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -38,10 +42,7 @@ data class BudgetsUiState(
     val today: LocalDate = LocalDate.now(),
     val expenseStatistics: MonthlyStatistics = MonthlyStatistics(emptyList(), 0, 0),
     val incomeStatistics: MonthlyStatistics = MonthlyStatistics(emptyList(), 0, 0),
-) {
-    val expenseCategories: List<Category>
-        get() = categories.filterNot { it.archived }
-}
+)
 
 data class BudgetDraft(
     val id: String? = null,
@@ -73,7 +74,16 @@ class BudgetsViewModel(
     sync: SyncRepository? = null,
 ) : ViewModel() {
     private val selectedMonth = MutableStateFlow(YearMonth.now())
-    private val remoteMovements = sync?.movimientos ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    var draft by mutableStateOf<BudgetDraft?>(null)
+        private set
+
+    /** Lo marcado en el selector; no pasa al borrador hasta aceptarlo. */
+    var pendingRules by mutableStateOf<List<BudgetCategoryRule>>(emptyList())
+        private set
+
+    private val remoteMovements = sync?.movimientos ?: flowOf(emptyList())
+    private val remoteProducts = sync?.productos ?: flowOf(emptyList())
     private val statisticsTransactions = combine(
         ledger.transactions, ledger.accounts, ledger.categories, remoteMovements,
     ) { transactions, accounts, categories, movements ->
@@ -82,10 +92,24 @@ class BudgetsViewModel(
             accounts,
         )
     }
+    private val budgetTransactions = combine(
+        ledger.transactions, ledger.accounts, ledger.categories, remoteMovements, remoteProducts,
+    ) { transactions, accounts, categories, movements, products ->
+        val namesByProduct = products.associate { it.id to it.nombre }
+        BudgetCalculator.prepareTransactions(
+            transactions, accounts, mapInvestmentCashFlows(movements, accounts), categories,
+            productNames = movements.associate { it.id to namesByProduct[it.productoId].orEmpty() },
+        )
+    }
+
+    private val transactionLists = combine(statisticsTransactions, budgetTransactions) { statistics, budgets ->
+        statistics to budgets
+    }
 
     val uiState: StateFlow<BudgetsUiState> = combine(
-        ledger.budgets, statisticsTransactions, ledger.categories, settings.settings, selectedMonth,
-    ) { budgets, transactions, categories, config, month ->
+        ledger.budgets, transactionLists, ledger.categories, settings.settings, selectedMonth,
+    ) { budgets, lists, categories, config, month ->
+        val (statistics, transactions) = lists
         val currentDate = today()
         val statuses = budgets.asSequence()
             .filterNot(Budget::archived)
@@ -103,16 +127,28 @@ class BudgetsViewModel(
             selectedMonth = month,
             today = currentDate,
             expenseStatistics = monthlyStatistics(
-                transactions, categories, config.baseCurrency, month, StatisticsKind.GASTOS, currentDate,
+                statistics, categories, config.baseCurrency, month, StatisticsKind.GASTOS, currentDate,
             ),
             incomeStatistics = monthlyStatistics(
-                transactions, categories, config.baseCurrency, month, StatisticsKind.INGRESOS, currentDate,
+                statistics, categories, config.baseCurrency, month, StatisticsKind.INGRESOS, currentDate,
             ),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsUiState())
 
     fun previousMonth() { selectedMonth.value = selectedMonth.value.minusMonths(1) }
     fun nextMonth() { selectedMonth.value = selectedMonth.value.plusMonths(1) }
+
+    fun startDraft(budget: Budget?, baseCurrency: String) {
+        draft = budget?.toDraft() ?: BudgetDraft(currency = baseCurrency)
+    }
+
+    fun updateDraft(value: BudgetDraft) { draft = value }
+
+    fun startCategories() { pendingRules = draft?.categoryRules.orEmpty() }
+
+    fun updatePendingRules(rules: List<BudgetCategoryRule>) { pendingRules = rules }
+
+    fun applyCategories() { draft = draft?.copy(categoryRules = pendingRules) }
 
     fun save(draft: BudgetDraft, onResult: (BudgetSaveResult) -> Unit) {
         val state = uiState.value
@@ -127,19 +163,7 @@ class BudgetsViewModel(
     }
 
     fun duplicate(budget: Budget, onResult: (BudgetSaveResult) -> Unit) {
-        save(
-            BudgetDraft(
-                name = "${budget.name} (copia)",
-                amount = MoneyMath.toDecimal(budget.limitMinor, budget.currency).toPlainString(),
-                currency = budget.currency,
-                period = budget.period,
-                startDate = budget.startDate,
-                endDate = budget.endDate,
-                alertThresholdPct = budget.alertThresholdPct,
-                categoryRules = budget.categoryRules,
-            ),
-            onResult,
-        )
+        save(budget.toDraft().copy(id = null, name = "${budget.name} (copia)"), onResult)
     }
 
     fun setArchived(budget: Budget, archived: Boolean) {
@@ -149,77 +173,10 @@ class BudgetsViewModel(
     fun delete(budget: Budget) { viewModelScope.launch { ledger.deleteBudget(budget.id) } }
 }
 
-data class BudgetFormUiState(
-    val loading: Boolean = true,
-    val budgets: List<Budget> = emptyList(),
-    val categories: List<Category> = emptyList(),
-    val baseCurrency: String = "EUR",
+private fun Budget.toDraft() = BudgetDraft(
+    id, name, MoneyMath.toDecimal(limitMinor, currency).toPlainString(), currency, period, startDate, endDate,
+    alertThresholdPct, categoryRules,
 )
-
-/** Estado independiente del formulario para que sus validaciones y guardado sean comprobables sin Compose. */
-class BudgetFormViewModel(
-    private val ledger: LedgerRepository,
-    settings: SettingsRepository,
-) : ViewModel() {
-    val uiState: StateFlow<BudgetFormUiState> = combine(
-        ledger.budgets, ledger.categories, settings.settings,
-    ) { budgets, categories, config ->
-        BudgetFormUiState(false, budgets, categories.filterNot { it.archived }, config.baseCurrency)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetFormUiState())
-
-    fun save(draft: BudgetDraft, onResult: (BudgetSaveResult) -> Unit) {
-        val state = uiState.value
-        val result = buildBudget(draft, state.budgets)
-        if (result.first != null) return onResult(requireNotNull(result.first))
-        viewModelScope.launch {
-            runCatching { ledger.saveBudget(requireNotNull(result.second)) }
-                .onSuccess { onResult(BudgetSaveResult.Success) }
-                .onFailure { onResult(BudgetSaveResult.Failure(it.message)) }
-        }
-    }
-}
-
-data class BudgetDetailUiState(
-    val loading: Boolean = true,
-    val budget: Budget? = null,
-    val current: BudgetStatus? = null,
-    val history: List<BudgetStatus> = emptyList(),
-    val transactions: List<Transaction> = emptyList(),
-)
-
-class BudgetDetailViewModel(
-    private val ledger: LedgerRepository,
-    private val budgetId: String,
-    private val today: () -> LocalDate = LocalDate::now,
-) : ViewModel() {
-    val uiState: StateFlow<BudgetDetailUiState> = combine(
-        ledger.budgets, ledger.transactions, ledger.categories, ledger.accounts,
-    ) { budgets, transactions, categories, accounts ->
-        val weightedTransactions = AccountShare.weightedTransactions(transactions, accounts)
-        val budget = budgets.find { it.id == budgetId }
-        if (budget == null) BudgetDetailUiState(loading = false) else {
-            val currentDate = today()
-            val current = BudgetCalculator.status(budget, weightedTransactions, categories, currentDate, currentDate)
-            val history = BudgetCalculator.recentWindows(budget, current.range.endInclusive).map {
-                range -> BudgetCalculator.statusForRange(budget, weightedTransactions, categories, range, currentDate)
-            }
-            BudgetDetailUiState(
-                loading = false,
-                budget = budget,
-                current = current,
-                history = history,
-                transactions = if (current.applies) {
-                    BudgetCalculator.matchingTransactions(
-                        budget, weightedTransactions, categories, current.range, currentDate,
-                    )
-                } else emptyList(),
-            )
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetDetailUiState())
-
-    fun archive() { viewModelScope.launch { ledger.setBudgetArchived(budgetId, true) } }
-    fun delete() { viewModelScope.launch { ledger.deleteBudget(budgetId) } }
-}
 
 private fun buildBudget(
     draft: BudgetDraft,

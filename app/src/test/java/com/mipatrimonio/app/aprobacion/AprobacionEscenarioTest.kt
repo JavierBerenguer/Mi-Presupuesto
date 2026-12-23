@@ -145,8 +145,9 @@ class AprobacionEscenarioTest {
             ),
         )
 
+        val movimientosPresupuesto = BudgetCalculator.prepareTransactions(datos.apuntes, datos.cuentas, flujos, datos.categorias)
         val presupuestos = datos.presupuestos.map {
-            val estado = BudgetCalculator.status(it, datos.apuntes, datos.categorias, escenario.fecha, escenario.fecha)
+            val estado = BudgetCalculator.status(it, movimientosPresupuesto, datos.categorias, escenario.fecha, escenario.fecha)
             mapOf(
                 "id" to it.id, "nombre" to it.name, "gastado_minor" to estado.spentMinor,
                 "restante_minor" to estado.remainingMinor, "porcentaje" to estado.percentage,

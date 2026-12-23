@@ -1,12 +1,14 @@
 package com.mipatrimonio.app.domain.calc
 
 import com.mipatrimonio.app.domain.model.Budget
+import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.BudgetCategoryRule
 import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.model.MovementStatus
+import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.domain.model.movementStatus
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -45,6 +47,20 @@ data class BudgetStatus(
 }
 
 object BudgetCalculator {
+    /** Operaciones que un presupuesto sin categorías no cuenta nunca. */
+    private val excludedFromGlobal = setOf(InvestmentKind.COMPRA, InvestmentKind.VENTA, InvestmentKind.DIVIDENDO)
+
+    /** Apuntes y operaciones con la parte de cada cuenta aplicada, para la lista, el detalle e Inicio. */
+    fun prepareTransactions(
+        transactions: List<Transaction>,
+        accounts: List<Account>,
+        investmentFlows: List<InvestmentCashFlow>,
+        categories: List<Category>,
+        productNames: Map<String, String> = emptyMap(),
+    ): List<Transaction> = AccountShare.weightedTransactions(
+        transactions + InvestmentStats.budgetTransactions(investmentFlows, categories, productNames), accounts,
+    )
+
     fun periodRange(period: BudgetPeriod, reference: LocalDate): ClosedRange<LocalDate> = when (period) {
         BudgetPeriod.SEMANAL -> reference..reference.plusDays(6)
         BudgetPeriod.MENSUAL -> YearMonth.from(reference).let { it.atDay(1)..it.atEndOfMonth() }
@@ -96,18 +112,9 @@ object BudgetCalculator {
         range: ClosedRange<LocalDate>,
         today: LocalDate,
     ): BudgetStatus {
-        val parentOf = categories.associate { it.id to it.parentId }
-        var spent = 0L
-        var excluded = 0
-        for (transaction in TransactionGroups.netForStatistics(transactions)) {
-            if (
-                transaction.type != TransactionType.GASTO || transaction.date !in range ||
-                movementStatus(transaction.date, today) != MovementStatus.EJECUTADO
-            ) continue
-            if (!matches(budget.categoryRules, transaction.categoryId, parentOf)) continue
-            if (transaction.currency != budget.currency) excluded++
-            else spent = Math.addExact(spent, transaction.amountMinor)
-        }
+        val (eligible, foreign) = eligibleTransactions(budget, transactions, categories, range, today)
+            .partition { it.currency == budget.currency }
+        val spent = netSpent(includedTransactions(budget, eligible, categories))
         val percentage = percentage(spent, budget.limitMinor)
         val level = when {
             spent > budget.limitMinor -> BudgetLevel.SUPERADO
@@ -115,7 +122,7 @@ object BudgetCalculator {
             else -> BudgetLevel.NORMAL
         }
         return BudgetStatus(
-            budget, spent, Math.subtractExact(budget.limitMinor, spent), percentage, level, range, excluded,
+            budget, spent, Math.subtractExact(budget.limitMinor, spent), percentage, level, range, foreign.size,
         )
     }
 
@@ -145,12 +152,45 @@ object BudgetCalculator {
         range: ClosedRange<LocalDate>,
         today: LocalDate,
     ): List<Transaction> {
-        val parentOf = categories.associate { it.id to it.parentId }
-        return TransactionGroups.netForStatistics(transactions).filter {
-            it.type == TransactionType.GASTO && it.currency == budget.currency && it.date in range &&
-                movementStatus(it.date, today) == MovementStatus.EJECUTADO &&
-                matches(budget.categoryRules, it.categoryId, parentOf)
+        val eligible = eligibleTransactions(budget, transactions, categories, range, today)
+            .filter { it.currency == budget.currency }
+        return includedTransactions(budget, eligible, categories)
+    }
+
+    private fun includedTransactions(
+        budget: Budget,
+        eligible: List<Transaction>,
+        categories: List<Category>,
+    ): List<Transaction> {
+        if (budget.categoryRules.isNotEmpty()) return eligible.sortedByDescending(Transaction::date)
+        val roots = eligible.mapNotNull(Transaction::categoryId).distinct().associateWith {
+            StatsCalculator.rootCategory(it, categories)?.id ?: it
         }
+        return eligible.groupBy { roots[it.categoryId] }.values
+            .filter { netSpent(it) > 0L }
+            .flatten()
+            .sortedByDescending(Transaction::date)
+    }
+
+    private fun eligibleTransactions(
+        budget: Budget,
+        transactions: List<Transaction>,
+        categories: List<Category>,
+        range: ClosedRange<LocalDate>,
+        today: LocalDate,
+    ): List<Transaction> {
+        val parentOf = categories.associate { it.id to it.parentId }
+        return TransactionGroups.netForStatistics(transactions).filter { transaction ->
+            transaction.amountMinor != 0L && transaction.date in range &&
+                movementStatus(transaction.date, today) == MovementStatus.EJECUTADO &&
+                (budget.categoryRules.isNotEmpty() || transaction.investmentKind !in excludedFromGlobal) &&
+                matches(budget.categoryRules, transaction.categoryId, parentOf)
+        }
+    }
+
+    private fun netSpent(transactions: List<Transaction>): Long = transactions.fold(0L) { total, transaction ->
+        if (transaction.type == TransactionType.GASTO) Math.addExact(total, transaction.amountMinor)
+        else Math.subtractExact(total, transaction.amountMinor)
     }
 
     private fun periodStart(start: LocalDate, period: BudgetPeriod, index: Long): LocalDate = when (period) {
@@ -177,7 +217,7 @@ object BudgetCalculator {
 
     /** Porcentaje entero HALF_UP; puede superar 100 y nunca usa Double. */
     private fun percentage(spentMinor: Long, limitMinor: Long): Int {
-        if (limitMinor <= 0L) return 0
+        if (limitMinor <= 0L || spentMinor <= 0L) return 0
         val rounded = BigDecimal.valueOf(spentMinor).multiply(BigDecimal.valueOf(100))
             .divide(BigDecimal.valueOf(limitMinor), 0, RoundingMode.HALF_UP)
         return runCatching { rounded.intValueExact() }.getOrElse { Int.MAX_VALUE }

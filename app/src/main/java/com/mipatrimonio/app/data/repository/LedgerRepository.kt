@@ -374,8 +374,12 @@ class LedgerRepository(
             "Las categorías del presupuesto deben existir"
         }
         // Una categoría archivada ya vinculada sigue computando (T-031); solo se rechazan altas nuevas.
-        val existingRuleIds = budgetDao.getRulesForBudget(budget.id).map { it.categoryId }.toSet()
-        require(requestedCategories.none { it.id !in existingRuleIds && it.archived }) {
+        val existingRules = budgetDao.getRulesForBudget(budget.id)
+        val existingRuleIds = existingRules.map { it.categoryId }.toSet()
+        val existingFullRootIds = existingRules.filter { it.includeSubcategories }.map { it.categoryId }.toSet()
+        require(requestedCategories.none {
+            it.archived && it.id !in existingRuleIds && it.parentId !in existingFullRootIds
+        }) {
             "No puedes añadir una categoría archivada al presupuesto"
         }
         val now = clock()

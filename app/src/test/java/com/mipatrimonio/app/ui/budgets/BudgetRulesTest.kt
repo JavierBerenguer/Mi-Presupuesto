@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.ui.budgets
 
+import androidx.compose.ui.state.ToggleableState
 import com.mipatrimonio.app.domain.calc.BudgetLevel
 import com.mipatrimonio.app.domain.calc.BudgetStatus
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
@@ -17,6 +18,78 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BudgetRulesTest {
+    private val root = Category("root", "Raíz", null, 0, false)
+    private val a = Category("a", "A", "root", 0, false)
+    private val b = Category("b", "B", "root", 0, false)
+    private val old = Category("old", "Antigua", "root", 0, true)
+    private val other = Category("other", "Otra", null, 0, false)
+    private val fullRoot = listOf(BudgetCategoryRule("root", true))
+
+    @Test fun `desmarcar una hija deja la principal parcial y tocarla la completa`() {
+        val categories = listOf(root, a, b)
+        val partial = toggleBudgetCategory(a, categories, fullRoot, emptyList())
+        assertEquals(setOf(BudgetCategoryRule("root", false), BudgetCategoryRule("b", false)), partial.toSet())
+        assertEquals(ToggleableState.Indeterminate, budgetSelection(root, categories, partial))
+        assertEquals(ToggleableState.Off, budgetSelection(a, categories, partial))
+        assertEquals(ToggleableState.On, budgetSelection(b, categories, partial))
+        assertEquals(fullRoot, toggleBudgetCategory(root, categories, partial, emptyList()))
+        assertEquals(fullRoot, toggleBudgetCategory(a, categories, partial, emptyList()))
+        assertEquals(emptyList<BudgetCategoryRule>(), toggleBudgetCategory(root, categories, fullRoot, emptyList()))
+    }
+
+    @Test fun `marcar todas las hijas sin la principal no la completa`() {
+        val categories = listOf(root, a, b)
+        val children = listOf(BudgetCategoryRule("a", false), BudgetCategoryRule("b", false))
+        assertEquals(children, toggleBudgetCategory(b, categories, children.take(1), emptyList()))
+        assertEquals(ToggleableState.Indeterminate, budgetSelection(root, categories, children))
+    }
+
+    @Test fun `una principal sin hijas se guarda con subcategorias para incluir las futuras`() {
+        assertEquals(listOf(BudgetCategoryRule("other", true)),
+            toggleBudgetCategory(other, listOf(root, a, other), emptyList(), emptyList()))
+    }
+
+    @Test fun `tocar una familia deja identicas las reglas de las demas`() {
+        val another = Category("another", "Más", null, 0, false)
+        val child = Category("child", "Hija", "another", 0, false)
+        val categories = listOf(root, a, other, another, child)
+        val untouched = listOf(BudgetCategoryRule("other", false), BudgetCategoryRule("another", false), BudgetCategoryRule("child", true))
+        assertEquals(untouched + fullRoot, toggleBudgetCategory(root, categories, untouched, untouched))
+        val partial = toggleBudgetCategory(a, categories, untouched + fullRoot, untouched)
+        assertEquals(untouched, partial.take(3))
+        assertEquals(listOf(BudgetCategoryRule("root", false)), partial.drop(3))
+    }
+
+    @Test fun `deshacer una principal completa conserva la hija archivada que ya contaba`() {
+        val offered = offeredBudgetCategories(listOf(root, a, b, old, other), fullRoot, fullRoot)
+        assertTrue(old in offered)
+        val partial = toggleBudgetCategory(a, offered, fullRoot, fullRoot)
+        assertEquals(setOf(BudgetCategoryRule("root", false), BudgetCategoryRule("b", false), BudgetCategoryRule("old", false)), partial.toSet())
+        assertEquals(3, selectedBudgetCategoryCount(offered, partial))
+
+        val withoutOld = toggleBudgetCategory(old, offered, partial, fullRoot)
+        val offeredAgain = offeredBudgetCategories(listOf(root, a, b, old, other), withoutOld, fullRoot)
+        assertTrue(old in offeredAgain)
+        assertEquals(partial.toSet(), toggleBudgetCategory(old, offeredAgain, withoutOld, fullRoot).toSet())
+    }
+
+    @Test fun `una archivada que el presupuesto guardado no contaba no queda como regla propia`() {
+        val categories = listOf(root, a, b, old)
+        assertFalse(old in offeredBudgetCategories(categories, emptyList(), emptyList()))
+        val offered = offeredBudgetCategories(categories, fullRoot, emptyList())
+        assertEquals(setOf(BudgetCategoryRule("root", false), BudgetCategoryRule("b", false)),
+            toggleBudgetCategory(a, offered, fullRoot, emptyList()).toSet())
+    }
+
+    @Test fun `el recuento es el mismo con todas las categorias que con las ofrecidas`() {
+        val categories = listOf(root, a, b, old, other)
+        listOf(fullRoot, listOf(BudgetCategoryRule("root", false)), listOf(BudgetCategoryRule("old", false)), emptyList()).forEach { rules ->
+            assertEquals(selectedBudgetCategoryCount(categories, rules),
+                selectedBudgetCategoryCount(offeredBudgetCategories(categories, rules, emptyList()), rules))
+        }
+        assertEquals(4, selectedBudgetCategoryCount(categories, fullRoot))
+    }
+
     private fun budget(id: String, category: String?, period: BudgetPeriod = BudgetPeriod.MENSUAL, archived: Boolean = false) =
         Budget(id, category, period, 100_00, "EUR", archived)
 

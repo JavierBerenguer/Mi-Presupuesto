@@ -1,9 +1,11 @@
 package com.mipatrimonio.app.ui.budgets
 
+import androidx.compose.ui.state.ToggleableState
 import com.mipatrimonio.app.domain.calc.BudgetStatus
 import com.mipatrimonio.app.domain.calc.StatsCalculator
 import com.mipatrimonio.app.domain.calc.TransactionGroups
 import com.mipatrimonio.app.domain.model.Budget
+import com.mipatrimonio.app.domain.model.BudgetCategoryRule
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionType
@@ -132,3 +134,55 @@ private fun roundedPercentages(amounts: List<Long>): List<Int> {
 }
 
 private const val MAX_STATISTICS_CATEGORIES = 5
+
+private fun BudgetCategoryRule.includes(category: Category): Boolean =
+    categoryId == category.id || (includeSubcategories && categoryId == category.parentId)
+
+fun selectedBudgetCategoryCount(categories: List<Category>, rules: List<BudgetCategoryRule>): Int =
+    categories.count { category -> rules.any { it.includes(category) } }
+
+/** Las categorías activas y las archivadas que el presupuesto ya cuenta, guardado ([savedRules]) o a medio editar. */
+fun offeredBudgetCategories(
+    categories: List<Category>,
+    rules: List<BudgetCategoryRule>,
+    savedRules: List<BudgetCategoryRule>,
+): List<Category> = categories.filter { category ->
+    !category.archived || (rules + savedRules).any { it.includes(category) }
+}
+
+fun budgetSelection(category: Category, categories: List<Category>, rules: List<BudgetCategoryRule>): ToggleableState {
+    val own = categories.filter { it.id == category.id || it.parentId == category.id }
+    return when (selectedBudgetCategoryCount(own, rules)) {
+        0 -> ToggleableState.Off
+        own.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+}
+
+/**
+ * Marca o desmarca [category] sin tocar las reglas de otras familias. Una raíz completa incluye sus
+ * subcategorías futuras; una parcial se guarda como reglas sueltas, y entonces solo conserva las
+ * archivadas de [savedRules], porque un presupuesto no admite categorías archivadas nuevas.
+ */
+fun toggleBudgetCategory(
+    category: Category,
+    offered: List<Category>,
+    rules: List<BudgetCategoryRule>,
+    savedRules: List<BudgetCategoryRule>,
+): List<BudgetCategoryRule> {
+    val rootId = category.parentId ?: category.id
+    val family = offered.filter { it.id == rootId || it.parentId == rootId }
+    val selected = family.filter { member -> rules.any { it.includes(member) } }
+    val updated = when {
+        category.id == rootId -> if (selected.size == family.size) emptyList() else family
+        category in selected -> selected - category
+        else -> selected + category
+    }
+    val familyRules = if (updated.size == family.size && updated.any { it.id == rootId }) {
+        listOf(BudgetCategoryRule(rootId, true))
+    } else {
+        updated.filter { member -> !member.archived || savedRules.any { it.includes(member) } }
+            .map { BudgetCategoryRule(it.id, false) }
+    }
+    return rules.filter { rule -> rule.categoryId != rootId && family.none { it.id == rule.categoryId } } + familyRules
+}

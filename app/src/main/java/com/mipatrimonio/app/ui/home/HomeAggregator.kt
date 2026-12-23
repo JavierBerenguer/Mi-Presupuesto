@@ -115,7 +115,7 @@ fun budgetRemaining(
     val monthly = budgets.filter { !it.archived && it.period == BudgetPeriod.MENSUAL && it.currency == baseCurrency }
     if (monthly.isEmpty()) return null
     val statuses = monthly.map { BudgetCalculator.status(it, transactions, categories, today, today) }
-    val global = statuses.firstOrNull { it.budget.categoryId == null }
+    val global = statuses.firstOrNull { it.budget.categoryRules.isEmpty() }
     val remaining = global?.remainingMinor ?: statuses.fold(0L) { sum, status ->
         Math.addExact(sum, status.remainingMinor)
     }
@@ -222,7 +222,10 @@ fun buildHomeState(
         month = thisMonth,
         monthTotals = monthTotals,
         savingRatePercent = savingRate(monthTotals),
-        budgetRemaining = budgetRemaining(budgets, statisticsTransactions, categories, baseCurrency, today),
+        budgetRemaining = budgetRemaining(
+            budgets, BudgetCalculator.prepareTransactions(transactions, accounts, investmentCashFlows, categories),
+            categories, baseCurrency, today,
+        ),
         period = period,
         netWorthSeries = displayedSeries,
         selectedEvolutionSeries = selectedSeries,

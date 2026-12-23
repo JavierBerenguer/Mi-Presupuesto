@@ -5,11 +5,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.toEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.testutil.SettingsStoreRule
+import com.mipatrimonio.app.ui.home.HomeViewModel
+import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.model.Budget
@@ -184,9 +187,45 @@ class BudgetsViewModelTest {
         assertEquals(1_00L, state.expenseStatistics.totalMinor)
     }
 
+    @Test fun `Inicio lista y detalle dan la misma cifra con operaciones y el detalle nombra el producto`() = runTest {
+        val date = LocalDate.now()
+        ledger.saveCategory(Category("invest", "Inversiones", null, 0, false))
+        db.categoryDao().upsert(Category("buy", "Compra", "invest", 0, false, investmentKind = InvestmentKind.COMPRA).toEntity(updatedAt = 1))
+        db.categoryDao().upsert(Category("sell", "Venta", "invest", 0, false, investmentKind = InvestmentKind.VENTA).toEntity(updatedAt = 1))
+        ledger.saveAccount(account("eur", "EUR", 0).copy(shareBasisPoints = 5_000))
+        ledger.saveBudget(Budget(
+            "invest-budget", "Inversiones", 500_00, "EUR", BudgetPeriod.MENSUAL, date.withDayOfMonth(1), null, 90,
+            listOf(BudgetCategoryRule("invest", true)), false,
+        ))
+        settings.setSyncProfile("profile")
+        db.syncDao().upsertProducto(SyncProductoEntity(
+            "product", "profile", "Fondo mundial", null, "fondo", "EUR", null, null, "now",
+        ))
+        listOf("compra" to 300_00L, "venta" to 100_00L).forEach { (type, amount) ->
+            db.syncDao().upsertMovimiento(SyncMovimientoEntity(
+                type, "profile", "product", date.toEpochDay(), type, "1", amount, null,
+                SyncRepository.accountIdToRemoteId("eur"), "escritorio", null, null, "now",
+            ))
+        }
+        val sync = SyncRepository(db, settings, ledger, { _, _ -> error("No se usa autenticación") })
+        val state = BudgetsViewModel(ledger, settings, today = { date }, sync = sync).uiState
+            .first { it.budgets.size == 1 && it.transactions.size == 2 && it.transactions.all { tx -> tx.description.isNotEmpty() } }
+        val status = state.statuses.single()
+        val included = BudgetCalculator.matchingTransactions(status.budget, state.transactions, state.categories, status.range, date)
+        val home = HomeViewModel(ledger, settings, sync).state.first { it?.budgetRemaining?.remainingMinor == 400_00L }
+
+        assertEquals(100_00L, status.spentMinor)
+        assertEquals(100_00L, included.sumOf { if (it.type == TransactionType.GASTO) it.amountMinor else -it.amountMinor })
+        assertEquals(status.remainingMinor, home?.budgetRemaining?.remainingMinor)
+        assertEquals(
+            setOf(InvestmentKind.COMPRA to "Fondo mundial", InvestmentKind.VENTA to "Fondo mundial"),
+            included.map { it.investmentKind to it.description }.toSet(),
+        )
+    }
+
     @Test
     fun `formulario valida nombre importe fechas unico y umbral y duplica`() = runTest {
-        val viewModel = BudgetFormViewModel(ledger, settings)
+        val viewModel = BudgetsViewModel(ledger, settings)
         viewModel.uiState.first { !it.loading }
         var result: BudgetSaveResult? = null
         val valid = BudgetDraft(name = "Comida", amount = "100", currency = "EUR")
@@ -230,12 +269,19 @@ class BudgetsViewModelTest {
             ),
         )
         ledger.saveTransaction(tx("detail-expense", 100_00, date, "eur", "EUR", null))
-        val viewModel = BudgetDetailViewModel(ledger, "detail") { date }
-        val state = viewModel.uiState.first { !it.loading && it.current?.spentMinor == 100_00L }
-        assertEquals(3, state.history.size)
-        assertEquals("detail-expense", state.transactions.single().id)
+        val viewModel = BudgetsViewModel(ledger, settings, today = { date })
+        val state = viewModel.uiState.first { it.budgets.size == 1 && it.transactions.size == 1 }
+        val budget = state.budgets.single()
+        val current = BudgetCalculator.status(
+            budget, state.transactions, state.categories, date, date,
+        )
+        assertEquals(100_00L, current.spentMinor)
+        assertEquals(3, BudgetCalculator.recentWindows(budget, current.range.endInclusive).size)
+        assertEquals("detail-expense", BudgetCalculator.matchingTransactions(
+            budget, state.transactions, state.categories, current.range, date,
+        ).single().id)
 
-        viewModel.archive()
+        viewModel.setArchived(budget, true)
         assertTrue(ledger.budgets.first { list -> list.single().archived }.single().archived)
     }
 
