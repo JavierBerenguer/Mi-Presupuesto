@@ -62,7 +62,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 
 **Totales e Inicio (T-098)**
 - [ ] L6. Un dividendo con cuenta suma en ingresos y una comisión con cuenta, en gastos. Una compra no cambia ni ingresos ni gastos.
-- [ ] L7. La tarjeta del mes en **Inicio** muestra «Invertido este mes» (compras − ventas), o «Desinvertido» si vendiste más. El saldo de la cuenta es el mismo de antes.
+- [ ] L7. La tarjeta del mes en **Inicio** muestra por separado «Invertido» para compras, «Retirado» para ventas y «Rendimientos» para dividendos ejecutados. Omite las líneas con importe cero. El saldo de la cuenta es el mismo de antes.
 - [ ] L8. Un presupuesto de Inversiones › Comisión cuenta las comisiones de inversión.
 
 **Crear y editar desde el móvil (T-099)**
@@ -193,6 +193,12 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AA7. En un mes pasado, la tarjeta muestra el saldo al cierre de ese mes, como antes.
 
 ---
+
+## AC. Cuadre de cifras en el móvil (T-145)
+- [ ] AC1. Archiva una cuenta en euros con saldo: aparece el aviso con el importe y desaparece de patrimonio, Cuentas y saldo de Movimientos. Su apunte histórico sigue en la lista.
+- [ ] AC2. Abre un producto con valor y aportado desconocido: Cartera y detalle muestran «Sin dato de aportado»; en el detalle, Aportado muestra «Sin dato».
+- [ ] AC3. Registra una compra, una venta y un dividendo ejecutados en el mes. Inicio muestra Invertido, Retirado y Rendimientos por separado. Sin movimientos, no muestra esas líneas.
+- [ ] AC4. En una cuenta con 50 % de patrimonio, comprueba que Rendimientos coincide con el dividendo ponderado que figura en Ingresos.
 
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*

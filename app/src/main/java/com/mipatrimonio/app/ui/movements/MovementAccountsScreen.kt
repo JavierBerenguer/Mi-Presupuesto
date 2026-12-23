@@ -98,11 +98,9 @@ class MovementAccountsViewModel(
             )
         }
         val stored = currentSettings.movementsIncludedAccountIds
-        val selectable = data.accounts.filter { account ->
-            account.useInApp && (!account.archived || (account.id in stored && balances.getValue(account.id) != 0L))
-        }
+        val selectable = data.accounts.filter { !it.archived && it.useInApp }
         val effectiveIds = if (currentSettings.movementsAllAccounts) {
-            selectable.filterNot { it.archived }.mapTo(mutableSetOf(), Account::id)
+            selectable.mapTo(mutableSetOf(), Account::id)
         } else stored
         val choices = selectable.map { account ->
             MovementAccountChoice(account, balances.getValue(account.id), account.id in effectiveIds)

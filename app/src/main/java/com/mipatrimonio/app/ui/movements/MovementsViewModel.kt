@@ -153,7 +153,7 @@ class MovementsViewModel(
         val includedAccounts = if (data.allAccounts) {
             data.accounts.filter { !it.archived && it.useInApp }
         } else {
-            data.accounts.filter { it.id in data.includedAccountIds }
+            data.accounts.filter { !it.archived && it.id in data.includedAccountIds }
         }
         val pendingByAccount = RoundUpCalculator.pendingByAccount(
             data.accounts, data.transactions, data.roundUpRecords, data.roundUpStructures,
@@ -185,7 +185,7 @@ class MovementsViewModel(
             dayGroups = groupMovementsByDay(visible, data.baseCurrency),
             hideAmounts = data.hideAmounts,
             balanceMinor = Math.subtractExact(rawBalance, roundUpPending),
-            includedAccountIds = data.includedAccountIds,
+            includedAccountIds = includedAccounts.mapTo(hashSetOf(), Account::id),
             visibleAccounts = visibleAccounts,
             visibleAllAccounts = effectiveAllVisible,
             visibleAccountIds = if (effectiveAllVisible) visibleAccounts.mapTo(linkedSetOf(), Account::id)

@@ -220,7 +220,11 @@ class AprobacionEscenarioTest {
                 "tasa_ahorro" to inicio.savingRatePercent,
                 "presupuesto_restante_minor" to inicio.budgetRemaining?.remainingMinor,
                 "invertido_mes_minor" to inicio.investedThisMonthMinor,
+                "retirado_mes_minor" to inicio.withdrawnThisMonthMinor,
+                "rendimientos_mes_minor" to inicio.returnsThisMonthMinor,
                 "invertido_periodo_minor" to inicio.investedInPeriodMinor,
+                "retirado_periodo_minor" to inicio.withdrawnInPeriodMinor,
+                "rendimientos_periodo_minor" to inicio.returnsInPeriodMinor,
                 "redondeo_pendiente_minor" to inicio.roundUpPendingMinor,
                 "colchon" to inicio.liquidityCushion?.let {
                     mapOf(
@@ -246,9 +250,9 @@ class AprobacionEscenarioTest {
                 "inversiones_aportado" to cartera.total.contributedMinor,
                 "inversiones_ganancia" to cartera.total.gainMinor,
                 "inversiones_valor" to cartera.total.valueMinor,
-                "invertido_mes" to InvestmentStats.investedMinor(
+                "invertido_mes" to InvestmentStats.breakdownMinor(
                     flujos, StatsCalculator.monthRange(YearMonth.of(2026, 12)), datos.cuentas.mapTo(hashSetOf()) { it.id },
-                ),
+                ).investedMinor,
                 "liquidez" to inicio.displayedCashMinor,
                 "patrimonio_total" to inicio.displayedNetWorthMinor,
                 "saldo_por_cuenta" to saldos.filter { !it.account.archived }.associate {

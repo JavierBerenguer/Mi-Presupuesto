@@ -153,8 +153,12 @@ fun AccountsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(if (archive) R.string.accounts_archive_message else R.string.accounts_restore_message, item.account.name))
-                    if (archive && item.balanceMinor != 0L) Text(
-                        stringResource(R.string.accounts_archived_balance_warning),
+                    if (archive && item.balanceMinor != 0L && item.account.currency == state.baseCurrency && item.account.shareBasisPoints > 0) Text(
+                        stringResource(
+                            R.string.accounts_archive_balance_message,
+                            if (state.hideAmounts) stringResource(R.string.common_hidden_amount)
+                            else MoneyMath.format(item.balanceMinor, item.account.currency),
+                        ),
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                 }

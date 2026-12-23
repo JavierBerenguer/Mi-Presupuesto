@@ -134,12 +134,15 @@ class HomeAggregatorTest {
 
         assertEquals(20_00L, result.monthTotals.incomeMinor)
         assertEquals(1_00L, result.monthTotals.expenseMinor)
-        assertEquals(300_00L, result.investedThisMonthMinor)
-        assertEquals(300_00L, result.investedInPeriodMinor)
+        assertEquals(500_00L, result.investedThisMonthMinor)
+        assertEquals(200_00L, result.withdrawnThisMonthMinor)
+        assertEquals(20_00L, result.returnsThisMonthMinor)
+        assertEquals(500_00L, result.investedInPeriodMinor)
+        assertEquals(200_00L, result.withdrawnInPeriodMinor)
         assertEquals(71_900L, result.netWorth.cashMinor)
         assertEquals(withoutProjection.netWorth, result.netWorth)
         assertEquals(withoutProjection.netWorthSeries, result.netWorthSeries)
-        assertEquals(301_00L, expenseWithInvesting(result.expenseByCategory, result.investedInPeriodMinor, investmentCategories).single().amountMinor)
+        assertEquals(501_00L, expenseWithInvesting(result.expenseByCategory, result.investedInPeriodMinor, investmentCategories).single().amountMinor)
     }
 
     @Test
@@ -229,8 +232,56 @@ class HomeAggregatorTest {
         val summary = portfolio(products = listOf(product("uno", contributed = 0L, gain = 25_00)))
             .toInvestmentSummary()
 
-        assertEquals(25_00L, summary.gainMinor)
+        assertEquals(0L, summary.gainMinor)
         assertNull(summary.returnRate)
+    }
+
+    @Test fun `rendimientos coinciden con dividendos de ingresos ponderados y ejecutados`() {
+        val half = account("half").copy(shareBasisPoints = 5_000)
+        val archived = account("old").copy(archived = true)
+        val flows = listOf(
+            InvestmentCashFlow("half", half.id, today, InvestmentKind.DIVIDENDO, 201L),
+            InvestmentCashFlow("old", archived.id, today, InvestmentKind.DIVIDENDO, 300L),
+            InvestmentCashFlow("prior", half.id, today.minusMonths(1), InvestmentKind.DIVIDENDO, 100L),
+            InvestmentCashFlow("future", half.id, today.plusDays(1), InvestmentKind.DIVIDENDO, 500L),
+            InvestmentCashFlow("buy", half.id, today, InvestmentKind.COMPRA, 400L),
+        )
+        val result = buildHomeState(
+            "EUR", listOf(half, archived), emptyList(), emptyList(), cats, emptyList(), today, Period.ANIO,
+            investmentCashFlows = flows,
+        )
+
+        assertEquals(401L, result.monthTotals.incomeMinor)
+        assertEquals(401L, result.returnsThisMonthMinor)
+        assertEquals(451L, result.returnsInPeriodMinor)
+        assertEquals(400L, result.investedThisMonthMinor)
+    }
+
+    @Test fun `inversiones de cuentas archivadas o sin uso no entran en el desglose`() {
+        val active = account("active")
+        val archived = account("old", archived = true)
+        val unused = account("unused").copy(useInApp = false)
+        val flows = listOf(
+            InvestmentCashFlow("active-buy", active.id, today, InvestmentKind.COMPRA, 50_00),
+            InvestmentCashFlow("old-buy", archived.id, today, InvestmentKind.COMPRA, 80_00),
+            InvestmentCashFlow("unused-buy", unused.id, today, InvestmentKind.COMPRA, 90_00),
+        )
+        val result = buildHomeState(
+            "EUR", listOf(active, archived, unused), emptyList(), emptyList(), cats, emptyList(), today, Period.MES,
+            investmentCashFlows = flows,
+        )
+        assertEquals(50_00L, result.investedThisMonthMinor)
+        assertEquals(0L, result.withdrawnThisMonthMinor)
+        assertEquals(0L, result.returnsThisMonthMinor)
+    }
+
+    @Test fun `ganancia total omite producto sin aportado conocido`() {
+        val summary = portfolio(products = listOf(
+            product("known", contributed = 100_00, gain = 10_00),
+            product("unknown", contributed = 0L, gain = 25_00),
+        )).toInvestmentSummary()
+        assertEquals(10_00L, summary.gainMinor)
+        assertEquals(BigDecimal("0.1000000000"), summary.returnRate)
     }
 
     @Test

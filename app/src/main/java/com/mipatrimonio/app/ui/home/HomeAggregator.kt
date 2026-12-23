@@ -23,6 +23,7 @@ import com.mipatrimonio.app.domain.model.Budget
 import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.MovementStatus
+import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.Transfer
@@ -93,9 +94,13 @@ data class HomeState(
     val investments: InvestmentSummary?,
     val allocation: AssetAllocation?,
     val liquidityCushion: LiquidityCushion?,
-    /** Compras de inversión menos ventas en el periodo. No es gasto. */
+    /** Compras de inversión en el periodo. */
     val investedInPeriodMinor: Long = 0L,
+    val withdrawnInPeriodMinor: Long = 0L,
+    val returnsInPeriodMinor: Long = 0L,
     val investedThisMonthMinor: Long = 0L,
+    val withdrawnThisMonthMinor: Long = 0L,
+    val returnsThisMonthMinor: Long = 0L,
     val displayedCashMinor: Long = netWorth.cashMinor,
     val roundUpPendingMinor: Long = 0L,
 )
@@ -193,6 +198,21 @@ fun buildHomeState(
         evolutionSeries
     }
     val displayedSeries = buildEvolutionSeries(filteredSeries, investmentHistory, selectedSeries)
+    val periodInvestments = InvestmentStats.breakdownMinor(
+        investmentCashFlows, period.range(today, firstActivity), includedAccountIds,
+    )
+    val monthInvestments = InvestmentStats.breakdownMinor(
+        investmentCashFlows, StatsCalculator.monthRange(thisMonth), includedAccountIds,
+    )
+    val dividendIds = investmentCashFlows.asSequence().filter { it.kind == InvestmentKind.DIVIDENDO }
+        .map { "inversion:${it.id}" }.toSet()
+    val dividendTransactions = statisticsTransactions.filter { it.id in dividendIds }
+    val monthReturns = StatsCalculator.totals(
+        dividendTransactions, baseCurrency, StatsCalculator.monthRange(thisMonth), today, categories,
+    ).incomeMinor
+    val periodReturns = StatsCalculator.totals(
+        dividendTransactions, baseCurrency, period.range(today, firstActivity), today, categories,
+    ).incomeMinor
     return HomeState(
         hasAccounts = accounts.any { !it.archived },
         hasFinancialData = accounts.any { !it.archived } || investments != null,
@@ -231,12 +251,12 @@ fun buildHomeState(
             baseCurrency, accounts, balances, statisticsTransactions, categories, today, investmentCashFlows,
         )
             ?.withPendingRoundUp(roundUpPending),
-        investedInPeriodMinor = InvestmentStats.investedMinor(
-            investmentCashFlows, period.range(today, firstActivity), includedAccountIds,
-        ),
-        investedThisMonthMinor = InvestmentStats.investedMinor(
-            investmentCashFlows, StatsCalculator.monthRange(thisMonth), includedAccountIds,
-        ),
+        investedInPeriodMinor = periodInvestments.investedMinor,
+        withdrawnInPeriodMinor = periodInvestments.withdrawnMinor,
+        returnsInPeriodMinor = periodReturns,
+        investedThisMonthMinor = monthInvestments.investedMinor,
+        withdrawnThisMonthMinor = monthInvestments.withdrawnMinor,
+        returnsThisMonthMinor = monthReturns,
         displayedCashMinor = displayedCash,
         roundUpPendingMinor = roundUpPending,
     )
@@ -278,8 +298,9 @@ internal fun buildEvolutionSeries(
 }
 
 internal fun PortfolioSummary.toInvestmentSummary(): InvestmentSummary {
-    val gain = products.fold(0L) { sum, product -> Math.addExact(sum, product.gainMinor) }
-    val contributed = products.fold(0L) { sum, product -> Math.addExact(sum, product.contributedMinor) }
+    val withContributed = products.filter { it.contributedMinor > 0L }
+    val gain = withContributed.fold(0L) { sum, product -> Math.addExact(sum, product.gainMinor) }
+    val contributed = withContributed.fold(0L) { sum, product -> Math.addExact(sum, product.contributedMinor) }
     val includedClasses = classes.filterNot { it.name.normalized() == "efectivo" }
         .sortedByDescending { it.valueMinor }
     val includedValue = includedClasses.fold(0L) { sum, item -> Math.addExact(sum, item.valueMinor) }
@@ -338,7 +359,7 @@ internal fun liquidityCushion(
     // «Si sigues invirtiendo»: gasto total y compras menos ventas, de media en los mismos meses.
     val liquidityIds = accounts.filter { !it.archived && it.liquidity && it.currency == baseCurrency }.mapTo(hashSetOf(), Account::id)
     val window = previousMonth.minusMonths(months.toLong() - 1).atDay(1)..previousMonth.atEndOfMonth()
-    val netInvested = InvestmentStats.investedMinor(investmentCashFlows, window, liquidityIds)
+    val netInvested = InvestmentStats.netInvestedMinor(investmentCashFlows, window, liquidityIds)
     val averageInvested = BigDecimal.valueOf(maxOf(0L, netInvested))
         .divide(BigDecimal.valueOf(months.toLong()), 0, RoundingMode.HALF_UP).longValueExact()
     val averageTotalExpense = Math.addExact(averageExpense(totalSeries, months), averageInvested)
@@ -381,7 +402,7 @@ private fun String.normalized(): String = Normalizer.normalize(this, Normalizer.
 private val HUNDRED = BigDecimal.valueOf(100L)
 
 /**
- * Con la vista «Liquidez», lo que salió de las cuentas hacia Rumbo cuenta como gasto en la categoría
+ * Con la vista «Liquidez», las compras cuentan como gasto en la categoría
  * Inversiones (se suma a su porción o se crea). En el resto de vistas no es gasto: sigue siendo patrimonio.
  */
 internal fun expenseWithInvesting(

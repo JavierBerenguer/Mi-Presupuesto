@@ -82,8 +82,12 @@ fun ProductDetailScreen(
                             stringResource(R.string.cartera_price_on, formatted, formatDate(date))
                         } ?: formatted
                     } ?: stringResource(R.string.cartera_not_available))
-                    DetailRow(stringResource(R.string.cartera_contributed), MoneyMath.format(product.contributedMinor, "EUR"))
-                    DetailRow(stringResource(R.string.cartera_gain), MoneyMath.format(product.gainMinor, "EUR") + " · " + percentage(product.returnRate))
+                    DetailRow(stringResource(R.string.cartera_contributed), if (product.hasUnknownContributed) stringResource(R.string.cartera_contributed_unknown) else MoneyMath.format(product.contributedMinor, "EUR"))
+                    DetailRow(
+                        stringResource(R.string.cartera_gain),
+                        if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)
+                        else MoneyMath.format(product.gainMinor, "EUR") + " · " + percentage(product.returnRate),
+                    )
                     DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::percentage) ?: stringResource(R.string.cartera_not_available))
                 }
                 Text(stringResource(R.string.cartera_movements), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))

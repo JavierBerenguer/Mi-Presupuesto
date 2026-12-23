@@ -331,14 +331,15 @@ private fun MonthCard(state: HomeState, format: (Long) -> String, hiddenAmount: 
                 ),
                 if (state.monthTotals.balanceMinor >= 0) MoneyColors.positive else MoneyColors.negative,
             )
-            if (state.investedThisMonthMinor != 0L) {
-                val disinvested = state.investedThisMonthMinor < 0L
-                LabeledAmount(
-                    stringResource(if (disinvested) R.string.ini_disinvested_this_month else R.string.ini_invested_this_month),
-                    format(Math.abs(state.investedThisMonthMinor)),
-                    MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            if (state.investedThisMonthMinor != 0L) LabeledAmount(
+                stringResource(R.string.ini_invested_this_month), format(state.investedThisMonthMinor), MaterialTheme.colorScheme.onSurface,
+            )
+            if (state.withdrawnThisMonthMinor != 0L) LabeledAmount(
+                stringResource(R.string.ini_withdrawn_this_month), format(state.withdrawnThisMonthMinor), MaterialTheme.colorScheme.onSurface,
+            )
+            if (state.returnsThisMonthMinor != 0L) LabeledAmount(
+                stringResource(R.string.ini_returns_this_month), format(state.returnsThisMonthMinor), MaterialTheme.colorScheme.onSurface,
+            )
         }
         state.savingRatePercent?.let {
             Text(stringResource(R.string.ini_saving_rate, decimal(it)), style = MaterialTheme.typography.bodyMedium)
@@ -459,13 +460,14 @@ private fun ExpenseDistributionCard(state: HomeState, categories: List<Category>
         )
         if (state.investedInPeriodMinor != 0L) Text(
             stringResource(
-                when {
-                    state.investedInPeriodMinor < 0L -> R.string.ini_disinvested_in_period
-                    liquidityView -> R.string.ini_invested_counted_as_expense
-                    else -> R.string.ini_invested_in_period
-                },
-                format(Math.abs(state.investedInPeriodMinor)),
+                if (liquidityView) R.string.ini_invested_counted_as_expense else R.string.ini_invested_in_period,
+                format(state.investedInPeriodMinor),
             ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.withdrawnInPeriodMinor != 0L) Text(
+            stringResource(R.string.ini_withdrawn_in_period, format(state.withdrawnInPeriodMinor)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
