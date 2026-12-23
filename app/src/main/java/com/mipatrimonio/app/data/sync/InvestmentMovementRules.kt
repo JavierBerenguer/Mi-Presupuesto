@@ -13,7 +13,7 @@ enum class InvestmentMovementType(val wireName: String) {
 
     companion object {
         fun fromWireName(value: String): InvestmentMovementType = entries.firstOrNull { it.wireName == value }
-            ?: throw IllegalArgumentException("El tipo de movimiento no se puede modificar en el móvil")
+            ?: throw IllegalArgumentException("El tipo de operación no se puede modificar en el móvil")
     }
 }
 
@@ -62,12 +62,12 @@ object InvestmentMovementRules {
             require(commissionMinor == null || commissionMinor < amountMinor) { "La comisión debe ser menor que el importe" }
             validateUnits(type, product, units, allowMissingPurchaseUnits)
         } else {
-            require(units == null || units.compareTo(BigDecimal.ZERO) == 0) { "Este movimiento no admite participaciones" }
-            require(commissionMinor == null) { "Este movimiento no admite comisión incluida" }
+            require(units == null || units.compareTo(BigDecimal.ZERO) == 0) { "Esta operación no admite unidades" }
+            require(commissionMinor == null) { "Esta operación no admite comisión incluida" }
         }
         require(withholdingMinor == null || withholdingMinor >= 0) { "La retención no puede ser negativa" }
         require(withholdingMinor == null || type == InvestmentMovementType.DIVIDEND || type == InvestmentMovementType.SALE) {
-            "Este movimiento no admite retención"
+            "Esta operación no admite retención"
         }
         if (requireAccount) require(accountId != null) { "Selecciona una cuenta de liquidez" }
         if (accountId != null) {
@@ -125,7 +125,7 @@ object InvestmentMovementRules {
     }
 
     private fun validateProductType(type: InvestmentMovementType, productType: String) {
-        require(productType != "deuda") { "Los productos de deuda no admiten este movimiento" }
+        require(productType != "deuda") { "Los productos de deuda no admiten esta operación" }
         if (productType == "efectivo") {
             require(type == InvestmentMovementType.DIVIDEND) { "Los productos de efectivo solo admiten dividendos" }
         }
@@ -139,19 +139,19 @@ object InvestmentMovementRules {
     ) {
         val quoted = product.fuente != "manual"
         if (quoted && !(allowMissingPurchaseUnits && type == InvestmentMovementType.PURCHASE)) {
-            require(units != null) { "Indica las participaciones" }
+            require(units != null) { "Indica las unidades" }
         }
         if (units != null) {
             if (type == InvestmentMovementType.PURCHASE && quoted) {
-                require(units > BigDecimal.ZERO) { "Las participaciones deben ser mayores que cero" }
+                require(units > BigDecimal.ZERO) { "Las unidades deben ser mayores que cero" }
             } else if (type == InvestmentMovementType.SALE) {
-                require(units >= BigDecimal.ZERO) { "Las participaciones no pueden ser negativas" }
+                require(units >= BigDecimal.ZERO) { "Las unidades no pueden ser negativas" }
             }
         }
     }
 
     private fun saleExceedsMessage(date: LocalDate, product: String, available: BigDecimal, requested: BigDecimal): String =
-        "El ${date.format(SPANISH_DATE)} solo tenías ${MoneyMath.formatQuantity(available)} participaciones de «$product» y estás vendiendo " +
+        "El ${date.format(SPANISH_DATE)} solo tenías ${MoneyMath.formatQuantity(available)} unidades de «$product» y estás vendiendo " +
             "${MoneyMath.formatQuantity(requested)}. Para venderlo todo, pulsa «Todas»."
 
     private val SPANISH_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")

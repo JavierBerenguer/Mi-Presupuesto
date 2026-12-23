@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mov_search">Buscar movimientos</string>
+    <string name="mov_search">Buscar apuntes</string>
     <string name="mov_filters">Filtros</string>
     <string name="mov_filters_active">Hay filtros activos</string>
     <string name="mov_clear_filters">Limpiar filtros</string>
@@ -8,12 +8,12 @@
     <string name="mov_kind_income">Ingresos</string>
     <string name="mov_kind_expenses">Gastos</string>
     <string name="mov_kind_transfers">Transferencias</string>
-    <string name="mov_no_accounts">Todavía no hay cuentas. Crea una para registrar movimientos.</string>
+    <string name="mov_no_accounts">Todavía no hay cuentas. Crea una para registrar apuntes.</string>
     <string name="mov_open_accounts">Abrir cuentas</string>
-    <string name="mov_no_movements">Todavía no hay movimientos.</string>
-    <string name="mov_no_results">No hay movimientos que coincidan con los filtros.</string>
-    <string name="mov_new">Nuevo movimiento</string>
-    <string name="mov_new_transaction">Nuevo gasto o ingreso</string>
+    <string name="mov_no_movements">Todavía no hay apuntes.</string>
+    <string name="mov_no_results">No hay apuntes que coincidan con los filtros.</string>
+    <string name="mov_new">Nuevo apunte</string>
+    <string name="mov_new_transaction">Nuevo apunte</string>
     <string name="mov_new_transfer">Nueva transferencia</string>
     <string name="mov_transfer_disabled">Necesitas al menos dos cuentas activas.</string>
     <string name="mov_no_description">Sin descripción</string>
@@ -24,7 +24,7 @@
     <string name="mov_positive_amount">+%1$s</string>
     <string name="mov_negative_amount">−%1$s</string>
     <string name="mov_transfer_amounts">%1$s → %2$s</string>
-    <string name="mov_delete_title">Eliminar movimiento</string>
+    <string name="mov_delete_title">Eliminar apunte</string>
     <string name="mov_delete_message">Esta acción no se puede deshacer.</string>
 
     <string name="mov_filter_account">Cuenta</string>
@@ -46,9 +46,9 @@
     <string name="mov_apply_filters">Aplicar</string>
     <string name="mov_filter_invalid_amount">Introduce importes mínimo y máximo válidos.</string>
 
-    <string name="mov_new_transaction_title">Nuevo movimiento</string>
-    <string name="mov_edit_transaction_title">Editar movimiento</string>
-    <string name="mov_transaction_type">Tipo de movimiento</string>
+    <string name="mov_new_transaction_title">Nuevo apunte</string>
+    <string name="mov_edit_transaction_title">Editar apunte</string>
+    <string name="mov_transaction_type">Tipo de apunte</string>
     <string name="mov_amount">Importe</string>
     <string name="mov_amount_placeholder">0</string>
     <string name="mov_account">Cuenta</string>
@@ -60,7 +60,7 @@
     <string name="mov_invalid_amount">El importe debe ser un número mayor que cero.</string>
     <string name="mov_account_required">Selecciona una cuenta.</string>
     <string name="mov_no_active_accounts">No hay cuentas activas disponibles.</string>
-    <string name="mov_transaction_not_found">El movimiento solicitado no existe.</string>
+    <string name="mov_transaction_not_found">El apunte solicitado no existe.</string>
 
     <string name="mov_new_transfer_title">Nueva transferencia</string>
     <string name="mov_edit_transfer_title">Editar transferencia</string>
@@ -116,7 +116,7 @@
     <string name="mov_previous_month">Mes anterior</string>
     <string name="mov_next_month">Mes siguiente</string>
     <string name="mov_future">Futuro</string>
-    <string name="mov_no_movements_month">No hay movimientos en este mes.</string>
+    <string name="mov_no_movements_month">No hay apuntes en este mes.</string>
     <string name="mov_day_balance">Saldo del d&#237;a</string>
     <string name="mov_day_excluded">%1$d en otra divisa</string>
     <string name="mov_auto">Auto</string>
@@ -128,20 +128,20 @@
     <string name="mov_source_manual">Manual</string>
     <string name="mov_source_automatic">Autom&#225;ticos (notificaciones)</string>
     <string name="mov_source_imported">Importados</string>
-    <string name="mov_source_recurring">Recurrentes</string>
+    <string name="mov_source_recurring">Órdenes permanentes</string>
     <string name="mov_source_investment">Inversión</string>
     <string name="mov_kind_investment">Inversión</string>
     <string name="mov_investment_title">%1$s · %2$s</string>
-    <string name="mov_investment_icon">Movimiento de inversión</string>
+    <string name="mov_investment_icon">Operación de inversión</string>
     <string name="mov_mode_current_balance">Saldo actual</string>
     <string name="mov_choose_visible_accounts">Elegir cuentas visibles</string>
-    <string name="mov_choose_visible_accounts_filtered">Elegir cuentas visibles; hay movimientos ocultos</string>
+    <string name="mov_choose_visible_accounts_filtered">Elegir cuentas visibles; hay apuntes ocultos</string>
     <string name="mov_visible_accounts_title">Cuentas visibles</string>
-    <string name="mov_no_visible_account_movements">No hay movimientos de las cuentas elegidas.</string>
+    <string name="mov_no_visible_account_movements">No hay apuntes de las cuentas elegidas.</string>
     <string name="mov_show_all_accounts">Mostrar todas las cuentas</string>
     <string name="mov_balance_accounts_hint">Toca para elegir cuentas</string>
-    <string name="mov_accounts_title">Cuentas de Movimientos</string>
-    <string name="mov_accounts_back">Volver a Movimientos</string>
+    <string name="mov_accounts_title">Cuentas de apuntes</string>
+    <string name="mov_accounts_back">Volver a Apuntes</string>
     <string name="mov_all_accounts">Todas las cuentas</string>
     <string name="mov_close">Cerrar</string>
     <string name="mov_group_parent_summary">Agrupa %1$d apuntes · neto %2$s</string>
@@ -168,8 +168,8 @@
     <string name="mov_round_up_included">Incluye −%1$s de redondeo pendiente</string>
     <string name="mov_round_up_included_hidden">Incluye •••• de redondeo pendiente</string>
     <string name="mov_investment">Inversión</string>
-    <string name="mov_investment_new">Nuevo movimiento de inversión</string>
-    <string name="mov_investment_edit">Editar movimiento de inversión</string>
+    <string name="mov_investment_new">Nueva operación de inversión</string>
+    <string name="mov_investment_edit">Editar operación de inversión</string>
     <string name="mov_investment_purchase">Compra</string>
     <string name="mov_investment_sale">Venta</string>
     <string name="mov_investment_dividend">Dividendo</string>
@@ -177,7 +177,7 @@
     <string name="mov_investment_all">Todas (%1$s)</string>
     <string name="mov_investment_account_required">Selecciona una cuenta</string>
     <string name="mov_investment_type_locked">Al editar no se pueden cambiar el tipo de apunte ni la operación.</string>
-    <string name="mov_investment_missing">Este movimiento ya no existe</string>
+    <string name="mov_investment_missing">Esta operación ya no existe</string>
     <string name="mov_investment_withholding">Retención</string>
     <string name="mov_investment_withholding_help">Lo que te retuvo Hacienda. El importe es lo que te llegó: el bruto es la suma de los dos</string>
     <string name="mov_investment_withholding_breakdown">bruto %1$s · retención %2$s</string>

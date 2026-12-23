@@ -13,8 +13,8 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 ## A. Rumbo en modo nube (escritorio)
 - [ ] A4. *(opcional)* **Sin internet**, Rumbo abre en **solo lectura** con un aviso, y al guardar dice «Sin conexión con la nube». Si Supabase *rechaza* un cambio, el mensaje dice el motivo: «La nube ha rechazado los cambios (…)».
 
-## C. Cartera y liquidez
-- [ ] C4. **Compra desde el móvil:** Cartera › **+**. Elige producto, importe, sin unidades y la cuenta de liquidez.
+## C. Inversiones y liquidez
+- [ ] C4. **Compra desde el móvil:** Inversiones › **+**. Elige producto, importe, sin unidades y la cuenta de liquidez.
   - Aparece en el detalle y como apunte de la cuenta, que baja.
   - En Rumbo aparece con **unidades estimadas**.
 - [ ] C5. Edita y borra esa compra desde el móvil. El saldo vuelve a su valor y en Rumbo desaparece.
@@ -22,7 +22,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 ## D. Compras desde notificaciones (v1.3.0)
 *Requisito:* sesión iniciada en Sincronización y al menos un producto creado en Rumbo.
 - [ ] D1. Cuando llegue una notificación de compra (por ejemplo, de un plan de ahorro de TR), ve a Automatización › Pendientes › **Enseñar**. En **Destino** elige **Compra de inversión** y el **producto**. La vista previa dice «Se registrará una compra de X € en <producto>».
-- [ ] D2. Al guardar se crea la compra en la Cartera y, si la app tiene una cuenta EUR asociada, también el apunte de liquidez.
+- [ ] D2. Al guardar se crea la compra en Inversiones y, si la app tiene una cuenta EUR asociada, también el apunte de liquidez.
 - [ ] D3. La siguiente notificación igual crea la compra sola.
 - [ ] D4. En Rumbo aparece con **unidades estimadas**.
 - [ ] D5. *(caso límite)* Con la sesión cerrada, la notificación queda pendiente. Al volver a entrar y sincronizar, se crea la compra.
@@ -39,7 +39,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
   - **Configuración:** en la cuenta TR, «Redondeo de la tarjeta» = x2. En la estructura de tus pagos con tarjeta de TR, marca «Genera redondeo».
   - **Tras un pago con tarjeta de 17,80 €:**
     - Cuentas muestra «Redondeo pendiente: −0,40 €» y el saldo baja 0,40 €;
-    - también lo reflejan el «Saldo actual» de Movimientos y el Efectivo de Inicio;
+    - también lo reflejan el «Saldo actual» de Apuntes y el Efectivo de Inicio;
     - las estadísticas y los presupuestos no cambian;
     - en el escritorio, el saldo de TR no baja.
   - **Cuando llegue la notificación de TR de la inversión del redondeo:** enséñala con destino «Compra de inversión» y marca «Es la inversión del redondeo».
@@ -50,15 +50,15 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
   - Con los datos actuales, Cuentas y el Efectivo de Inicio muestran «Redondeo pendiente: −8,88 €» (antes −2,88 €), igual que la app de TR.
 
 ## G. Inicio
-- [ ] G3. *(v1.12.3)* **Operativa del mes:** en un mes con más gastos que ingresos, el **Ahorro** sale en negativo (con «−»). Con ingresos y gastos normales, ya se comprobó en el emulador que todo coincide con Movimientos.
+- [ ] G3. *(v1.12.3)* **Operativa del mes:** en un mes con más gastos que ingresos, el **Ahorro** sale en negativo (con «−»). Con ingresos y gastos normales, ya se comprobó en el emulador que todo coincide con Apuntes.
 
-## H. Panel completo de Rumbo en Cartera
+## H. Panel completo de Rumbo en Inversiones
 - [ ] H5. Un enlace externo del panel se abre en el navegador, no dentro de la app.
 
-## L. Movimientos de inversión integrados (v1.11.0, fichas T-097 a T-104)
+## L. Operaciones de inversión integradas (v1.11.0, fichas T-097 a T-104)
 **Categorías (T-097)**
-- [ ] L2. **Movimientos › Filtros › Categoría › Inversiones:** salen los movimientos de inversión (compras, dividendos…) junto a los apuntes de Inversiones. Con «Dividendo», solo los dividendos.
-- [ ] L3. Al buscar «Dividendo» en Movimientos salen los dividendos. Su icono y su color son los de la categoría.
+- [ ] L2. **Apuntes › Filtros › Categoría › Inversiones:** salen las operaciones de inversión (compras, dividendos…) junto a los apuntes de Inversiones. Con «Dividendo», solo los dividendos.
+- [ ] L3. Al buscar «Dividendo» en Apuntes salen los dividendos. Su icono y su color son los de la categoría.
 
 **Totales e Inicio (T-098)**
 - [ ] L6. Un dividendo con cuenta suma en ingresos y una comisión con cuenta, en gastos. Una compra no cambia ni ingresos ni gastos.
@@ -66,12 +66,12 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] L8. Un presupuesto de Inversiones › Comisión cuenta las comisiones de inversión.
 
 **Crear y editar desde el móvil (T-099)**
-- [ ] L9. **Movimientos › Nuevo apunte:** hay una cuarta pestaña, **«Inversión»**, y debajo Compra · Venta · Dividendo · Comisión. Sin cuenta de liquidez no deja guardar.
+- [ ] L9. **Apuntes › Nuevo apunte:** hay una cuarta pestaña, **«Inversión»**, y debajo Compra · Venta · Dividendo · Comisión. Sin cuenta de liquidez no deja guardar.
 - [ ] L10. **Equito:** registra en el móvil un dividendo de «Equito (Real Estate)» en «Equito Cash». Comprueba que:
   - sube el saldo de Equito Cash;
   - sale en Movimientos;
   - en el escritorio aparece en **Mis datos › Movimientos** al recargar la página (más de 30 s después).
-- [ ] L11. **Venta:** «Todas» rellena las participaciones que tenías ese día. Si pones más, no deja guardar y explica cuántas tenías.
+- [ ] L11. **Venta:** «Todas» rellena las unidades que tenías ese día. Si pones más, no deja guardar y explica cuántas tenías.
 - [ ] L12. Edita en el móvil un movimiento creado en el escritorio (por ejemplo, la nota): el cambio llega al escritorio y el movimiento sigue siendo «del escritorio».
 - [ ] L13. Borra un movimiento de inversión desde la lista de Movimientos: pide confirmación y desaparece también del escritorio.
 
@@ -182,7 +182,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] Z6. En modo avión, entra en Copias: no salta ninguna ventana, solo la línea «Sin conexión…». Al pulsar «Reintentar comprobación» sí sale.
 - [ ] Z7. **Sincronización** en modo avión › Sincronizar: el error sale en una ventana.
 
-## AA. Cuentas visibles en Movimientos (T-131, 19/12)
+## AA. Cuentas visibles en Apuntes (T-131, 19/12)
 *Requisitos:* app **v1.17.0**.
 - [ ] AA1. El botón central de Movimientos (antes una calculadora) abre «Cuentas visibles», con «Todas las cuentas» y tus cuentas. Ya no hay modos de cálculo.
 - [ ] AA2. Desmarca «Todas», marca solo la común: la lista y el «Saldo del día» muestran solo lo suyo, el saldo de la tarjeta verde **no cambia** y el icono sale en color. Marca también Trade Republic: se ven las dos.
@@ -196,9 +196,14 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 
 ## AC. Cuadre de cifras en el móvil (T-145)
 - [ ] AC1. Archiva una cuenta en euros con saldo: aparece el aviso con el importe y desaparece de patrimonio, Cuentas y saldo de Movimientos. Su apunte histórico sigue en la lista.
-- [ ] AC2. Abre un producto con valor y aportado desconocido: Cartera y detalle muestran «Sin dato de aportado»; en el detalle, Aportado muestra «Sin dato».
+- [ ] AC2. Abre un producto con valor y aportado desconocido: Inversiones y detalle muestran «Sin dato de aportado»; en el detalle, Aportado muestra «Sin dato».
 - [ ] AC3. Registra una compra, una venta y un dividendo ejecutados en el mes. Inicio muestra Invertido, Retirado y Rendimientos por separado. Sin movimientos, no muestra esas líneas.
 - [ ] AC4. En una cuenta con 50 % de patrimonio, comprueba que Rendimientos coincide con el dividendo ponderado que figura en Ingresos.
 
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*
+
+## AD. Nombres unificados (T-147)
+- [ ] AD1. Comprobar que la pestaña principal muestra «Apuntes» y la pestaña de productos muestra «Inversiones».
+- [ ] AD2. Comprobar que gastos e ingresos se presentan como apuntes, y compras, ventas, dividendos y comisiones de productos como operaciones; confirmar que los formularios dicen «Nuevo gasto», «Editar gasto», «Nuevo ingreso» y «Editar ingreso».
+- [ ] AD3. Comprobar «Patrimonio total», «Liquidez disponible», «Órdenes permanentes», «Divisa» y «Unidades» en sus pantallas y mensajes.

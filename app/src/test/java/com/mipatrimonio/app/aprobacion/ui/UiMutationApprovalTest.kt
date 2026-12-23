@@ -172,7 +172,7 @@ class UiMutationApprovalTest {
         compose.waitForContentDescription("Más opciones")
         compose.onAllNodesWithContentDescription("Más opciones").onFirst().performClick()
         compose.onNodeWithText("Eliminar").performClick()
-        compose.onNodeWithText("Eliminar movimiento").assertIsDisplayed()
+        compose.onNodeWithText("Eliminar apunte").assertIsDisplayed()
         compose.onNodeWithText("Eliminar").performClick()
         runBlocking { withTimeout(5_000) { ledger.transactions.first { it.isEmpty() } } }
 
@@ -180,7 +180,7 @@ class UiMutationApprovalTest {
             "movil_ui_gasto_editar_eliminar",
             linkedMapOf(
                 "trasEditar" to editedSnapshot,
-                "dialogoConfirmacion" to "Eliminar movimiento",
+                "dialogoConfirmacion" to "Eliminar apunte",
                 "filasTrasEliminar" to 0,
             ),
         )

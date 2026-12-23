@@ -36,7 +36,7 @@
     <string name="pres_stats_expenses_description">Gastos: %1$s</string>
     <string name="pres_stats_income_description">Ingresos: %1$s</string>
     <string name="pres_delete_title">Eliminar presupuesto</string>
-    <string name="pres_delete_text">Se eliminará el presupuesto «%1$s». Tus movimientos no se modifican.</string>
+    <string name="pres_delete_text">Se eliminará el presupuesto «%1$s». Tus apuntes no se modifican.</string>
     <string name="pres_error_limit">Introduce un límite mayor que cero.</string>
     <string name="pres_error_duplicate">Ya existe un presupuesto activo con esa categoría y ese periodo.</string>
     <string name="pres_global_summary">Resumen global</string>
@@ -71,7 +71,7 @@
     <string name="pres_period_once">Una vez</string>
     <string name="pres_history">Últimas ventanas</string>
     <string name="pres_window">Del %1$s al %2$s</string>
-    <string name="pres_computed_transactions">Movimientos incluidos</string>
+    <string name="pres_computed_transactions">Apuntes incluidos</string>
     <string name="pres_no_transactions">No hay gastos que computen en esta ventana.</string>
     <string name="pres_expense">Gasto</string>
     <string name="pres_duplicate">Duplicar</string>
@@ -96,7 +96,7 @@
         <item quantity="other">%1$d gastos en otra divisa no se han contabilizado.</item>
     </plurals>
     <plurals name="pres_stats_excluded">
-        <item quantity="one">%1$d movimiento en otra divisa no se ha contabilizado.</item>
-        <item quantity="other">%1$d movimientos en otra divisa no se han contabilizado.</item>
+        <item quantity="one">%1$d apunte en otra divisa no se ha contabilizado.</item>
+        <item quantity="other">%1$d apuntes en otra divisa no se han contabilizado.</item>
     </plurals>
 </resources>
