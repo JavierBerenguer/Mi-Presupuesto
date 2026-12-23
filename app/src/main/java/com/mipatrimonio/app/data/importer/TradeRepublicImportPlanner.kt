@@ -245,7 +245,7 @@ object TradeRepublicImportPlanner {
 
     private fun missingProductReason(row: ImportedMovement): String {
         val name = row.assetName?.takeIf { it.isNotBlank() } ?: row.description
-        return "No tienes «$name» (${row.isin.orEmpty().trim()}) en la cartera: dalo de alta en el escritorio y vuelve a importar"
+        return "No tienes «$name» (${row.isin.orEmpty().trim()}) en tus inversiones: dalo de alta en el escritorio y vuelve a importar"
     }
 
     private fun normalizeIsin(value: String?): String = value.orEmpty().trim().uppercase(Locale.ROOT)
@@ -305,7 +305,7 @@ object TradeRepublicImportPlanner {
     private const val CATEGORY_CASH = "CASH"
     const val REASON_OUTSIDE_SCOPE = "Categoría fuera del ámbito de caja"
     const val REASON_FOREIGN_CURRENCY = "Divisa distinta de la cuenta"
-    const val REASON_ALREADY_IN_PORTFOLIO = "Ya está en la cartera"
+    const val REASON_ALREADY_IN_PORTFOLIO = "Ya está en Inversiones"
     const val REASON_SYNC_SESSION = "Inicia sesión en la sincronización para importar los dividendos"
     const val REASON_ALREADY_RECORDED = "Ya está apuntado a mano o por notificación"
     private const val DUPLICATE_DAY_RANGE = 3L

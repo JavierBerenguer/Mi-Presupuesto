@@ -3,7 +3,7 @@
     <string name="backup_nav_title">Copias de seguridad</string>
     <string name="backup_intro">Protege tus datos financieros con una copia cifrada que podrás restaurar en otro dispositivo.</string>
     <string name="backup_create_title">Crear copia</string>
-    <string name="backup_create_description">Guarda cuentas, movimientos, presupuestos, inversiones, órdenes permanentes y ajustes. No incluye claves de API ni diagnósticos de notificaciones.</string>
+    <string name="backup_create_description">Guarda cuentas, apuntes, presupuestos, inversiones, órdenes permanentes y ajustes. No incluye claves de API ni diagnósticos de notificaciones.</string>
     <string name="backup_create_action">Crear copia cifrada</string>
     <string name="backup_cloud_send_action">Enviar copia a la nube</string>
     <string name="backup_creating">Creando copia…</string>
@@ -56,7 +56,7 @@
     <string name="backup_count_line">%1$s: %2$d</string>
     <string name="backup_count_accounts">Cuentas</string>
     <string name="backup_count_categories">Categorías</string>
-    <string name="backup_count_transactions">Movimientos</string>
+    <string name="backup_count_transactions">Apuntes</string>
     <string name="backup_count_transfers">Transferencias</string>
     <string name="backup_count_budgets">Presupuestos</string>
     <string name="backup_count_budget_rules">Reglas de presupuesto</string>
@@ -64,7 +64,7 @@
     <string name="backup_count_authorizations">Autorizaciones bancarias</string>
     <string name="backup_count_proposals">Propuestas pendientes</string>
     <string name="backup_csv_title">Exportar a CSV</string>
-    <string name="backup_csv_description">Crea un ZIP con cuentas, movimientos, presupuestos e inversiones en ficheros compatibles con Excel y LibreOffice.</string>
+    <string name="backup_csv_description">Crea un ZIP con cuentas, apuntes, presupuestos e inversiones en ficheros compatibles con Excel y LibreOffice.</string>
     <string name="backup_csv_action">Exportar a CSV</string>
     <string name="backup_csv_exporting">Exportando a CSV…</string>
     <string name="backup_csv_warning_title">Exportación sin cifrar</string>

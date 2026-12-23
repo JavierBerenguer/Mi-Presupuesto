@@ -293,7 +293,7 @@ class LedgerRepository(
         val account = accountDao.getById(transaction.accountId) ?: throw IllegalArgumentException("La cuenta no existe")
         require(account.useInApp) { "La cuenta no admite apuntes" }
         require(!account.archived) { "La cuenta está archivada" }
-        require(account.currency == transaction.currency) { "La divisa del movimiento debe ser la de la cuenta" }
+        require(account.currency == transaction.currency) { "La divisa del apunte debe ser la de la cuenta" }
         validateTransactionGroupChange(transaction)
         transactionDao.upsert(transaction.copy(updatedAt = clock()).toEntity())
     }
@@ -520,7 +520,7 @@ class LedgerRepository(
     private companion object {
         const val INVESTMENT_ROOT_ID = "mp-inversiones"
         const val INVESTMENT_CATEGORY_PROTECTED_MESSAGE =
-            "La usan los movimientos de inversión: puedes renombrarla o cambiar su color, pero no borrarla"
+            "La usan las operaciones de inversión: puedes renombrarla o cambiar su color, pero no borrarla"
         val COMBINING_MARKS = "\\p{M}+".toRegex()
     }
 }

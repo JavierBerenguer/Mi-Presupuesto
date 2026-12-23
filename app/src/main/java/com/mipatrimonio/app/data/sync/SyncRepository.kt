@@ -227,7 +227,7 @@ class SyncRepository(
         require(importeMinor > 0) { "El importe debe ser mayor que cero" }
         require(comisionMinor == null || comisionMinor >= 0) { "La comisión no puede ser negativa" }
         require(comisionMinor == null || comisionMinor < importeMinor) { "La comisión debe ser menor que el importe" }
-        require(origen == "movil" || origen == "notificacion") { "El origen del movimiento no es válido" }
+        require(origen == "movil" || origen == "notificacion") { "El origen de la operación no es válido" }
         require(!fecha.isAfter(today())) { "La fecha no puede ser futura" }
         val product = dao.producto(productoId) ?: throw IllegalArgumentException("El producto no existe")
         require(product.deletedAt == null) { "El producto ya no está disponible" }
@@ -254,7 +254,7 @@ class SyncRepository(
         comisionMinor: Long?, cuentaId: String?, nota: String?, origen: String = "movil", id: String? = null,
         retencionMinor: Long? = null,
     ): String {
-        require(origen == "movil" || origen == "importacion" || origen == "notificacion") { "El origen del movimiento no es válido" }
+        require(origen == "movil" || origen == "importacion" || origen == "notificacion") { "El origen de la operación no es válido" }
         if (id != null && dao.movimiento(id) != null) return id
         val product = dao.producto(productoId)
         val account = cuentaId?.let { id -> ledger.accounts.first().firstOrNull { it.id == id } }
@@ -302,7 +302,7 @@ class SyncRepository(
             }
         }
         val old = editableMovement(id)
-        require(old.deletedAt == null) { "Este movimiento ya no existe" }
+        require(old.deletedAt == null) { "Esta operación ya no existe" }
         require(importeMinor > 0 && (comisionMinor == null || comisionMinor >= 0)) { "Los importes deben ser válidos" }
         require(comisionMinor == null || comisionMinor < importeMinor) { "La comisión debe ser menor que el importe" }
         require(!fecha.isAfter(today())) { "La fecha no puede ser futura" }
@@ -514,7 +514,7 @@ class SyncRepository(
     }
 
     private suspend fun editableMovement(id: String): SyncMovimientoEntity {
-        val value = dao.movimiento(id) ?: throw IllegalArgumentException("El movimiento no existe")
+        val value = dao.movimiento(id) ?: throw IllegalArgumentException("La operación no existe")
         InvestmentMovementType.fromWireName(value.tipo)
         return value
     }

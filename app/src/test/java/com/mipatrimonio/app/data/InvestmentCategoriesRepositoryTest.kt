@@ -99,7 +99,7 @@ class InvestmentCategoriesRepositoryTest {
 
         assertTrue(categoryError is IllegalArgumentException)
         assertTrue(rootError is IllegalArgumentException)
-        assertTrue(categoryError?.message.orEmpty().contains("movimientos de inversión"))
+        assertTrue(categoryError?.message.orEmpty().contains("operaciones de inversión"))
         assertFalse(ledger.categories.first().isEmpty())
     }
 

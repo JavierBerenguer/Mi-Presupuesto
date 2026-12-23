@@ -142,7 +142,7 @@ class InvestmentMovementFormViewModel(
             val amount = MoneyMath.parse(state.values.amount)?.let { MoneyMath.toMinor(it, "EUR") }
                 ?: throw IllegalArgumentException("El importe no es válido")
             val units = state.values.units.takeIf(String::isNotBlank)?.let {
-                MoneyMath.parse(it) ?: throw IllegalArgumentException("Las participaciones no son válidas")
+                MoneyMath.parse(it) ?: throw IllegalArgumentException("Las unidades no son válidas")
             }
             val commission = state.values.commission.takeIf(String::isNotBlank)?.let {
                 MoneyMath.parse(it)?.let { decimal -> MoneyMath.toMinor(decimal, "EUR") }
@@ -170,7 +170,7 @@ class InvestmentMovementFormViewModel(
                         valid.accountId, valid.note, valid.withholdingMinor,
                     )
                 }.onSuccess { error.value = null; completedChannel.send(Unit) }
-                    .onFailure { error.value = it.message ?: "No se pudo guardar el movimiento" }
+                    .onFailure { error.value = it.message ?: "No se pudo guardar la operación" }
                 saving.value = false
             }
         }

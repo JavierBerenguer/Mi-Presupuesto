@@ -245,5 +245,5 @@ class PendingProposalsViewModel(
 private fun ProposalKind.transactionType(): TransactionType = when (this) {
     ProposalKind.GASTO -> TransactionType.GASTO
     ProposalKind.INGRESO -> TransactionType.INGRESO
-    ProposalKind.TRANSFERENCIA -> error("Una transferencia no se guarda como movimiento")
+    ProposalKind.TRANSFERENCIA -> error("Una transferencia no se guarda como apunte")
 }
