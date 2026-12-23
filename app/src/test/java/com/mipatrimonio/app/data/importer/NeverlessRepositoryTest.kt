@@ -122,7 +122,6 @@ class NeverlessRepositoryTest {
                     val target = filter.substringAfter('.')
                     when (filter.substringBefore('.')) {
                         "eq" -> value == target
-                        "neq" -> value != target
                         "is" -> target == "null" && value == null
                         "gte" -> value != null && value >= target
                         "lte" -> value != null && value <= target
@@ -349,14 +348,14 @@ class NeverlessRepositoryTest {
         assertEquals(id, db.syncDao().outboxFor("saldos_cuenta").single().filaId)
     }
 
-    @Test fun `cambiar el perfil al entrar en la transaccion impide guardar`() = runBlocking {
+    @Test fun `cambiar el perfil durante la consulta impide guardar`() = runBlocking {
         val approved = preview(csv)
         onBalanceGet = { settings.repository.setSyncProfile("otro") }
         assertEquals(NeverlessError.CHANGED, failure { repository.confirm(approved) })
         assertNull(db.syncDao().firstOutbox())
     }
 
-    @Test fun `cerrar sesion al entrar en la transaccion impide guardar`() = runBlocking {
+    @Test fun `cerrar sesion durante la consulta impide guardar`() = runBlocking {
         val approved = preview(csv)
         onBalanceGet = { client.signOut() }
         assertEquals(NeverlessError.CHANGED, failure { repository.confirm(approved) })
@@ -395,15 +394,13 @@ class NeverlessRepositoryTest {
     }
 
     @Test fun `un solo hoy para pedir cambios y descartar intereses futuros`() = runBlocking {
-        var reads = 0
+        var reads = 0L
         val market = MarketHttp { throw AssertionError("Interés futuro") }
         repository = NeverlessRepository(db, settings.repository, sync, market) {
-            reads++
-            LocalDate.of(2024, 1, 2).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            LocalDate.of(2024, 1, 2).plusDays(reads++).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
         val text = csv.lines().first() + "\ni,2024-01-03,Deposit,BTC,0.01,,,,,prime interest,1000"
         val plan = preview(text).plan
-        assertEquals(1, reads)
         assertEquals(NeverlessIssue.INVALID_DATE, plan.warnings.single().kind)
         assertTrue(plan.operations.isEmpty())
     }

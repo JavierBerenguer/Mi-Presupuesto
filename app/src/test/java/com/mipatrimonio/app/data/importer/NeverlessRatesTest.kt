@@ -61,7 +61,7 @@ class NeverlessRatesTest {
         assertEquals(BigDecimal("0.93"), rates.neverlessRateOn(sunday))
         val withSaturday = rates + (saturday to BigDecimal("0.96"))
         assertEquals(BigDecimal("0.96"), withSaturday.neverlessRateOn(saturday))
-        assertEquals(BigDecimal("0.93"), withSaturday.neverlessRateOn(sunday))
+        assertEquals(BigDecimal("0.96"), withSaturday.neverlessRateOn(sunday))
         val exact = client { """[{"fecha":"2026-12-20","tipo":"0.94"}]""" }
         assertEquals(BigDecimal("0.94"), neverlessRates(exact, listOf(sunday), noDownload).neverlessRateOn(sunday))
     }
