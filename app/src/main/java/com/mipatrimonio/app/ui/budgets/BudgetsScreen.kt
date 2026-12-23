@@ -17,15 +17,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -40,14 +38,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.BackHandler
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.BudgetStatus
 import com.mipatrimonio.app.domain.model.Budget
-import com.mipatrimonio.app.domain.model.BudgetCategoryRule
 import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.domain.model.TransactionType
+import com.mipatrimonio.app.domain.model.Transaction
+import com.mipatrimonio.app.ui.common.label
 import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.CategoryIconBadge
@@ -58,52 +59,67 @@ import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.components.ProgressBar
+import com.mipatrimonio.app.ui.components.AmountText
+import com.mipatrimonio.app.ui.components.AmountKind
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.movements.categoryPath
 import java.time.YearMonth
 
-private sealed interface BudgetPage {
-    data object List : BudgetPage
-    data class Form(val budget: Budget?, val draft: BudgetDraft? = null) : BudgetPage
-    data class Categories(val draft: BudgetDraft) : BudgetPage
-    data class Detail(val id: String) : BudgetPage
-}
+private enum class BudgetPage { List, Form, Categories, Detail }
 
 @Composable
 fun BudgetsScreen(
     viewModel: BudgetsViewModel = appViewModel { c -> BudgetsViewModel(c.ledger, c.settings, sync = c.sync) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var page by remember { mutableStateOf<BudgetPage>(BudgetPage.List) }
+    var page by rememberSaveable { mutableStateOf(BudgetPage.List) }
+    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     if (state.loading) return LoadingBox()
-    when (val current = page) {
+    val back: () -> Unit = {
+        page = if (page == BudgetPage.Categories) BudgetPage.Form else BudgetPage.List
+    }
+    BackHandler(enabled = page != BudgetPage.List, onBack = back)
+    val draft = viewModel.draft
+    val savedRules = state.budgets.find { it.id == draft?.id }?.categoryRules.orEmpty()
+    val offered = remember(state.categories, savedRules) {
+        offeredBudgetCategories(state.categories, savedRules)
+    }
+    when (page) {
         BudgetPage.List -> BudgetList(
             state = state,
             onPrevious = viewModel::previousMonth,
             onNext = viewModel::nextMonth,
-            onNew = { page = BudgetPage.Form(null) },
-            onOpen = { page = BudgetPage.Detail(it.id) },
+            onNew = { viewModel.startDraft(null); page = BudgetPage.Form },
+            onOpen = { detailId = it.id; page = BudgetPage.Detail },
         )
-        is BudgetPage.Form -> BudgetForm(
-            existing = current.budget,
-            initialDraft = current.draft,
-            baseCurrency = state.baseCurrency,
-            onBack = { page = BudgetPage.List },
-            onCategories = { page = BudgetPage.Categories(it) },
-            onSave = { draft, result -> viewModel.save(draft, result) },
-        )
-        is BudgetPage.Categories -> CategorySelector(
-            categories = state.expenseCategories,
-            initial = current.draft,
-            onBack = { page = BudgetPage.Form(state.budgets.find { it.id == current.draft.id }, current.draft) },
-            onDone = { page = BudgetPage.Form(state.budgets.find { budget -> budget.id == it.id }, it) },
-        )
-        is BudgetPage.Detail -> state.budgets.find { it.id == current.id }?.let { budget ->
+        BudgetPage.Form -> draft?.let {
+            BudgetForm(
+                draft = draft,
+                onDraftChange = viewModel::updateDraft,
+                categories = offered,
+                onBack = back,
+                onCategories = { viewModel.startCategories(); page = BudgetPage.Categories },
+                onSave = { result -> viewModel.save(draft, result) },
+            )
+        } ?: run { page = BudgetPage.List }
+        BudgetPage.Categories -> draft?.let {
+            BudgetCategoryPicker(
+                categories = state.categories,
+                rules = viewModel.pendingRules,
+                offered = offered,
+                onRulesChange = viewModel::updatePendingRules,
+                onBack = back,
+                onDone = { viewModel.applyCategories(); page = BudgetPage.Form },
+            )
+        } ?: run { page = BudgetPage.List }
+        BudgetPage.Detail -> state.budgets.find { it.id == detailId }?.let { budget ->
+            val copyName = stringResource(R.string.pres_copy_name, budget.name)
             BudgetDetail(
                 budget = budget,
                 state = state,
-                onBack = { page = BudgetPage.List },
-                onEdit = { page = BudgetPage.Form(budget) },
-                onDuplicate = { viewModel.duplicate(budget) {} },
+                onBack = back,
+                onEdit = { viewModel.startDraft(budget); page = BudgetPage.Form },
+                onDuplicate = { viewModel.startDraft(budget, copyName); page = BudgetPage.Form },
                 onArchive = { viewModel.setArchived(budget, true); page = BudgetPage.List },
                 onDelete = { viewModel.delete(budget); page = BudgetPage.List },
             )
@@ -180,56 +196,62 @@ private fun BudgetCard(status: BudgetStatus, state: BudgetsUiState, onOpen: (Bud
             }
             Text(categorySummary(budget, state.categories), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (budget.categoryRules.isEmpty()) Text(stringResource(R.string.pres_all_categories_hint), style = MaterialTheme.typography.bodySmall)
         ProgressBar((status.percentage.coerceAtMost(100) / 100f), progressColor = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(if (status.remainingMinor < 0) R.string.pres_over_by else R.string.pres_left, amount), color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             Text(stringResource(R.string.pres_percent_short, status.percentage))
         }
         if (warning) Text(stringResource(R.string.pres_threshold_reached, budget.alertThresholdPct), color = MaterialTheme.colorScheme.error)
+        if (status.spentMinor < 0L) Text(stringResource(R.string.pres_net_negative))
         if (status.excludedCount > 0) Text(pluralStringResource(R.plurals.pres_excluded, status.excludedCount, status.excludedCount))
     }
 }
 
 @Composable
 private fun BudgetForm(
-    existing: Budget?,
-    initialDraft: BudgetDraft?,
-    baseCurrency: String,
+    draft: BudgetDraft,
+    onDraftChange: (BudgetDraft) -> Unit,
+    categories: List<Category>,
     onBack: () -> Unit,
-    onCategories: (BudgetDraft) -> Unit,
-    onSave: (BudgetDraft, (BudgetSaveResult) -> Unit) -> Unit,
+    onCategories: () -> Unit,
+    onSave: ((BudgetSaveResult) -> Unit) -> Unit,
 ) {
-    var draft by remember(existing, initialDraft) { mutableStateOf(initialDraft ?: existing.toDraft(baseCurrency)) }
-    var error by remember { mutableStateOf<Int?>(null) }
+    var error by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        PageHeader(stringResource(if (existing == null) R.string.pres_new else R.string.pres_edit), onBack)
+        PageHeader(stringResource(if (draft.id == null) R.string.pres_new else R.string.pres_edit), onBack)
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { OutlinedTextField(draft.name, { draft = draft.copy(name = it) }, label = { Text(stringResource(R.string.pres_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-            item { AmountField(stringResource(R.string.pres_amount), draft.amount, { draft = draft.copy(amount = it) }, suffix = draft.currency) }
-            item { DropdownField(stringResource(R.string.pres_periodicity), BudgetPeriod.entries, draft.period, { periodLabel(it) }, { it?.let { p -> draft = draft.copy(period = p) } }) }
-            item { DateField(stringResource(R.string.pres_from), draft.startDate, { draft = draft.copy(startDate = it) }) }
+            item { OutlinedTextField(draft.name, { onDraftChange(draft.copy(name = it)) }, label = { Text(stringResource(R.string.pres_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+            item { AmountField(stringResource(R.string.pres_amount), draft.amount, { onDraftChange(draft.copy(amount = it)) }, suffix = draft.currency) }
+            item { DropdownField(stringResource(R.string.pres_periodicity), BudgetPeriod.entries, draft.period, { periodLabel(it) }, { it?.let { p -> onDraftChange(draft.copy(period = p)) } }) }
+            item { DateField(stringResource(R.string.pres_from), draft.startDate, { onDraftChange(draft.copy(startDate = it)) }) }
             item {
                 Column {
-                    draft.endDate?.let { date -> DateField(stringResource(R.string.pres_until), date, { draft = draft.copy(endDate = it) }) }
-                    TextButton({ draft = draft.copy(endDate = draft.endDate?.let { null } ?: draft.startDate) }) {
+                    draft.endDate?.let { date -> DateField(stringResource(R.string.pres_until), date, { onDraftChange(draft.copy(endDate = it)) }) }
+                    TextButton({ onDraftChange(draft.copy(endDate = draft.endDate?.let { null } ?: draft.startDate)) }) {
                         Text(stringResource(if (draft.endDate == null) R.string.pres_add_end else R.string.pres_remove_end))
                     }
                 }
             }
             item {
-                SectionCard(Modifier.clickable { onCategories(draft) }) {
+                SectionCard(Modifier.clickable(onClick = onCategories)) {
                     Text(stringResource(R.string.pres_categories), style = MaterialTheme.typography.labelLarge)
-                    Text(if (draft.categoryRules.isEmpty()) stringResource(R.string.pres_all_categories) else pluralStringResource(R.plurals.pres_selected_categories, draft.categoryRules.size, draft.categoryRules.size))
+                    if (draft.needsCategories) {
+                        Text(stringResource(R.string.pres_categories_unavailable), color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text(budgetSelectionLabel(categories, draft.categoryRules))
+                    }
                 }
             }
+            item { Text(stringResource(R.string.pres_income_explanation), style = MaterialTheme.typography.bodySmall) }
             item {
                 OutlinedTextField(
                     draft.alertThresholdPct.toString(),
-                    { value -> value.toIntOrNull()?.let { draft = draft.copy(alertThresholdPct = it) } },
+                    { value -> value.toIntOrNull()?.let { onDraftChange(draft.copy(alertThresholdPct = it)) } },
                     label = { Text(stringResource(R.string.pres_alert_at)) }, suffix = { Text(stringResource(R.string.pres_percent_symbol)) },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                 )
@@ -237,65 +259,15 @@ private fun BudgetForm(
             error?.let { item { Text(stringResource(it), color = MaterialTheme.colorScheme.error) } }
         }
         Button(
+            enabled = !draft.needsCategories,
             onClick = {
-                onSave(draft) { result ->
+                onSave { result ->
                     error = result.errorResource()
                     if (result == BudgetSaveResult.Success) onBack()
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp),
         ) { Text(stringResource(R.string.common_save)) }
-    }
-}
-
-@Composable
-private fun CategorySelector(
-    categories: List<Category>,
-    initial: BudgetDraft,
-    onBack: () -> Unit,
-    onDone: (BudgetDraft) -> Unit,
-) {
-    var rules by remember { mutableStateOf(initial.categoryRules) }
-    var query by remember { mutableStateOf("") }
-    val roots = categories.filter { it.parentId == null && (query.isBlank() || it.name.contains(query, true) || categories.any { child -> child.parentId == it.id && child.name.contains(query, true) }) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        PageHeader(stringResource(R.string.pres_select_categories), onBack)
-        OutlinedTextField(query, { query = it }, leadingIcon = { Icon(Icons.Default.Search, null) }, label = { Text(stringResource(R.string.pres_search_categories)) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton({ rules = roots.map { BudgetCategoryRule(it.id, true) } }) { Text(stringResource(R.string.pres_select_all)) }
-            TextButton({ rules = emptyList() }) { Text(stringResource(R.string.pres_none)) }
-        }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(roots, key = Category::id) { root ->
-                val rootRule = rules.find { it.categoryId == root.id }
-                CategoryRuleRow(root, categories, rootRule != null, rootRule?.includeSubcategories == true, true) { selected, all ->
-                    rules = rules.filterNot { it.categoryId == root.id || (all && categories.find { category -> category.id == it.categoryId }?.parentId == root.id) } +
-                        if (selected) listOf(BudgetCategoryRule(root.id, all)) else emptyList()
-                }
-                if (rootRule?.includeSubcategories != true) {
-                    categories.filter { it.parentId == root.id && (query.isBlank() || it.name.contains(query, true)) }.forEach { child ->
-                        val selected = rules.any { it.categoryId == child.id }
-                        CategoryRuleRow(child, categories, selected, false, false) { checked, _ ->
-                            rules = rules.filterNot { it.categoryId == child.id } + if (checked) listOf(BudgetCategoryRule(child.id, false)) else emptyList()
-                        }
-                    }
-                }
-            }
-        }
-        Button({ onDone(initial.copy(categoryRules = rules)) }, Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.common_accept)) }
-    }
-}
-
-@Composable
-private fun CategoryRuleRow(category: Category, categories: List<Category>, selected: Boolean, includeAll: Boolean, parent: Boolean, onChange: (Boolean, Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (parent) 0.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(selected, { onChange(it, includeAll) })
-        CategoryIconBadge(category, categories, size = 32.dp)
-        Text(category.name, Modifier.weight(1f).padding(start = 8.dp))
-        if (parent && selected) {
-            Text(stringResource(R.string.pres_include_subcategories), style = MaterialTheme.typography.bodySmall)
-            Switch(includeAll, { onChange(true, it) })
-        }
     }
 }
 
@@ -317,11 +289,7 @@ private fun BudgetDetail(
     val history = BudgetCalculator.recentWindows(budget, current.range.endInclusive, 6).map { range ->
         BudgetCalculator.statusForRange(budget, state.transactions, state.categories, range, state.today)
     }
-    val matching = if (current.applies) {
-        BudgetCalculator.matchingTransactions(
-            budget, state.transactions, state.categories, current.range, state.today,
-        )
-    } else emptyList()
+    val matching = current.included
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageHeader(budget.name, onBack)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -337,11 +305,7 @@ private fun BudgetDetail(
             item { Text(stringResource(R.string.pres_computed_transactions), style = MaterialTheme.typography.titleMedium) }
             if (matching.isEmpty()) item { Text(stringResource(R.string.pres_no_transactions)) }
             items(matching, key = { it.id }) { transaction ->
-                SectionCard {
-                    Text(transaction.description.ifBlank { transaction.merchant.ifBlank { stringResource(R.string.pres_expense) } })
-                    Text(displayAmount(transaction.amountMinor, transaction.currency, state.hideAmounts))
-                    Text(formatDate(transaction.date))
-                }
+                IncludedMovementRow(transaction, state.categories, state.hideAmounts)
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -361,6 +325,44 @@ private fun BudgetDetail(
         stringResource(R.string.pres_delete_title), stringResource(R.string.pres_delete_text, budget.name),
         onDelete, { confirmDelete = false },
     )
+}
+
+@Composable
+private fun IncludedMovementRow(transaction: Transaction, categories: List<Category>, hideAmounts: Boolean) {
+    val category = categories.find { it.id == transaction.categoryId }
+    val expense = transaction.type == TransactionType.GASTO
+    SectionCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CategoryIconBadge(category, categories, size = 36.dp)
+            Column(Modifier.weight(1f)) {
+                Text(movementTitle(transaction), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    category?.let { categoryPath(it, categories) } ?: stringResource(R.string.pres_no_category),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(formatDate(transaction.date), style = MaterialTheme.typography.bodySmall)
+            }
+            if (hideAmounts) {
+                Text(stringResource(R.string.common_hidden_amount))
+            } else {
+                AmountText(
+                    transaction.amountMinor, transaction.currency,
+                    if (expense) AmountKind.EXPENSE else AmountKind.INCOME,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun movementTitle(transaction: Transaction): String {
+    val kind = transaction.investmentKind ?: return transaction.description
+        .ifBlank { transaction.merchant }
+        .ifBlank { stringResource(if (transaction.type == TransactionType.GASTO) R.string.pres_expense else R.string.pres_income) }
+    val operation = kind.label()
+    return if (transaction.description.isBlank()) operation
+    else stringResource(R.string.mov_investment_title, operation, transaction.description)
 }
 
 @Composable
@@ -391,14 +393,9 @@ private fun categorySummary(budget: Budget, categories: List<Category>): String 
     val allSuffix = stringResource(R.string.pres_all_suffix)
     return budget.categoryRules.joinToString { rule ->
         val name = byId[rule.categoryId]?.name ?: archivedLabel
-        if (rule.includeSubcategories) "$name $allSuffix" else name
+        if (rule.includeSubcategories && categories.any { it.parentId == rule.categoryId }) "$name $allSuffix" else name
     }
 }
-
-private fun Budget?.toDraft(baseCurrency: String): BudgetDraft = if (this == null) BudgetDraft(currency = baseCurrency) else BudgetDraft(
-    id, name, MoneyMath.toDecimal(limitMinor, currency).toPlainString(), currency, period, startDate, endDate,
-    alertThresholdPct, categoryRules,
-)
 
 @Composable
 private fun displayAmount(minor: Long, currency: String, hidden: Boolean): String =
@@ -411,6 +408,8 @@ private fun BudgetSaveResult.errorResource(): Int? = when (this) {
     BudgetSaveResult.InvalidDates -> R.string.pres_error_dates
     BudgetSaveResult.MissingUniqueEnd -> R.string.pres_error_unique_end
     BudgetSaveResult.InvalidThreshold -> R.string.pres_error_threshold
+    BudgetSaveResult.MissingCategories -> R.string.pres_categories_unavailable
+    BudgetSaveResult.ArchivedCategory -> R.string.pres_error_archived
     BudgetSaveResult.Duplicate -> R.string.pres_error_duplicate
     is BudgetSaveResult.Failure -> R.string.pres_error_save
 }

@@ -111,6 +111,10 @@
     <string name="mov_no_categories_found">No hay categorías que coincidan con la búsqueda.</string>
     <string name="mov_expand_category">Mostrar subcategorías</string>
     <string name="mov_collapse_category">Ocultar subcategorías</string>
+    <string name="mov_category_checked">Marcada</string>
+    <string name="mov_category_partially_checked">Marcada en parte</string>
+    <string name="mov_category_unchecked">Sin marcar</string>
+    <string name="mov_category_archived">Archivada</string>
     <string name="mov_kind_transfers_short">Transf.</string>
     <string name="mov_filter_kind">Tipo</string>
     <string name="mov_previous_month">Mes anterior</string>

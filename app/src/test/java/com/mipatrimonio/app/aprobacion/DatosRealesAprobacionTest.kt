@@ -109,10 +109,11 @@ class DatosRealesAprobacionTest {
                 )
             }
             Aprobar.verificar("movil_real_serie_mensual", serie, carpeta)
+            val movimientosPresupuesto = BudgetCalculator.prepareTransactions(apuntes, cuentas, emptyList(), categorias)
             Aprobar.verificar(
                 "movil_real_presupuestos",
                 presupuestos.sortedBy { it.id }.map {
-                    val estado = BudgetCalculator.status(it, apuntes, categorias, fecha, fecha)
+                    val estado = BudgetCalculator.status(it, movimientosPresupuesto, categorias, fecha, fecha)
                     mapOf("id" to it.id, "gastado_minor" to estado.spentMinor, "restante_minor" to estado.remainingMinor, "nivel" to estado.level)
                 },
                 carpeta,

@@ -71,7 +71,7 @@ class AccountShareTest {
             listOf(BudgetCategoryRule("food", true)), false,
         )
         assertEquals(12_000L, BudgetCalculator.status(budget, weighted, emptyList(), today, today).spentMinor)
-        assertEquals(listOf(4_000L, 8_000L), BudgetCalculator.matchingTransactions(budget, weighted, emptyList(), today..today, today).map { it.amountMinor })
+        assertEquals(listOf(4_000L, 8_000L), BudgetCalculator.status(budget, weighted, emptyList(), today, today).included.map { it.amountMinor })
     }
 
     private fun account(id: String, initial: Long, share: Int) = Account(

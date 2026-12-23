@@ -3,8 +3,6 @@
     <string name="pres_title">Presupuesto</string>
     <string name="pres_segment_budgets">Presupuestos</string>
     <string name="pres_segment_statistics">Estadísticas</string>
-    <string name="pres_stats_expenses">Gastos</string>
-    <string name="pres_stats_income">Ingresos</string>
     <string name="pres_previous_month">Mes anterior</string>
     <string name="pres_next_month">Mes siguiente</string>
     <string name="pres_global">Presupuesto global</string>
@@ -30,11 +28,7 @@
     <string name="pres_over_by">Superado en %1$s</string>
     <string name="pres_amount_of">%1$s de %2$s</string>
     <string name="pres_other">Otros</string>
-    <string name="pres_stats_empty">No hay datos para este mes.</string>
     <string name="pres_transfer_note">Las transferencias entre tus cuentas no cuentan como gasto ni ingreso.</string>
-    <string name="pres_stats_summary_item">%1$s %2$d %%</string>
-    <string name="pres_stats_expenses_description">Gastos: %1$s</string>
-    <string name="pres_stats_income_description">Ingresos: %1$s</string>
     <string name="pres_delete_title">Eliminar presupuesto</string>
     <string name="pres_delete_text">Se eliminará el presupuesto «%1$s». Tus apuntes no se modifican.</string>
     <string name="pres_error_limit">Introduce un límite mayor que cero.</string>
@@ -51,16 +45,16 @@
     <string name="pres_remove_end">Quitar fecha final</string>
     <string name="pres_categories">Categorías</string>
     <string name="pres_all_categories">Todas las categorías</string>
+    <string name="pres_all_categories_hint">Sin compras, ventas ni dividendos. Una categoría en la que entra más de lo que sale cuenta 0 €.</string>
+    <string name="pres_income_explanation">Los ingresos de las categorías del presupuesto restan de lo gastado.</string>
+    <string name="pres_net_negative">Ha entrado más de lo que ha salido en este presupuesto.</string>
+    <string name="pres_income">Ingreso</string>
     <string name="pres_alert_at">Aviso al llegar al</string>
     <string name="pres_select_categories">Seleccionar categorías</string>
-    <string name="pres_search_categories">Buscar categorías</string>
-    <string name="pres_select_all">Seleccionar todo</string>
-    <string name="pres_none">Ninguna</string>
-    <string name="pres_include_subcategories">Incluir todas</string>
     <string name="pres_archived_category">Categoría archivada</string>
     <string name="pres_category_all">%1$s (todas)</string>
     <string name="pres_all_suffix">(todas)</string>
-    <string name="pres_percent_symbol">%%</string>
+    <string name="pres_percent_symbol">%</string>
     <string name="pres_date_range">%1$s – %2$s</string>
     <string name="pres_threshold_reached">Aviso del %1$d %% alcanzado</string>
     <string name="pres_period_weekly">Cada semana</string>
@@ -71,8 +65,8 @@
     <string name="pres_period_once">Una vez</string>
     <string name="pres_history">Últimas ventanas</string>
     <string name="pres_window">Del %1$s al %2$s</string>
-    <string name="pres_computed_transactions">Apuntes incluidos</string>
-    <string name="pres_no_transactions">No hay gastos que computen en esta ventana.</string>
+    <string name="pres_computed_transactions">Movimientos incluidos</string>
+    <string name="pres_no_transactions">No hay movimientos que computen en esta ventana.</string>
     <string name="pres_expense">Gasto</string>
     <string name="pres_duplicate">Duplicar</string>
     <string name="pres_archive">Archivar</string>
@@ -81,7 +75,7 @@
     <string name="pres_error_name">El nombre es obligatorio.</string>
     <string name="pres_error_dates">La fecha hasta no puede ser anterior a la fecha desde.</string>
     <string name="pres_error_unique_end">Un presupuesto único necesita fecha hasta.</string>
-    <string name="pres_error_threshold">El aviso debe estar entre el 50 %% y el 100 %%.</string>
+    <string name="pres_error_threshold">El aviso debe estar entre el 50 % y el 100 %.</string>
     <string name="pres_error_save">No se ha podido guardar el presupuesto.</string>
     <plurals name="pres_selected_categories">
         <item quantity="one">%1$d categoría</item>
@@ -92,11 +86,10 @@
         <item quantity="other">de %1$s · %2$d días restantes</item>
     </plurals>
     <plurals name="pres_excluded">
-        <item quantity="one">%1$d gasto en otra divisa no se ha contabilizado.</item>
-        <item quantity="other">%1$d gastos en otra divisa no se han contabilizado.</item>
+        <item quantity="one">%1$d apunte u operación en otra divisa no se suma.</item>
+        <item quantity="other">%1$d apuntes u operaciones en otra divisa no se suman.</item>
     </plurals>
-    <plurals name="pres_stats_excluded">
-        <item quantity="one">%1$d apunte en otra divisa no se ha contabilizado.</item>
-        <item quantity="other">%1$d apuntes en otra divisa no se han contabilizado.</item>
-    </plurals>
+    <string name="pres_copy_name">%1$s (copia)</string>
+    <string name="pres_categories_unavailable">Las categorías originales ya no están disponibles. Elige al menos una para guardar el presupuesto.</string>
+    <string name="pres_error_archived">No puedes añadir una categoría archivada. Revisa las categorías del presupuesto.</string>
 </resources>

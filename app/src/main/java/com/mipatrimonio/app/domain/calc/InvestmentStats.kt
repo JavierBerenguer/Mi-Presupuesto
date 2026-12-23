@@ -14,33 +14,42 @@ data class InvestmentAmounts(
 )
 
 object InvestmentStats {
-    fun statTransactions(flows: List<InvestmentCashFlow>, categories: List<Category>): List<Transaction> {
+    /** [productNames]: nombre del producto por id de operación; pasa a ser la descripción. */
+    fun budgetTransactions(
+        flows: List<InvestmentCashFlow>,
+        categories: List<Category>,
+        productNames: Map<String, String> = emptyMap(),
+    ): List<Transaction> {
         val categoryByKind = categories.mapNotNull { category ->
             category.investmentKind?.let { it to category.id }
         }.toMap()
-        return flows.mapNotNull { flow ->
-            val type = when (flow.kind) {
-                InvestmentKind.DIVIDENDO -> TransactionType.INGRESO
-                InvestmentKind.COMISION -> TransactionType.GASTO
-                InvestmentKind.COMPRA, InvestmentKind.VENTA -> null
-            } ?: return@mapNotNull null
+        return flows.map { flow ->
             Transaction(
                 id = "inversion:${flow.id}",
-                type = type,
+                type = when (flow.kind) {
+                    InvestmentKind.COMPRA, InvestmentKind.COMISION -> TransactionType.GASTO
+                    InvestmentKind.VENTA, InvestmentKind.DIVIDENDO -> TransactionType.INGRESO
+                },
                 amountMinor = flow.amountMinor,
                 currency = "EUR",
                 date = flow.date,
                 accountId = flow.accountId,
                 categoryId = categoryByKind[flow.kind],
-                description = "",
+                description = productNames[flow.id].orEmpty(),
                 merchant = "",
                 notes = "",
                 source = TransactionSource.RECURRENTE,
                 createdAt = 0L,
                 updatedAt = 0L,
+                investmentKind = flow.kind,
             )
         }
     }
+
+    fun statTransactions(flows: List<InvestmentCashFlow>, categories: List<Category>): List<Transaction> =
+        budgetTransactions(
+            flows.filter { it.kind == InvestmentKind.DIVIDENDO || it.kind == InvestmentKind.COMISION }, categories,
+        )
 
     fun netInvestedMinor(
         flows: List<InvestmentCashFlow>,

@@ -59,6 +59,9 @@ data class CategoryUsage(
     val isUsed: Boolean get() = totalReferences > 0
 }
 
+class ArchivedBudgetCategoryException :
+    IllegalArgumentException("No puedes añadir una categoría archivada al presupuesto")
+
 /** Cuentas, categorías, movimientos, transferencias y presupuestos. Valida antes de escribir. */
 class LedgerRepository(
     private val db: AppDatabase,
@@ -374,10 +377,12 @@ class LedgerRepository(
             "Las categorías del presupuesto deben existir"
         }
         // Una categoría archivada ya vinculada sigue computando (T-031); solo se rechazan altas nuevas.
-        val existingRuleIds = budgetDao.getRulesForBudget(budget.id).map { it.categoryId }.toSet()
-        require(requestedCategories.none { it.id !in existingRuleIds && it.archived }) {
-            "No puedes añadir una categoría archivada al presupuesto"
-        }
+        val existingRules = budgetDao.getRulesForBudget(budget.id)
+        val existingRuleIds = existingRules.map { it.categoryId }.toSet()
+        val existingFullRootIds = existingRules.filter { it.includeSubcategories }.map { it.categoryId }.toSet()
+        if (requestedCategories.any {
+            it.archived && it.id !in existingRuleIds && it.parentId !in existingFullRootIds
+        }) throw ArchivedBudgetCategoryException()
         val now = clock()
         val createdAt = budgetDao.getById(budget.id)?.createdAt ?: now
         budgetDao.upsert(budget.toEntity(createdAt, updatedAt = now))

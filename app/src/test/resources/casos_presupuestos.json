@@ -278,9 +278,9 @@
         "id": "reglas",
         "desde": "2026-01-31",
         "hasta": "2026-02-27",
-        "gastado": "23.00",
-        "restante": "-3.00",
-        "porcentaje": 115,
+        "gastado": "22.00",
+        "restante": "-2.00",
+        "porcentaje": 110,
         "nivel": "SUPERADO",
         "excluidos": 1
       },
@@ -288,18 +288,18 @@
         "id": "todos",
         "desde": "2026-02-01",
         "hasta": "2026-02-28",
-        "gastado": "32.50",
-        "restante": "0.00",
-        "porcentaje": 100,
-        "nivel": "AVISO",
+        "gastado": "31.50",
+        "restante": "1.00",
+        "porcentaje": 97,
+        "nivel": "NORMAL",
         "excluidos": 1
       },
       {
         "id": "cero",
         "desde": "2026-02-01",
         "hasta": "2026-02-28",
-        "gastado": "32.50",
-        "restante": "-32.50",
+        "gastado": "31.50",
+        "restante": "-31.50",
         "porcentaje": 0,
         "nivel": "SUPERADO",
         "excluidos": 1
@@ -428,6 +428,328 @@
         "porcentaje": 0,
         "nivel": "NORMAL",
         "excluidos": 0
+      }
+    ]
+  },
+  {
+    "nombre": "Neto: lo que sale menos lo que entra",
+    "mes": "2026-04",
+    "hoy": "2026-04-20",
+    "cuentas_app": [
+      {
+        "id": "entera",
+        "nombre": "Cuenta íntegra",
+        "moneda": "EUR",
+        "parte_patrimonio": 10000
+      },
+      {
+        "id": "media",
+        "nombre": "Cuenta compartida",
+        "moneda": "EUR",
+        "parte_patrimonio": 5000
+      },
+      {
+        "id": "dolares",
+        "nombre": "Cuenta dólares",
+        "moneda": "USD",
+        "parte_patrimonio": 10000
+      }
+    ],
+    "categorias": [
+      {
+        "id": "estudios",
+        "nombre": "Estudios",
+        "padre_id": null
+      },
+      {
+        "id": "tasas",
+        "nombre": "Tasas",
+        "padre_id": "estudios"
+      },
+      {
+        "id": "ingresos",
+        "nombre": "Ingresos",
+        "padre_id": null
+      },
+      {
+        "id": "nomina",
+        "nombre": "Nómina",
+        "padre_id": "ingresos"
+      },
+      {
+        "id": "regalo",
+        "nombre": "Regalo",
+        "padre_id": null
+      },
+      {
+        "id": "inversiones",
+        "nombre": "Inversiones",
+        "padre_id": null
+      },
+      {
+        "id": "compra",
+        "nombre": "Compra",
+        "padre_id": "inversiones",
+        "tipo_inversion": "COMPRA"
+      },
+      {
+        "id": "venta",
+        "nombre": "Venta",
+        "padre_id": "inversiones",
+        "tipo_inversion": "VENTA"
+      },
+      {
+        "id": "dividendo",
+        "nombre": "Dividendo",
+        "padre_id": "inversiones",
+        "tipo_inversion": "DIVIDENDO"
+      },
+      {
+        "id": "comision",
+        "nombre": "Comisión",
+        "padre_id": "inversiones",
+        "tipo_inversion": "COMISION"
+      }
+    ],
+    "presupuestos": [
+      {
+        "id": "estudios",
+        "nombre": "Estudios",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-04-01",
+        "fecha_fin": null,
+        "limite": "600.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      },
+      {
+        "id": "inversiones",
+        "nombre": "Inversiones",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-04-01",
+        "fecha_fin": null,
+        "limite": "200.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      },
+      {
+        "id": "compras",
+        "nombre": "Solo compras",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-04-01",
+        "fecha_fin": null,
+        "limite": "500.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      },
+      {
+        "id": "regalo",
+        "nombre": "Regalos",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-04-01",
+        "fecha_fin": null,
+        "limite": "20.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      },
+      {
+        "id": "todas",
+        "nombre": "Todas las categorías",
+        "periodo": "MENSUAL",
+        "fecha_inicio": "2026-04-01",
+        "fecha_fin": null,
+        "limite": "1000.00",
+        "moneda": "EUR",
+        "umbral_alerta_porcentaje": 90
+      }
+    ],
+    "presupuesto_categorias": [
+      {
+        "id": "n0",
+        "presupuesto_id": "estudios",
+        "categoria_id": "estudios",
+        "incluye_subcategorias": true
+      },
+      {
+        "id": "n1",
+        "presupuesto_id": "inversiones",
+        "categoria_id": "inversiones",
+        "incluye_subcategorias": true
+      },
+      {
+        "id": "n2",
+        "presupuesto_id": "compras",
+        "categoria_id": "compra",
+        "incluye_subcategorias": false
+      },
+      {
+        "id": "n3",
+        "presupuesto_id": "regalo",
+        "categoria_id": "regalo",
+        "incluye_subcategorias": true
+      }
+    ],
+    "apuntes": [
+      {
+        "id": "tasa",
+        "tipo": "GASTO",
+        "importe": "800.00",
+        "fecha": "2026-04-02",
+        "cuenta_id": "entera",
+        "categoria_id": "tasas",
+        "moneda": "EUR"
+      },
+      {
+        "id": "ayuda",
+        "tipo": "INGRESO",
+        "importe": "300.00",
+        "fecha": "2026-04-05",
+        "cuenta_id": "entera",
+        "categoria_id": "estudios",
+        "moneda": "EUR"
+      },
+      {
+        "id": "ayuda_futura",
+        "tipo": "INGRESO",
+        "importe": "100.00",
+        "fecha": "2026-04-28",
+        "cuenta_id": "entera",
+        "categoria_id": "estudios",
+        "moneda": "EUR"
+      },
+      {
+        "id": "beca_dolares",
+        "tipo": "INGRESO",
+        "importe": "5.00",
+        "fecha": "2026-04-06",
+        "cuenta_id": "dolares",
+        "categoria_id": "estudios",
+        "moneda": "USD"
+      },
+      {
+        "id": "nomina_abril",
+        "tipo": "INGRESO",
+        "importe": "2000.00",
+        "fecha": "2026-04-01",
+        "cuenta_id": "entera",
+        "categoria_id": "nomina",
+        "moneda": "EUR"
+      },
+      {
+        "id": "suelto",
+        "tipo": "GASTO",
+        "importe": "50.00",
+        "fecha": "2026-04-07",
+        "cuenta_id": "entera",
+        "categoria_id": null,
+        "moneda": "EUR"
+      },
+      {
+        "id": "regalo_hecho",
+        "tipo": "GASTO",
+        "importe": "10.00",
+        "fecha": "2026-04-08",
+        "cuenta_id": "entera",
+        "categoria_id": "regalo",
+        "moneda": "EUR"
+      },
+      {
+        "id": "regalo_recibido",
+        "tipo": "INGRESO",
+        "importe": "40.00",
+        "fecha": "2026-04-09",
+        "cuenta_id": "entera",
+        "categoria_id": "regalo",
+        "moneda": "EUR"
+      }
+    ],
+    "movimientos": [
+      {
+        "id": "compra_1",
+        "tipo": "compra",
+        "importe": "200.00",
+        "fecha": "2026-04-10",
+        "cuenta_id": "entera"
+      },
+      {
+        "id": "compra_2",
+        "tipo": "compra",
+        "importe": "100.00",
+        "fecha": "2026-04-10",
+        "cuenta_id": "media"
+      },
+      {
+        "id": "venta_1",
+        "tipo": "venta",
+        "importe": "30.00",
+        "fecha": "2026-04-10",
+        "cuenta_id": "entera"
+      },
+      {
+        "id": "dividendo_1",
+        "tipo": "dividendo",
+        "importe": "12.00",
+        "fecha": "2026-04-10",
+        "cuenta_id": "entera"
+      },
+      {
+        "id": "comision_1",
+        "tipo": "comision",
+        "importe": "2.00",
+        "fecha": "2026-04-10",
+        "cuenta_id": "entera"
+      }
+    ],
+    "esperado": [
+      {
+        "id": "estudios",
+        "desde": "2026-04-01",
+        "hasta": "2026-04-30",
+        "gastado": "500.00",
+        "restante": "100.00",
+        "porcentaje": 83,
+        "nivel": "NORMAL",
+        "excluidos": 1
+      },
+      {
+        "id": "inversiones",
+        "desde": "2026-04-01",
+        "hasta": "2026-04-30",
+        "gastado": "210.00",
+        "restante": "-10.00",
+        "porcentaje": 105,
+        "nivel": "SUPERADO",
+        "excluidos": 0
+      },
+      {
+        "id": "compras",
+        "desde": "2026-04-01",
+        "hasta": "2026-04-30",
+        "gastado": "250.00",
+        "restante": "250.00",
+        "porcentaje": 50,
+        "nivel": "NORMAL",
+        "excluidos": 0
+      },
+      {
+        "id": "regalo",
+        "desde": "2026-04-01",
+        "hasta": "2026-04-30",
+        "gastado": "-30.00",
+        "restante": "50.00",
+        "porcentaje": 0,
+        "nivel": "NORMAL",
+        "excluidos": 0
+      },
+      {
+        "id": "todas",
+        "desde": "2026-04-01",
+        "hasta": "2026-04-30",
+        "gastado": "552.00",
+        "restante": "448.00",
+        "porcentaje": 55,
+        "nivel": "NORMAL",
+        "excluidos": 1
       }
     ]
   }
