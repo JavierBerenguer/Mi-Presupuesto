@@ -1,8 +1,16 @@
 package com.mipatrimonio.app.ui.budgets
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,11 +24,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,15 +44,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.BudgetStatus
+import com.mipatrimonio.app.domain.calc.BudgetLevel
 import com.mipatrimonio.app.domain.model.Budget
 import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.Category
@@ -58,12 +76,20 @@ import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
+import com.mipatrimonio.app.ui.common.compactAmount
 import com.mipatrimonio.app.ui.components.ProgressBar
 import com.mipatrimonio.app.ui.components.AmountText
 import com.mipatrimonio.app.ui.components.AmountKind
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.MainAmount
+import com.mipatrimonio.app.ui.components.RoundHeaderButton
 import com.mipatrimonio.app.ui.movements.categoryPath
+import com.mipatrimonio.app.ui.theme.extras
+import java.time.format.DateTimeFormatter
 import java.time.YearMonth
+import java.math.BigDecimal
+import java.math.MathContext
+import java.util.Locale
 
 private enum class BudgetPage { List, Form, Categories, Detail }
 
@@ -110,6 +136,7 @@ fun BudgetsScreen(
                 onRulesChange = viewModel::updatePendingRules,
                 onBack = back,
                 onDone = { viewModel.applyCategories(); page = BudgetPage.Form },
+                hideAmounts = state.hideAmounts,
             )
         } ?: run { page = BudgetPage.List }
         BudgetPage.Detail -> state.budgets.find { it.id == detailId }?.let { budget ->
@@ -128,7 +155,7 @@ fun BudgetsScreen(
 }
 
 @Composable
-private fun BudgetList(
+internal fun BudgetList(
     state: BudgetsUiState,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -143,8 +170,10 @@ private fun BudgetList(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text(stringResource(R.string.pres_title), style = MaterialTheme.typography.headlineLarge)
-                MonthPicker(state.selectedMonth.toString(), onPrevious, onNext)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.pres_title), style = MaterialTheme.typography.headlineLarge)
+                    MonthPicker(state.selectedMonth, onPrevious, onNext)
+                }
             }
             if (globals.isNotEmpty()) {
                 item { Text(stringResource(R.string.pres_global_summary), style = MaterialTheme.typography.titleMedium) }
@@ -165,47 +194,88 @@ private fun BudgetList(
                 }
             }
         }
-        FloatingActionButton(onNew, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+        FloatingActionButton(
+            onNew, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(60.dp),
+            shape = RoundedCornerShape(20.dp),
+        ) {
             Icon(Icons.Default.Add, stringResource(R.string.pres_create))
         }
     }
 }
 
 @Composable
-private fun MonthPicker(label: String, previous: () -> Unit, next: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(previous) { Text(stringResource(R.string.pres_previous_month)) }
-        Text(formatDate(YearMonth.parse(label).atDay(1)), style = MaterialTheme.typography.titleMedium)
-        TextButton(next) { Text(stringResource(R.string.pres_next_month)) }
+private fun MonthPicker(month: YearMonth, previous: () -> Unit, next: () -> Unit) {
+    val locale = Locale.forLanguageTag("es-ES")
+    val label = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+        .replaceFirstChar { it.titlecase(locale) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RoundHeaderButton(previous) { Icon(Icons.Default.KeyboardArrowLeft, stringResource(R.string.pres_previous_month)) }
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        RoundHeaderButton(next) { Icon(Icons.Default.KeyboardArrowRight, stringResource(R.string.pres_next_month)) }
     }
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun BudgetCard(status: BudgetStatus, state: BudgetsUiState, onOpen: (Budget) -> Unit) {
     val budget = status.budget
-    val warning = usesExpenseWarning(status)
-    val amount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount)
-    else MoneyMath.format(kotlin.math.abs(status.remainingMinor), budget.currency)
     SectionCard(Modifier.clickable { onOpen(budget) }) {
-        Text(budget.name, style = MaterialTheme.typography.titleLarge)
-        Text(periodLabel(budget.period))
-        Text(stringResource(R.string.pres_date_range, formatDate(budget.startDate), budget.endDate?.let(::formatDate) ?: stringResource(R.string.pres_no_end)))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            budget.categoryRules.take(4).mapNotNull { rule -> state.categories.find { it.id == rule.categoryId } }.forEach {
-                CategoryIconBadge(it, state.categories, size = 28.dp)
-            }
-            Text(categorySummary(budget, state.categories), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(budget.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (!state.hideAmounts) Text(stringResource(R.string.pres_percent_short, status.percentage), color = budgetColor(status))
         }
-        if (budget.categoryRules.isEmpty()) Text(stringResource(R.string.pres_all_categories_hint), style = MaterialTheme.typography.bodySmall)
-        ProgressBar((status.percentage.coerceAtMost(100) / 100f), progressColor = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(if (status.remainingMinor < 0) R.string.pres_over_by else R.string.pres_left, amount), color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-            Text(stringResource(R.string.pres_percent_short, status.percentage))
+        BudgetProgress(status, state.hideAmounts)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.pres_spent, displayAmount(status.spentMinor, budget.currency, state.hideAmounts)))
+            Text(stringResource(R.string.pres_of_limit, displayAmount(budget.limitMinor, budget.currency, state.hideAmounts)), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (warning) Text(stringResource(R.string.pres_threshold_reached, budget.alertThresholdPct), color = MaterialTheme.colorScheme.error)
-        if (status.spentMinor < 0L) Text(stringResource(R.string.pres_net_negative))
-        if (status.excludedCount > 0) Text(pluralStringResource(R.plurals.pres_excluded, status.excludedCount, status.excludedCount))
+        RemainingText(status, state.hideAmounts)
+        BudgetMetadata(status, state)
     }
+}
+
+@Composable
+private fun budgetColor(status: BudgetStatus) = when (status.level) {
+    BudgetLevel.SUPERADO -> MaterialTheme.colorScheme.error
+    BudgetLevel.AVISO -> MaterialTheme.extras.chartAccent
+    BudgetLevel.NORMAL -> MaterialTheme.colorScheme.primary
+}
+
+@Composable
+private fun BudgetProgress(status: BudgetStatus, hidden: Boolean) {
+    if (!hidden) ProgressBar(status.percentage / 100f, progressColor = budgetColor(status))
+}
+
+@Composable
+private fun RemainingText(status: BudgetStatus, hidden: Boolean) {
+    val amount = displayAmount(kotlin.math.abs(status.remainingMinor), status.budget.currency, hidden)
+    Text(stringResource(if (status.remainingMinor < 0) R.string.pres_over_by else R.string.pres_left, amount), color = budgetColor(status))
+}
+
+@Composable
+private fun BudgetMetadata(status: BudgetStatus, state: BudgetsUiState, showPeriod: Boolean = true) {
+    val budget = status.budget
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val end = budget.endDate?.let(::formatDate) ?: stringResource(R.string.pres_no_end)
+    Text(
+        if (showPeriod) stringResource(R.string.pres_period_dates, periodLabel(budget.period), formatDate(budget.startDate), end)
+        else stringResource(R.string.pres_date_range, formatDate(budget.startDate), end),
+        style = MaterialTheme.typography.bodySmall, color = secondary,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        budget.categoryRules.take(4).mapNotNull { rule -> state.categories.find { it.id == rule.categoryId } }.forEach {
+            CategoryIconBadge(it, state.categories, size = 28.dp)
+        }
+        Text(categorySummary(budget, state.categories), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = secondary)
+    }
+    if (budget.categoryRules.isEmpty()) Text(stringResource(if (state.hideAmounts) R.string.pres_all_categories_hint_hidden else R.string.pres_all_categories_hint), style = MaterialTheme.typography.bodySmall, color = secondary)
+    if (usesExpenseWarning(status)) {
+        Text(stringResource(R.string.pres_threshold_reached, budget.alertThresholdPct), color = budgetColor(status), style = MaterialTheme.typography.bodySmall)
+    } else if (!showPeriod) {
+        Text(stringResource(R.string.pres_threshold_value, budget.alertThresholdPct), color = secondary, style = MaterialTheme.typography.bodySmall)
+    }
+    if (status.spentMinor < 0L) Text(stringResource(R.string.pres_net_negative))
+    if (status.excludedCount > 0) Text(pluralStringResource(R.plurals.pres_excluded, status.excludedCount, status.excludedCount))
 }
 
 @Composable
@@ -225,14 +295,18 @@ private fun BudgetForm(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { OutlinedTextField(draft.name, { onDraftChange(draft.copy(name = it)) }, label = { Text(stringResource(R.string.pres_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-            item { AmountField(stringResource(R.string.pres_amount), draft.amount, { onDraftChange(draft.copy(amount = it)) }, suffix = draft.currency) }
-            item { DropdownField(stringResource(R.string.pres_periodicity), BudgetPeriod.entries, draft.period, { periodLabel(it) }, { it?.let { p -> onDraftChange(draft.copy(period = p)) } }) }
-            item { DateField(stringResource(R.string.pres_from), draft.startDate, { onDraftChange(draft.copy(startDate = it)) }) }
             item {
-                Column {
+                SectionCard {
+                    OutlinedTextField(draft.name, { onDraftChange(draft.copy(name = it)) }, label = { Text(stringResource(R.string.pres_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    AmountField(stringResource(R.string.pres_amount), draft.amount, { onDraftChange(draft.copy(amount = it)) }, suffix = draft.currency)
+                }
+            }
+            item {
+                SectionCard {
+                    DropdownField(stringResource(R.string.pres_periodicity), BudgetPeriod.entries, draft.period, { periodLabel(it) }, { it?.let { p -> onDraftChange(draft.copy(period = p)) } })
+                    DateField(stringResource(R.string.pres_from), draft.startDate, { onDraftChange(draft.copy(startDate = it)) })
                     draft.endDate?.let { date -> DateField(stringResource(R.string.pres_until), date, { onDraftChange(draft.copy(endDate = it)) }) }
-                    TextButton({ onDraftChange(draft.copy(endDate = draft.endDate?.let { null } ?: draft.startDate)) }) {
+                    TextButton({ onDraftChange(draft.copy(endDate = draft.endDate?.let { null } ?: draft.startDate)) }, Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(if (draft.endDate == null) R.string.pres_add_end else R.string.pres_remove_end))
                     }
                 }
@@ -249,12 +323,14 @@ private fun BudgetForm(
             }
             item { Text(stringResource(R.string.pres_income_explanation), style = MaterialTheme.typography.bodySmall) }
             item {
-                OutlinedTextField(
-                    draft.alertThresholdPct.toString(),
-                    { value -> value.toIntOrNull()?.let { onDraftChange(draft.copy(alertThresholdPct = it)) } },
-                    label = { Text(stringResource(R.string.pres_alert_at)) }, suffix = { Text(stringResource(R.string.pres_percent_symbol)) },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                )
+                SectionCard {
+                    OutlinedTextField(
+                        draft.alertThresholdPct.toString(),
+                        { value -> value.toIntOrNull()?.let { onDraftChange(draft.copy(alertThresholdPct = it)) } },
+                        label = { Text(stringResource(R.string.pres_alert_at)) }, suffix = { Text(stringResource(R.string.pres_percent_symbol)) },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    )
+                }
             }
             error?.let { item { Text(stringResource(it), color = MaterialTheme.colorScheme.error) } }
         }
@@ -272,7 +348,8 @@ private fun BudgetForm(
 }
 
 @Composable
-private fun BudgetDetail(
+@OptIn(ExperimentalLayoutApi::class)
+internal fun BudgetDetail(
     budget: Budget,
     state: BudgetsUiState,
     onBack: () -> Unit,
@@ -283,36 +360,32 @@ private fun BudgetDetail(
 ) {
     var confirmArchive by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val current = BudgetCalculator.status(
+    val current = state.statuses.firstOrNull { it.budget.id == budget.id } ?: BudgetCalculator.status(
         budget, state.transactions, state.categories, state.selectedMonth.atDay(1), state.today,
     )
-    val history = BudgetCalculator.recentWindows(budget, current.range.endInclusive, 6).map { range ->
-        BudgetCalculator.statusForRange(budget, state.transactions, state.categories, range, state.today)
-    }
+    val history = state.historyByBudgetId[budget.id].orEmpty()
     val matching = current.included
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        PageHeader(budget.name, onBack)
+        PageHeader(budget.name, onBack, onEdit)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { BudgetCard(current, state) {} }
-            item { Text(stringResource(R.string.pres_history), style = MaterialTheme.typography.titleMedium) }
-            items(history) { status ->
-                SectionCard {
-                    Text(stringResource(R.string.pres_window, formatDate(status.range.start), formatDate(status.range.endInclusive)))
-                    ProgressBar(status.percentage.coerceAtMost(100) / 100f, progressColor = if (usesExpenseWarning(status)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                    Text(stringResource(R.string.pres_amount_of, displayAmount(status.spentMinor, budget.currency, state.hideAmounts), displayAmount(budget.limitMinor, budget.currency, state.hideAmounts)))
-                }
-            }
-            item { Text(stringResource(R.string.pres_computed_transactions), style = MaterialTheme.typography.titleMedium) }
-            if (matching.isEmpty()) item { Text(stringResource(R.string.pres_no_transactions)) }
-            items(matching, key = { it.id }) { transaction ->
-                IncludedMovementRow(transaction, state.categories, state.hideAmounts)
+            item { BudgetOverview(current, state) }
+            if (budget.period != BudgetPeriod.UNICO && history.isNotEmpty()) item {
+                BudgetHistory(history, state.hideAmounts)
             }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onEdit) { Text(stringResource(R.string.common_edit)) }
-                    TextButton(onDuplicate) { Text(stringResource(R.string.pres_duplicate)) }
-                    TextButton({ confirmArchive = true }) { Text(stringResource(R.string.pres_archive)) }
-                    TextButton({ confirmDelete = true }) { Text(stringResource(R.string.common_delete)) }
+                SectionCard(title = stringResource(R.string.pres_computed_transactions)) {
+                    if (matching.isEmpty()) Text(stringResource(R.string.pres_no_transactions))
+                    matching.forEach { transaction ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        IncludedMovementRow(transaction, state.categories, state.hideAmounts)
+                    }
+                }
+            }
+            item {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onDuplicate, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pres_duplicate)) }
+                    TextButton({ confirmArchive = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pres_archive)) }
+                    TextButton({ confirmDelete = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.common_delete)) }
                 }
             }
         }
@@ -327,20 +400,113 @@ private fun BudgetDetail(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BudgetOverview(status: BudgetStatus, state: BudgetsUiState) {
+    val budget = status.budget
+    val outgoing = status.included.filter { it.type == TransactionType.GASTO }.sumOf { it.amountMinor }
+    val incoming = status.included.filter { it.type != TransactionType.GASTO }.sumOf { it.amountMinor }
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    SectionCard {
+        Text(
+            stringResource(R.string.pres_period_dates, periodLabel(budget.period), formatDate(status.range.start), formatDate(status.range.endInclusive)),
+            color = secondary,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MainAmount(displayAmount(status.spentMinor, budget.currency, state.hideAmounts))
+            Text(stringResource(R.string.pres_of_limit, displayAmount(budget.limitMinor, budget.currency, state.hideAmounts)), Modifier.align(Alignment.CenterVertically), color = secondary)
+        }
+        BudgetProgress(status, state.hideAmounts)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            RemainingText(status, state.hideAmounts)
+            if (!state.hideAmounts) Text(stringResource(R.string.pres_percent_short, status.percentage), color = secondary)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.pres_outgoing, displayAmount(outgoing, budget.currency, state.hideAmounts)), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.pres_incoming, displayAmount(incoming, budget.currency, state.hideAmounts)), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+        }
+        BudgetMetadata(status, state, showPeriod = false)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BudgetHistory(history: List<BudgetStatus>, hidden: Boolean) {
+    val budget = history.last().budget
+    val monthly = budget.period == BudgetPeriod.MENSUAL
+    SectionCard {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(if (monthly) R.string.pres_history_months else R.string.pres_history_periods), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
+            Text(
+                stringResource(R.string.pres_history_limit, displayAmount(budget.limitMinor, budget.currency, hidden)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (hidden) {
+            Text(stringResource(R.string.common_hidden_amount))
+        } else {
+            val maximum = maxOf(1L, budget.limitMinor, history.maxOf { it.spentMinor })
+            fun fraction(amount: Long): Float = BigDecimal.valueOf(amount.coerceAtLeast(0))
+                .divide(BigDecimal.valueOf(maximum), MathContext.DECIMAL32).toFloat()
+            val limitFraction = fraction(budget.limitMinor)
+            val warning = MaterialTheme.extras.chartAccent
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 116.dp).drawBehind {
+                    val y = size.height - 82.dp.toPx() * limitFraction
+                    drawLine(warning, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())))
+                },
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                history.forEachIndexed { index, status ->
+                    val accessible = stringResource(R.string.pres_history_accessible,
+                        formatDate(status.range.start), formatDate(status.range.endInclusive),
+                        MoneyMath.format(status.spentMinor, budget.currency), stringResource(R.string.pres_percent_short, status.percentage))
+                    val barHeight = (82 * fraction(status.spentMinor)).dp
+                    val color = when {
+                        status.level == BudgetLevel.SUPERADO -> MaterialTheme.colorScheme.error
+                        index == history.lastIndex -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.extras.chartSecondary.copy(alpha = 0.8f)
+                    }
+                    Column(
+                        Modifier.weight(1f).clearAndSetSemantics { contentDescription = accessible },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(compactAmount(status.spentMinor, budget.currency), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                        Box(Modifier.fillMaxWidth(0.8f).height(maxOf(2.dp, barHeight)).background(color, RoundedCornerShape(6.dp)))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                history.forEach { status ->
+                    val label = status.range.start.format(DateTimeFormatter.ofPattern(if (monthly) "MMM" else "d/M", Locale.forLanguageTag("es-ES"))).trimEnd('.')
+                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IncludedMovementRow(transaction: Transaction, categories: List<Category>, hideAmounts: Boolean) {
     val category = categories.find { it.id == transaction.categoryId }
     val expense = transaction.type == TransactionType.GASTO
-    SectionCard {
+    BoxWithConstraints {
+        val amountWidth = maxWidth * 0.45f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CategoryIconBadge(category, categories, size = 36.dp)
             Column(Modifier.weight(1f)) {
-                Text(movementTitle(transaction), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(movementTitle(transaction), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    category?.let { categoryPath(it, categories) } ?: stringResource(R.string.pres_no_category),
+                    stringResource(R.string.pres_movement_metadata, category?.let { categoryPath(it, categories) } ?: stringResource(R.string.pres_no_category), formatDate(transaction.date)),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(formatDate(transaction.date), style = MaterialTheme.typography.bodySmall)
             }
             if (hideAmounts) {
                 Text(stringResource(R.string.common_hidden_amount))
@@ -348,7 +514,9 @@ private fun IncludedMovementRow(transaction: Transaction, categories: List<Categ
                 AmountText(
                     transaction.amountMinor, transaction.currency,
                     if (expense) AmountKind.EXPENSE else AmountKind.INCOME,
+                    modifier = Modifier.widthIn(max = amountWidth),
                     style = MaterialTheme.typography.titleSmall,
+                    expenseColor = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -366,10 +534,11 @@ private fun movementTitle(transaction: Transaction): String {
 }
 
 @Composable
-private fun PageHeader(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back)) }
-        Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun PageHeader(title: String, onBack: () -> Unit, onEdit: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RoundHeaderButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back)) }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        onEdit?.let { RoundHeaderButton(it) { Icon(Icons.Default.Edit, stringResource(R.string.common_edit)) } }
     }
 }
 

@@ -39,6 +39,7 @@ data class BudgetsUiState(
     val hideAmounts: Boolean = false,
     val selectedMonth: YearMonth,
     val today: LocalDate,
+    val historyByBudgetId: Map<String, List<BudgetStatus>> = emptyMap(),
 )
 
 data class BudgetDraft(
@@ -113,6 +114,9 @@ class BudgetsViewModel(
             hideAmounts = config.hideAmounts,
             selectedMonth = month,
             today = currentDate,
+            historyByBudgetId = statuses.associate { status ->
+                status.budget.id to budgetHistory(status, transactions, categories, currentDate)
+            },
         )
     }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000),
@@ -175,6 +179,29 @@ class BudgetsViewModel(
     }
 
     fun delete(budget: Budget) { viewModelScope.launch { ledger.deleteBudget(budget.id) } }
+}
+
+private fun budgetHistory(
+    current: BudgetStatus,
+    transactions: List<Transaction>,
+    categories: List<Category>,
+    today: LocalDate,
+): List<BudgetStatus> {
+    val budget = current.budget
+    if (budget.period == BudgetPeriod.UNICO || !current.applies) return emptyList()
+
+    return BudgetCalculator.recentWindows(budget, current.range.endInclusive)
+        .asReversed()
+        .map { range ->
+            if (range == current.range) {
+                current
+            } else {
+                val status = BudgetCalculator.status(budget, transactions, categories, range.start, today)
+                // status selecciona la primera ventana del mes; una semana posterior puede compartir el mes.
+                if (status.range == range) status
+                else BudgetCalculator.statusForRange(budget, transactions, categories, range, today)
+            }
+        }
 }
 
 private fun Budget.toDraft() = BudgetDraft(

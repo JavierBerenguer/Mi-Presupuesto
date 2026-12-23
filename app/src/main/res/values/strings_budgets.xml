@@ -92,4 +92,15 @@
     <string name="pres_copy_name">%1$s (copia)</string>
     <string name="pres_categories_unavailable">Las categorías originales ya no están disponibles. Elige al menos una para guardar el presupuesto.</string>
     <string name="pres_error_archived">No puedes añadir una categoría archivada. Revisa las categorías del presupuesto.</string>
+    <string name="pres_of_limit">de %1$s</string>
+    <string name="pres_period_dates">%1$s · %2$s – %3$s</string>
+    <string name="pres_outgoing">Ha salido %1$s</string>
+    <string name="pres_incoming">Ha entrado %1$s</string>
+    <string name="pres_history_months">Meses anteriores</string>
+    <string name="pres_history_periods">Periodos anteriores</string>
+    <string name="pres_history_limit">Límite: %1$s</string>
+    <string name="pres_threshold_value">Aviso al llegar al %1$d %%</string>
+    <string name="pres_history_accessible">Del %1$s al %2$s, %3$s, %4$s</string>
+    <string name="pres_movement_metadata">%1$s · %2$s</string>
+    <string name="pres_all_categories_hint_hidden">Sin compras, ventas ni dividendos. Una categoría en la que entra más de lo que sale no suma al gasto.</string>
 </resources>
