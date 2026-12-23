@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.testutil.SettingsStoreRule
+import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
@@ -150,7 +152,8 @@ class BudgetsScreenTest {
         back()
         compose.onNodeWithText("Presupuesto").assertIsDisplayed()
         compose.onNodeWithText("Salidas").performClick()
-        compose.onNodeWithText("Últimas ventanas").assertIsDisplayed()
+        scrollTo("Meses anteriores")
+        compose.onNodeWithText("Meses anteriores").assertIsDisplayed()
         back()
         compose.onNodeWithText("Presupuesto").assertIsDisplayed()
     }
@@ -212,9 +215,12 @@ class BudgetsScreenTest {
         show()
         compose.onNodeWithText("Salidas").performClick()
         listOf(
-            "85,00 € de 200,00 €", "Cena", "Ocio › Restaurante", "−100,00 €", "Bizum de Ana", "+40,00 €",
-            "Compra · Fondo mundial", "Inversiones › Compra", "−25,00 €",
-        ).forEach { scrollTo(it); compose.onNodeWithText(it).assertIsDisplayed() }
+            "85,00 €", "de 200,00 €", "Cena", "Ocio › Restaurante · ${formatDate(today)}", "−100,00 €", "Bizum de Ana", "+40,00 €",
+            "Compra · Fondo mundial", "Inversiones › Compra · ${formatDate(today)}", "−25,00 €",
+        ).forEach {
+            scrollTo(it)
+            compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
+        }
 
         runBlocking { settingsRule.repository.setHideAmounts(true) }
         waitUntil { compose.onAllNodesWithText("−25,00 €").fetchSemanticsNodes().isEmpty() }
@@ -275,8 +281,7 @@ class BudgetsScreenTest {
     private fun openForm(budget: String) {
         waitUntil { compose.onAllNodesWithText(budget).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(budget).performClick()
-        scrollTo("Editar")
-        compose.onNodeWithText("Editar").performClick()
+        compose.onNodeWithContentDescription("Editar").performClick()
     }
 
     private fun openPicker() = compose.onNodeWithText("Categorías").performClick()

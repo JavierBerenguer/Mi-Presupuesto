@@ -11,12 +11,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import com.mipatrimonio.app.data.importer.ImportExecutionReport
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.data.sync.PortfolioProduct
@@ -24,11 +29,39 @@ import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioTotal
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.domain.model.Budget
+import com.mipatrimonio.app.domain.model.BudgetCategoryRule
+import com.mipatrimonio.app.domain.model.BudgetPeriod
+import com.mipatrimonio.app.domain.model.Category
+import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.domain.calc.BudgetCalculator
+import com.mipatrimonio.app.data.importer.CsvTable
+import com.mipatrimonio.app.data.importer.CsvRow
+import com.mipatrimonio.app.data.importer.NeverlessPlan
+import com.mipatrimonio.app.data.importer.NeverlessPreview
+import com.mipatrimonio.app.data.importer.NeverlessOperation
+import com.mipatrimonio.app.data.importer.NeverlessWarning
+import com.mipatrimonio.app.data.importer.NeverlessIssue
+import com.mipatrimonio.app.data.importer.TradeRepublicImportPlan
+import com.mipatrimonio.app.data.importer.ImportedMovement
+import com.mipatrimonio.app.data.importer.ImportedKind
+import com.mipatrimonio.app.data.importer.ImportIssue
+import com.mipatrimonio.app.data.importer.ImportRowStatus
+import com.mipatrimonio.app.data.importer.PlannedImportRow
+import com.mipatrimonio.app.ui.budgets.BudgetList
+import com.mipatrimonio.app.ui.budgets.BudgetDetail
+import com.mipatrimonio.app.ui.budgets.BudgetsUiState
+import com.mipatrimonio.app.ui.importer.NeverlessImportContent
+import com.mipatrimonio.app.ui.importer.NeverlessImportUiState
+import com.mipatrimonio.app.ui.importer.TradeRepublicImportContent
+import com.mipatrimonio.app.ui.importer.TradeRepublicImportUiState
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.ui.components.BottomNavBar
+import com.mipatrimonio.app.ui.components.SecondaryTopBar
+import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.home.HomeContent
 import com.mipatrimonio.app.ui.home.buildHomeState
 import com.mipatrimonio.app.ui.navigation.Destino
@@ -40,6 +73,7 @@ import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import java.io.File
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +122,134 @@ class CapturasAspectoTest {
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesAnillo() = capturePortfolio("Inversiones_anillo") {
         compose.onNodeWithContentDescription("Ver en anillo").performClick()
+    }
+
+    @Test fun presupuestosOscuro() = captureBudgets("Presupuestos_oscuro")
+    @Test fun presupuestosClaro() = captureBudgets("Presupuestos_claro", dark = false)
+    @Test
+    @Config(qualifiers = "w360dp-h2300dp-mdpi")
+    fun presupuestosLetraGrande() = captureBudgets("Presupuestos_letra_grande", fontScale = 1.3f)
+    @Test fun presupuestosSuperado() = captureBudgets("Presupuestos_superado", exceeded = true)
+    @Test fun presupuestosOculto() = captureBudgets("Presupuestos_oculto", hidden = true)
+    @Test fun detallePresupuestoOscuro() = captureBudgets("Detalle_presupuesto_oscuro", detail = true)
+    @Test fun detallePresupuestoClaro() = captureBudgets("Detalle_presupuesto_claro", detail = true, dark = false)
+    @Test
+    @Config(qualifiers = "w360dp-h2300dp-mdpi")
+    fun detallePresupuestoLetraGrande() = captureBudgets("Detalle_presupuesto_letra_grande", detail = true, fontScale = 1.3f)
+    @Test fun detallePresupuestoSuperado() = captureBudgets("Detalle_presupuesto_superado", detail = true, exceeded = true)
+    @Test fun detallePresupuestoOculto() = captureBudgets("Detalle_presupuesto_oculto", detail = true, hidden = true)
+    @Test fun neverlessNovedades() = captureNeverless("Neverless_novedades")
+    @Test fun neverlessSinNovedades() = captureNeverless("Neverless_sin_novedades", new = false)
+    @Test fun neverlessAvisos() = captureNeverless("Neverless_avisos", warnings = true)
+    @Test fun neverlessOculto() = captureNeverless("Neverless_oculto", hidden = true)
+    @Test fun tradeRepublicNovedades() = captureTradeRepublic("TradeRepublic_novedades")
+    @Test fun tradeRepublicSinNovedades() = captureTradeRepublic("TradeRepublic_sin_novedades", new = false)
+    @Test fun tradeRepublicAvisos() = captureTradeRepublic("TradeRepublic_avisos", warnings = true)
+    @Test fun tradeRepublicOculto() = captureTradeRepublic("TradeRepublic_oculto", hidden = true)
+
+    private fun captureBudgets(
+        name: String,
+        detail: Boolean = false,
+        dark: Boolean = true,
+        fontScale: Float = 1f,
+        exceeded: Boolean = false,
+        hidden: Boolean = false,
+    ) {
+        val category = Category("studies", "Estudios", null, 0xFF2BB0D1, false, icon = "education")
+        val courses = Category("courses", "Cursos", category.id, category.colorArgb, false)
+        val supplies = Category("supplies", "Material", category.id, category.colorArgb, false)
+        val budget = Budget("b", "Estudios", 20_000L, "EUR", BudgetPeriod.MENSUAL,
+            today.minusMonths(5).withDayOfMonth(1), null, 90,
+            listOf(BudgetCategoryRule(category.id, true)), false)
+        val categories = listOf(category, courses, supplies)
+        val movements = listOf(4_000L, 0L, 21_000L, 9_500L, 0L).mapIndexed { index, amount ->
+            transaction("h$index", TransactionType.GASTO, amount).copy(
+                date = budget.startDate.plusMonths(index.toLong()).plusDays(2),
+                categoryId = courses.id,
+            )
+        } + listOf(
+            transaction("course", TransactionType.GASTO, if (exceeded) 20_000L else 10_000L),
+            transaction("help", TransactionType.INGRESO, 4_000L),
+            transaction("books", TransactionType.GASTO, 6_000L),
+        ).mapIndexed { index, row -> row.copy(
+            categoryId = if (index == 2) supplies.id else courses.id, date = today.minusDays(9L + index * 5L),
+            description = listOf("Matrícula de idiomas", "Ayuda familiar", "Libros")[index],
+        ) }
+        val history = (5 downTo 0).map {
+            BudgetCalculator.status(budget, movements, categories, today.minusMonths(it.toLong()), today)
+        }
+        val global = budget.copy(id = "global", name = "Presupuesto global", limitMinor = 100_000L, categoryRules = emptyList())
+        val globalStatus = BudgetCalculator.status(global, movements, categories, today, today)
+        val state = BudgetsUiState(
+            loading = false, statuses = listOf(globalStatus, history.last()), budgets = listOf(global, budget),
+            transactions = movements, categories = categories, hideAmounts = hidden,
+            selectedMonth = YearMonth.from(today), today = today, historyByBudgetId = mapOf(budget.id to history),
+        )
+        capture(name, dark, fontScale, Destino.Presupuesto, before = {
+            if (hidden) assertAmountsHidden(12_000L, 20_000L, 21_000L, 4_000L)
+        }) {
+            if (detail) BudgetDetail(budget, state, {}, {}, {}, {}, {})
+            else BudgetList(state, {}, {}, {}, {})
+        }
+    }
+
+    private fun captureNeverless(name: String, new: Boolean = true, warnings: Boolean = false, hidden: Boolean = false) {
+        val operations = if (new) (0..3).map { index ->
+            NeverlessOperation(index + 2, "n$index", listOf("compra", "compra", "venta", "dividendo")[index],
+                "btc", today.minusDays(index * 7L + 1), BigDecimal("0.0012"),
+                listOf(8_500L, 8_000L, 2_910L, 145L)[index], null, null, "Bitcoin")
+        } else emptyList()
+        val plan = NeverlessPlan(operations, 118, 0, emptyMap(), 0, 0, emptySet(),
+            if (warnings) listOf(NeverlessWarning(NeverlessIssue.INVALID_ROW, 3, today)) else emptyList(),
+            mapOf("BTC" to BigDecimal("0.002")))
+        val table = CsvTable(listOf("Date"), List(122) { CsvRow(it + 2, mapOf("Date" to today.minusDays(1).toString())) })
+        val state = NeverlessImportUiState(preview = NeverlessPreview(plan, "Neverless", table, "p", "a"))
+        capture(name, true, 1f, null, before = {
+            if (hidden) assertAmountsHidden(8_500L, 8_000L, 2_910L, 145L)
+        }, title = R.string.neverless_title) {
+            NeverlessImportContent(state, hideAmounts = hidden)
+        }
+    }
+
+    private fun captureTradeRepublic(name: String, new: Boolean = true, warnings: Boolean = false, hidden: Boolean = false) {
+        val account = Account("a", "Trade Republic", AccountType.CORRIENTE, "EUR", 0L, false, 0L)
+        val movement = ImportedMovement(
+            externalId = "tr", date = today, kind = ImportedKind.INGRESO, amountCents = 1_200L,
+            currency = "EUR", description = "Intereses", counterparty = null, isin = null, assetName = null,
+            shares = null, price = null, feeCents = 0, taxCents = 0, originalAmountCents = null,
+            originalCurrency = null, fxRate = null, mccCode = null, needsReview = false,
+            reviewReason = null, rawType = "Interest",
+        )
+        val rows = listOf(PlannedImportRow(movement,
+            if (new) ImportRowStatus.CREATE else ImportRowStatus.ALREADY_IMPORTED,
+            cashEffectMinor = if (new) 1_200L else 0L)) +
+            if (warnings) listOf(PlannedImportRow(
+                movement.copy(externalId = "review", description = "Abono pendiente", needsReview = true),
+                ImportRowStatus.REVIEW, reason = "Revisar categoría",
+            )) else emptyList()
+        val plan = TradeRepublicImportPlan(rows,
+            if (warnings) listOf(ImportIssue(3, "Fecha inválida")) else emptyList(), emptyList())
+        val state = TradeRepublicImportUiState(loading = false, accounts = listOf(account),
+            accountId = account.id, fileName = "extracto.csv", plan = plan)
+        capture(name, true, 1f, null, before = {
+            if (hidden) assertAmountsHidden(1_200L, 1_234L)
+        }, title = R.string.import_tr_nav_title) {
+            // El motivo de una fila omitida puede llevar el importe de otro dividendo.
+            val report = ImportExecutionReport(1, omitted = 1, omittedByReason = mapOf(
+                "Hay un dividendo de este producto el 2026-12-01 con otro importe (${MoneyMath.format(1_234L, "EUR")}): revisa si es el mismo" to 1,
+            ))
+            TradeRepublicImportContent(if (hidden) state.copy(report = report) else state, hideAmounts = hidden)
+        }
+    }
+
+    private fun assertAmountsHidden(vararg amounts: Long) {
+        amounts.forEach { minor ->
+            val amount = MoneyMath.format(minor, "EUR")
+            compose.onAllNodes(
+                hasText(amount, substring = true) or hasContentDescription(amount, substring = true),
+                useUnmergedTree = true,
+            ).assertCountEquals(0)
+        }
     }
 
     private fun captureHome(
@@ -141,8 +303,9 @@ class CapturasAspectoTest {
         name: String,
         dark: Boolean,
         fontScale: Float,
-        destination: Destino,
+        destination: Destino?,
         before: () -> Unit = {},
+        title: Int? = null,
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
@@ -150,8 +313,9 @@ class CapturasAspectoTest {
                 MiPatrimonioTheme(modoOscuro = dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(Modifier.fillMaxSize()) {
+                            if (title != null) SecondaryTopBar(stringResource(title), {})
                             Box(Modifier.weight(1f)) { content() }
-                            BottomNavBar(destination, {})
+                            if (destination != null) BottomNavBar(destination, {})
                         }
                     }
                 }

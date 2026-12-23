@@ -204,6 +204,9 @@ fun TransactionRow(
     }
 }
 
+/** Forma de los botones a todo el ancho. */
+internal val ButtonShape = RoundedCornerShape(16.dp)
+
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,

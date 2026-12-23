@@ -9,10 +9,11 @@
     <string name="import_tr_create_account">Crea primero una cuenta activa.</string>
     <string name="import_tr_choose_file">Elegir CSV</string>
     <string name="import_tr_selected_file">Fichero: %1$s</string>
-    <string name="import_tr_preview">Vista previa</string>
-    <string name="import_tr_count_create">A crear: %1$d</string>
+    <string name="import_tr_statement">Extracto de Trade Republic</string>
+    <string name="import_tr_new_label">operaciones nuevas</string>
+    <string name="import_tr_existing_label">ya importadas</string>
+    <string name="import_tr_incidents">Incidencias y coincidencias</string>
     <string name="import_tr_count_dividends">Dividendos de inversiones: %1$d</string>
-    <string name="import_tr_count_existing">Ya importadas: %1$d</string>
     <string name="import_tr_count_review">A revisar: %1$d</string>
     <string name="import_tr_count_ignored">Ignoradas: %1$d</string>
     <string name="import_tr_count_outside_scope">Fuera de alcance: %1$d</string>
@@ -59,8 +60,33 @@
     <string name="neverless_error_read">No se pudo leer el archivo seleccionado.</string>
     <string name="neverless_error_import">No se pudo completar la importación. Vuelve a elegir el CSV e inténtalo de nuevo.</string>
     <string name="neverless_account">Cuenta: %1$s</string>
-    <string name="neverless_operations">Operaciones nuevas: %1$d</string>
-    <string name="neverless_existing">Ya registradas: %1$d. Con datos distintos: %2$d.</string>
+    <string name="neverless_statement">Extracto de Neverless</string>
+    <plurals name="neverless_rows">
+        <item quantity="one">%1$d fila</item>
+        <item quantity="many">%1$d filas</item>
+        <item quantity="other">%1$d filas</item>
+    </plurals>
+    <plurals name="neverless_rows_until">
+        <item quantity="one">%1$d fila, hasta el %2$s</item>
+        <item quantity="many">%1$d filas, hasta el %2$s</item>
+        <item quantity="other">%1$d filas, hasta el %2$s</item>
+    </plurals>
+    <string name="neverless_new_label">operaciones nuevas</string>
+    <string name="neverless_existing_label">ya las tenías</string>
+    <string name="neverless_changed_operations">Con datos distintos: %1$d</string>
+    <string name="neverless_additions">Se van a añadir</string>
+    <string name="neverless_saved_operations">Operaciones guardadas</string>
+    <string name="neverless_show_all">Ver todas</string>
+    <string name="neverless_show_less">Ver menos</string>
+    <string name="neverless_balance_heading">Saldos nuevos</string>
+    <string name="neverless_operation_title">%1$s · %2$s</string>
+    <string name="neverless_operation_metadata">%1$s · %2$s unidades</string>
+    <plurals name="neverless_confirm_operations">
+        <item quantity="one">Importar %1$d operación</item>
+        <item quantity="many">Importar %1$d operaciones</item>
+        <item quantity="other">Importar %1$d operaciones</item>
+    </plurals>
+    <string name="neverless_confirm_sync">Se guardan desde el móvil y las verás también en la web. No hace falta encender el ordenador.</string>
     <string name="neverless_balances">Saldos nuevos: %1$d</string>
     <string name="neverless_existing_balances">Ya anotados: %1$d. Con importes distintos: %2$d.</string>
     <string name="neverless_keep">Se conservarán los datos que ya están guardados.</string>
@@ -83,9 +109,6 @@
     <string name="neverless_invalid_units">Cantidad de unidades no válida.</string>
     <string name="neverless_invalid_fee">Comisión no válida.</string>
     <string name="neverless_insufficient">No hay unidades suficientes de %1$s para la venta.</string>
-    <string name="neverless_show_details">Ver operaciones y saldos</string>
-    <string name="neverless_hide_details">Ocultar operaciones y saldos</string>
-    <string name="neverless_operation">%1$s · %2$s de %3$s · %4$s</string>
     <string name="neverless_fee">Comisión: %1$s</string>
     <string name="neverless_buy">Compra</string>
     <string name="neverless_sell">Venta</string>

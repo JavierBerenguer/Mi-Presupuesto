@@ -1,6 +1,5 @@
 package com.mipatrimonio.app.ui.budgets
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -19,6 +18,7 @@ import com.mipatrimonio.app.domain.model.BudgetCategoryRule
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.ui.movements.CategoryPickerBody
 import com.mipatrimonio.app.ui.movements.PickerBottomBar
+import com.mipatrimonio.app.ui.components.SectionCard
 
 @Composable
 internal fun BudgetCategoryPicker(
@@ -28,6 +28,7 @@ internal fun BudgetCategoryPicker(
     onRulesChange: (List<BudgetCategoryRule>) -> Unit,
     onBack: () -> Unit,
     onDone: () -> Unit,
+    hideAmounts: Boolean = false,
 ) {
     CategoryPickerBody(
         title = stringResource(R.string.pres_select_categories),
@@ -38,11 +39,11 @@ internal fun BudgetCategoryPicker(
         onBack = onBack,
         toggleState = { budgetSelection(it, offered, rules) },
         header = {
-            Column(Modifier.padding(horizontal = 16.dp)) {
+            SectionCard(Modifier.padding(horizontal = 16.dp)) {
                 Text(budgetSelectionLabel(offered, rules), style = MaterialTheme.typography.titleSmall)
                 if (rules.isEmpty()) {
                     Text(
-                        stringResource(R.string.pres_all_categories_hint),
+                        stringResource(if (hideAmounts) R.string.pres_all_categories_hint_hidden else R.string.pres_all_categories_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

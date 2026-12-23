@@ -258,9 +258,69 @@ class BudgetsViewModelTest {
         assertEquals(100_00L, current.spentMinor)
         assertEquals(3, BudgetCalculator.recentWindows(budget, current.range.endInclusive).size)
         assertEquals("detail-expense", current.included.single().id)
+        val history = state.historyByBudgetId.getValue(budget.id)
+        assertEquals(listOf(0L, 0L, 100_00L), history.map { it.spentMinor })
+        assertEquals(current, history.last())
 
         viewModel.setArchived(budget, true)
         assertTrue(ledger.budgets.first { list -> list.single().archived }.single().archived)
+    }
+
+    @Test
+    fun `historial mensual conserva seis periodos y cambia con el mes seleccionado`() = runTest {
+        val date = LocalDate.of(2026, 12, 22)
+        ledger.saveCategory(category("food", "Comida"))
+        ledger.saveBudget(Budget(
+            "monthly", "Comida", 100_00, "EUR", BudgetPeriod.MENSUAL,
+            LocalDate.of(2026, 1, 1), null, 90, listOf(BudgetCategoryRule("food", false)), false,
+        ))
+        ledger.saveTransaction(tx("july", 20_00, date.withMonth(7), "eur", "EUR", "food"))
+        ledger.saveTransaction(tx("november", 120_00, date.withMonth(11), "eur", "EUR", "food"))
+        ledger.saveTransaction(tx("december", 15_00, date, "eur", "EUR", "food", TransactionType.INGRESO))
+        val vm = BudgetsViewModel(ledger, settings, today = { date })
+        val state = vm.uiState.first { it.statuses.size == 1 && it.transactions.size == 3 }
+        val history = state.historyByBudgetId.getValue("monthly")
+        assertEquals((7..12).toList(), history.map { it.range.start.monthValue })
+        assertEquals(listOf(20_00L, 0L, 0L, 0L, 120_00L, -15_00L), history.map { it.spentMinor })
+        assertEquals(state.statuses.single(), history.last())
+
+        vm.previousMonth()
+        val previous = vm.uiState.first { it.selectedMonth == YearMonth.of(2026, 11) && it.statuses.size == 1 }
+        val previousHistory = previous.historyByBudgetId.getValue("monthly")
+        assertEquals((6..11).toList(), previousHistory.map { it.range.start.monthValue })
+        assertEquals(120_00L, previousHistory.last().spentMinor)
+        assertEquals(previous.statuses.single(), previousHistory.last())
+    }
+
+    @Test
+    fun `historial semanal distingue semanas dentro del mismo mes`() = runTest {
+        val date = LocalDate.of(2026, 3, 20)
+        ledger.saveCategory(category("food", "Comida"))
+        ledger.saveBudget(Budget(
+            "weekly", "Comida semanal", 100_00, "EUR", BudgetPeriod.SEMANAL,
+            LocalDate.of(2026, 1, 5), null, 90, listOf(BudgetCategoryRule("food", false)), false,
+        ))
+        ledger.saveTransaction(tx("week-one", 10_00, LocalDate.of(2026, 2, 4), "eur", "EUR", "food"))
+        ledger.saveTransaction(tx("week-two", 30_00, LocalDate.of(2026, 2, 11), "eur", "EUR", "food"))
+        ledger.saveTransaction(tx("week-current", 50_00, LocalDate.of(2026, 2, 25), "eur", "EUR", "food"))
+        val vm = BudgetsViewModel(ledger, settings, today = { date })
+        val state = vm.uiState.first { it.statuses.size == 1 && it.transactions.size == 3 }
+        val history = state.historyByBudgetId.getValue("weekly")
+        assertEquals((0L..5L).map { LocalDate.of(2026, 1, 19).plusWeeks(it) }, history.map { it.range.start })
+        assertEquals(listOf(0L, 0L, 10_00L, 30_00L, 0L, 50_00L), history.map { it.spentMinor })
+        assertEquals(state.statuses.single(), history.last())
+    }
+
+    @Test
+    fun `presupuesto unico no tiene historial`() = runTest {
+        val date = LocalDate.of(2026, 3, 15)
+        ledger.saveBudget(Budget(
+            "unique", "Único", 100_00, "EUR", BudgetPeriod.UNICO,
+            date.minusDays(5), date.plusDays(5), 90, emptyList(), false,
+        ))
+        val vm = BudgetsViewModel(ledger, settings, today = { date })
+        val state = vm.uiState.first { it.statuses.size == 1 }
+        assertTrue(state.historyByBudgetId.getValue("unique").isEmpty())
     }
 
     @Test fun `descarta reglas inexistentes y bloquea guardar si eran las unicas`() = runTest {
