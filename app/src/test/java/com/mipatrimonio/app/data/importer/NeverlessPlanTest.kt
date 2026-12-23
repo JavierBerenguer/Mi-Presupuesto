@@ -10,6 +10,8 @@ import org.robolectric.RobolectricTestRunner
 import java.math.BigDecimal
 import java.time.LocalDate
 
+// Para regenerar casos_neverless.json, usa el CSV, la cuenta, los productos, los cambios y los saldos ficticios del archivo.
+// En app/importar.py ejecuta preparar_neverless, aplicar y anotar_saldos_neverless y guarda el plan y las operaciones en expected.
 @RunWith(RobolectricTestRunner::class)
 class NeverlessPlanTest {
     private val data = JSONObject(
@@ -35,7 +37,10 @@ class NeverlessPlanTest {
         existing: List<JSONObject> = emptyList(),
         source: CsvTable = table,
         recorded: Map<LocalDate, Long> = balances,
-    ) = NeverlessPlanner.plan(source, account, products, existing, recorded, rates)
+    ) = NeverlessPlanner.plan(
+        source, account, products.mapNotNull { it.neverlessProduct() }, existing.mapNotNull { it.neverlessMovement() },
+        recorded, rates, LocalDate.of(2024, 3, 1),
+    )
 
     @Test
     fun matchesWebPlanAndAppliedMovements() {
@@ -62,7 +67,7 @@ class NeverlessPlanTest {
         assertEquals(units.keys().asSequence().toSet(), result.units.keys)
         result.units.forEach { (asset, n) -> assertEquals(0, units.getString(asset).toBigDecimal().compareTo(n)) }
         val errors = result.warnings.filter {
-            it.kind in setOf(NeverlessIssue.INVALID_ROW, NeverlessIssue.MISSING_RATE, NeverlessIssue.INVALID_AMOUNT)
+            it.kind in setOf(NeverlessIssue.INVALID_DATE, NeverlessIssue.MISSING_RATE, NeverlessIssue.INVALID_AMOUNT)
         }
         assertEquals(expected.rows("errores").map { it.getInt("fila") }.distinct(), errors.map { it.line }.distinct().sorted())
         assertEquals(NeverlessIssue.MISSING_RATE, errors.first { it.line == 10 }.kind)
@@ -77,7 +82,7 @@ class NeverlessPlanTest {
     }
 
     private fun webRows() = expected.rows("operations").map {
-        it.put("producto_id", it.getString("producto"))
+        it.put("id", it.getString("neverlessId") + it.getString("tipo")).put("producto_id", it.getString("producto"))
             .put("extra", JSONObject().put("neverlessId", it.getString("neverlessId")).put("origen", "neverless"))
     }
 
@@ -112,10 +117,14 @@ class NeverlessPlanTest {
 
     @Test
     fun sameIdAndTypeAreUniqueWithinOneFile() {
-        val repeated = table.copy(rows = table.rows + table.rows.first { it["ID"] == "g" })
+        val original = table.rows.first { it["ID"] == "g" }
+        val second = original.copy(lineNumber = 15, values = original.values + ("Date" to "2024-02-02"))
+        val repeated = table.copy(rows = table.rows + second)
         val result = plan(source = repeated)
         assertEquals(plan().operations, result.operations)
-        assertEquals(2, result.duplicates)
+        assertEquals(0, result.duplicates)
+        assertEquals(plan().units, result.units)
+        assertEquals(15, result.warnings.single { it.kind == NeverlessIssue.REPEATED_ROW }.line)
         assertEquals(0, result.changed)
     }
 
@@ -125,8 +134,68 @@ class NeverlessPlanTest {
         val result = plan(source = sale)
         assertTrue(result.operations.isEmpty())
         assertEquals(NeverlessIssue.INSUFFICIENT_UNITS, result.warnings.single().kind)
-        val transfer = JSONObject().put("tipo", "traspaso").put("fecha", "2024-01-31")
+        val transfer = JSONObject().put("id", "transfer").put("tipo", "traspaso").put("fecha", "2024-01-31")
             .put("destino_id", "btc").put("unidades_destino", "0.00499")
         assertEquals(BigDecimal("0.00499000"), plan(listOf(transfer), sale).operations.single().units)
+    }
+
+    private fun statement(vararg rows: String) = CsvParser.parse(
+        (listOf(table.headers.joinToString(",")) + rows).joinToString("\n"),
+    )
+
+    @Test
+    fun datesOutsideRangeDoNotChangeBalancesOrRequestRates() {
+        val source = statement(
+            "a,1949-12-31,Deposit,ETH,1,,,,,prime interest,2",
+            "b,2024-03-02,Deposit,EUR,20",
+            "c,1950-01-01,Deposit,EUR,5",
+            "d,2024-03-01,Deposit,EUR,10",
+        )
+        val result = plan(source = source)
+        assertEquals(listOf(2, 3), result.warnings.filter { it.kind == NeverlessIssue.INVALID_DATE }.map { it.line })
+        assertEquals(listOf(500L, 1500L), result.balances.values.toList())
+        assertTrue(NeverlessPlanner.interestDates(source, LocalDate.of(2024, 3, 1)).isEmpty())
+    }
+
+    @Test
+    fun cashAcceptsOnlyDividendAndDebtRejectsBothInterestEntries() {
+        val source = table.copy(rows = table.rows.filter { it["ID"] == "g" })
+        products.last().put("tipo", "efectivo")
+        assertEquals("dividendo", plan(source = source).operations.single().type)
+        products.last().put("tipo", "deuda")
+        val debt = plan(source = source)
+        assertTrue(debt.operations.isEmpty())
+        assertEquals(2, debt.warnings.count { it.kind == NeverlessIssue.INVALID_PRODUCT })
+    }
+
+    @Test
+    fun closingAdjustmentSupersedesSameDayPurchaseOnlyAfterSales() {
+        val source = statement(
+            "a,2024-01-01,Trade,BTC,2,EUR,100",
+            "b,2024-01-01,Trade,EUR,50,BTC,1",
+            "c,2024-01-02,Trade,EUR,50,BTC,1",
+        )
+        val adjustment = JSONObject().put("id", "adj").put("tipo", "ajuste").put("fecha", "2024-01-01")
+            .put("producto_id", "btc").put("unidades", "0")
+        val result = plan(listOf(adjustment), source)
+        assertEquals(listOf("a", "b"), result.operations.map { it.neverlessId })
+        assertEquals(4, result.warnings.single { it.kind == NeverlessIssue.INSUFFICIENT_UNITS }.line)
+    }
+
+    @Test
+    fun invalidCommissionAndZeroUnitsAreReported() {
+        val source = statement(
+            "a,2024-01-01,Trade,BTC,1,EUR,0,EUR,2",
+            "b,2024-01-01,Trade,BTC,1,EUR,20,BTC,1",
+        )
+        val result = plan(source = source)
+        assertTrue(result.operations.isEmpty())
+        assertEquals(2, result.warnings.single { it.kind == NeverlessIssue.INVALID_FEE }.line)
+        assertEquals(3, result.warnings.single { it.kind == NeverlessIssue.INVALID_UNITS }.line)
+    }
+
+    @Test(expected = NumberFormatException::class)
+    fun malformedRemoteUnitsAreNotTreatedAsZero() {
+        plan(listOf(webRows().first().put("unidades", "ilegible")))
     }
 }

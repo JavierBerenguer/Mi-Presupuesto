@@ -66,6 +66,14 @@ interface SyncDao {
     @Upsert suspend fun upsertFingerprint(value: SyncAccountFingerprintEntity)
     @Upsert suspend fun upsertOutbox(value: SyncOutboxEntity)
     @Query("DELETE FROM sync_outbox WHERE id = :id") suspend fun deleteOutbox(id: Long)
+    @Query("DELETE FROM sync_movimiento WHERE id = :id") suspend fun deleteMovement(id: String)
+    @Query("DELETE FROM account_balance WHERE id = :id") suspend fun deleteBalance(id: String)
+    @Query("""
+        SELECT id FROM account_balance
+        WHERE accountId = :account AND epochDay = :day AND deletedAt IS NULL AND id != :remoteId
+          AND id IN (SELECT filaId FROM sync_outbox WHERE tabla = 'saldos_cuenta')
+    """)
+    suspend fun conflictingBalances(account: String, day: Long, remoteId: String): List<String>
     @Query("DELETE FROM sync_outbox WHERE tabla = :table AND filaId = :rowId") suspend fun deletePendingFor(table: String, rowId: String)
     @Query("SELECT id FROM sync_perfil") suspend fun perfilIds(): List<String>
     @Query("SELECT * FROM sync_outbox WHERE tabla = :table") suspend fun outboxFor(table: String): List<SyncOutboxEntity>

@@ -70,6 +70,9 @@
     <string name="neverless_balance">%1$s · %2$s</string>
     <string name="neverless_warnings">Avisos (%1$d)</string>
     <string name="neverless_invalid_row">Faltan datos válidos para reconocer esta operación.</string>
+    <string name="neverless_invalid_date">Revisa la fecha. Debe estar entre el 1 de enero de 1950 y hoy.</string>
+    <string name="neverless_invalid_product">El tipo de producto de %1$s no admite esta operación.</string>
+    <string name="neverless_repeated_row">Esta operación se repite en el archivo. Solo se tiene en cuenta la primera.</string>
     <string name="neverless_network">Entrada por la red de %1$s %2$s el %3$s. Se omite. Si procede de otra cuenta tuya, no hace falta anotarla. Si compraste fuera, anota la compra a mano.</string>
     <string name="neverless_unknown">Operación no reconocida (%1$s, %2$s) del %3$s.</string>
     <string name="neverless_no_asset">sin activo</string>

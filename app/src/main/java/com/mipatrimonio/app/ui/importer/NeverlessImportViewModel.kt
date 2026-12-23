@@ -10,6 +10,7 @@ import com.mipatrimonio.app.data.importer.NeverlessError
 import com.mipatrimonio.app.data.importer.NeverlessException
 import com.mipatrimonio.app.data.importer.NeverlessPlan
 import com.mipatrimonio.app.data.importer.NeverlessPreview
+import com.mipatrimonio.app.data.importer.CsvTable
 import com.mipatrimonio.app.data.importer.validateNeverlessCsv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,7 @@ data class NeverlessImportUiState(
 
 class NeverlessImportViewModel(
     private val read: suspend (Uri) -> ByteArray,
-    private val prepare: suspend (String) -> NeverlessPreview,
+    private val prepare: suspend (CsvTable) -> NeverlessPreview,
     private val save: suspend (NeverlessPreview) -> NeverlessPlan,
 ) : ViewModel() {
     private val state = MutableStateFlow(NeverlessImportUiState())
@@ -59,7 +60,7 @@ class NeverlessImportViewModel(
                     },
                 )
                 is NeverlessCsvValidation.Valid -> runImport {
-                    NeverlessImportUiState(preview = prepare(validation.text))
+                    NeverlessImportUiState(preview = prepare(validation.table))
                 }
             }
         }

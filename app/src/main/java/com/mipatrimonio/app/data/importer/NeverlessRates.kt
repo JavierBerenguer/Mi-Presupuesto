@@ -26,11 +26,13 @@ internal suspend fun neverlessRates(
         "&fecha=gte.$first&fecha=lte.${dates.max()}&order=fecha.asc"
     val rates = mutableMapOf<LocalDate, BigDecimal>()
     for (row in neverlessPages(client, path)) {
-        val rate = positiveDecimal(row.opt("tipo")) ?: continue
+        val rate = requireNotNull(positiveDecimal(row.opt("tipo")))
         rates[LocalDate.parse(row.getString("fecha"))] = rate
     }
 
-    val missing = dates.toSortedSet().filter { rates.neverlessRateOn(it) == null }
+    val missing = dates.toSortedSet().filter { date ->
+        if (date.dayOfWeek.value <= 5) date !in rates else rates.neverlessRateOn(date) == null
+    }
     val key = fxKey("USD")
     var index = 0
     while (index < missing.size) {

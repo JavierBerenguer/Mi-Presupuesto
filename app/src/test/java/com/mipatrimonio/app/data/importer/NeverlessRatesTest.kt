@@ -65,6 +65,18 @@ class NeverlessRatesTest {
         assertEquals(BigDecimal.ONE, rates.neverlessRateOn(date))
     }
 
+    @Test fun `un festivo entre semana usa el anterior solo tras intentar la descarga`() = runTest {
+        val auth = client { """[{"fecha":"2026-12-14","tipo":"0.92"}]""" }
+        var requests = 0
+        val holiday = date.plusDays(1)
+        val rates = neverlessRates(auth, listOf(holiday), MarketHttp {
+            requests++
+            throw IOException()
+        })
+        assertEquals(1, requests)
+        assertEquals(BigDecimal("0.92"), rates.neverlessRateOn(holiday))
+    }
+
     private fun client(rows: (String) -> String) = SyncAuthClient(
         SyncTransport { request ->
             val path = request.pathAndQuery

@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 const val NEVERLESS_MAX_BYTES: Int = 2 * 1024 * 1024
 
 sealed interface NeverlessCsvValidation {
-    data class Valid(val text: String) : NeverlessCsvValidation
+    data class Valid(val table: CsvTable) : NeverlessCsvValidation
     data class Invalid(val reason: Reason) : NeverlessCsvValidation
 
     enum class Reason { TOO_LARGE, NOT_UTF8, NOT_NEVERLESS, NO_DATA }
@@ -38,7 +38,7 @@ fun validateNeverlessCsv(bytes: ByteArray): NeverlessCsvValidation {
     if (table.rows.isEmpty()) {
         return NeverlessCsvValidation.Invalid(NeverlessCsvValidation.Reason.NO_DATA)
     }
-    return NeverlessCsvValidation.Valid(text)
+    return NeverlessCsvValidation.Valid(table)
 }
 
 private val NEVERLESS_COLUMNS = listOf(

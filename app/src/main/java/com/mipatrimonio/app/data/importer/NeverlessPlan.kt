@@ -1,8 +1,10 @@
 package com.mipatrimonio.app.data.importer
 
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.sync.InvestmentMovementRules
+import com.mipatrimonio.app.data.sync.InvestmentMovementType
 import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
-import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.BigDecimal.ZERO
 import java.math.RoundingMode
@@ -38,7 +40,7 @@ data class NeverlessOperation(
 
 enum class NeverlessIssue {
     INVALID_ROW, NETWORK, UNKNOWN, NEGATIVE_BALANCE, MISSING_RATE, INVALID_AMOUNT,
-    INVALID_UNITS, INVALID_FEE, INSUFFICIENT_UNITS,
+    INVALID_UNITS, INVALID_FEE, INSUFFICIENT_UNITS, INVALID_PRODUCT, REPEATED_ROW, INVALID_DATE,
 }
 
 data class NeverlessWarning(
@@ -50,27 +52,44 @@ data class NeverlessWarning(
     val amount: BigDecimal = ZERO,
 )
 
-object NeverlessPlanner {
-    fun interestDates(table: CsvTable): Set<LocalDate> = table.rows.mapNotNullTo(mutableSetOf()) {
-        if (it.isInterest() && it["ID"].isNotBlank() && it.asset("received").isCrypto()) it.date() else null
-    }
+internal data class NeverlessProduct(
+    val id: String,
+    val code: String,
+    val identifier: String,
+    val type: String,
+    val quoted: Boolean,
+)
 
-    fun plan(
+internal data class NeverlessMovement(val row: SyncMovimientoEntity, val neverlessId: String?)
+
+internal fun NeverlessOperation.toMovement(id: String, profile: String, updatedAt: String) = SyncMovimientoEntity(
+    id, profile, productId, date.toEpochDay(), type, units.toPlainString(), amountMinor, feeMinor,
+    accountId, "importacion", note, null, updatedAt,
+)
+
+object NeverlessPlanner {
+    fun interestDates(table: CsvTable, today: LocalDate = LocalDate.now()): Set<LocalDate> =
+        table.rows.mapNotNullTo(mutableSetOf()) {
+            if (it.isInterest() && it["ID"].isNotBlank() && it.asset("received").isCrypto()) it.date(today) else null
+        }
+
+    internal fun plan(
         table: CsvTable,
         accountId: String,
-        products: List<JSONObject>,
-        existing: List<JSONObject>,
+        products: List<NeverlessProduct>,
+        existing: List<NeverlessMovement>,
         balances: Map<LocalDate, Long>,
         rates: Map<LocalDate, BigDecimal>,
+        today: LocalDate = LocalDate.now(),
     ): NeverlessPlan {
-        val entries = Statement(products.filter { it.isNull("deleted_at") }, rates)
+        val entries = Statement(products, rates, today)
         table.rows.filter { row -> row.values.values.any { it.isNotBlank() } }.forEach(entries::read)
-        return entries.finish(accountId, existing.filter { it.isNull("deleted_at") }, balances)
+        return entries.finish(accountId, existing, balances)
     }
 }
 
-private fun CsvRow.date() = try {
-    LocalDate.parse(this["Date"].take(10)).takeIf { it.year > 0 }
+private fun CsvRow.date(today: LocalDate) = try {
+    LocalDate.parse(this["Date"].take(10)).takeIf { it.year >= 1950 && it <= today }
 } catch (_: DateTimeParseException) {
     null
 }
@@ -84,14 +103,14 @@ private fun String.isCrypto() = isNotEmpty() && !isCash()
 private fun CsvRow.number(field: String) = this[field].trim().toBigDecimalOrNull()
     ?.takeIf { it.scale() in -100..100 && it.precision() <= 100 } ?: ZERO
 private fun BigDecimal.minor() = MoneyMath.toMinor(this, Currencies.EUR)
-private fun JSONObject.decimal(key: String) = optString(key).toBigDecimalOrNull() ?: ZERO
-private val order = listOf("compra", "comision", "dividendo", "venta", "traspaso", "ajuste")
 
 private class Statement(
-    private val products: List<JSONObject>,
+    private val products: List<NeverlessProduct>,
     private val rates: Map<LocalDate, BigDecimal>,
+    private val today: LocalDate,
 ) {
     private val candidates = mutableListOf<NeverlessOperation>()
+    private val seen = mutableSetOf<Pair<String, String>>()
     private val warnings = mutableListOf<NeverlessWarning>()
     private val missing = sortedSetOf<String>()
     private val units = sortedMapOf<String, BigDecimal>()
@@ -99,14 +118,27 @@ private class Statement(
     private var last = LocalDate.MIN
 
     fun read(row: CsvRow) {
-        val date = row.date()
+        val date = row.date(today)
         val id = row["ID"].trim()
         if (date == null || id.isEmpty()) {
-            warnings += NeverlessWarning(NeverlessIssue.INVALID_ROW, row.lineNumber, date)
+            val issue = if (date == null) NeverlessIssue.INVALID_DATE else NeverlessIssue.INVALID_ROW
+            warnings += NeverlessWarning(issue, row.lineNumber, date)
             return
         }
         val received = row.asset("received")
         val sent = row.asset("sent")
+        val type = row["Type"].trim()
+        val buy = type == "Trade" && received.isCrypto() && sent.isCash()
+        val sell = type == "Trade" && sent.isCrypto() && received.isCash()
+        val interest = row.isInterest() && received.isCrypto()
+        val asset = if (sell) sent else received
+        val movementType = if (sell) "venta" else "compra"
+        val repeated = (buy || sell || interest) && !seen.add(id to movementType)
+        if (repeated) {
+            warnings += NeverlessWarning(NeverlessIssue.REPEATED_ROW, row.lineNumber, date, asset, movementType)
+            if (!interest || (id to "dividendo") in seen) return
+        }
+        if (interest) seen.add(id to "dividendo")
         val feeAsset = row.asset("of the fee")
         val incoming = row.number("Amount received")
         val outgoing = row.number("Amount sent")
@@ -116,11 +148,6 @@ private class Statement(
         last = maxOf(last, date)
         cash[month] = (cash[month] ?: ZERO) + (if (received.isCash()) incoming else ZERO) -
             (if (sent.isCash()) outgoing else ZERO) - cashFee
-        val type = row["Type"].trim()
-        val buy = type == "Trade" && received.isCrypto() && sent.isCash()
-        val sell = type == "Trade" && sent.isCrypto() && received.isCash()
-        val interest = row.isInterest() && received.isCrypto()
-        val asset = if (sell) sent else received
         val quantity = when {
             buy -> if (feeAsset == received) incoming - fee else incoming
             sell -> if (feeAsset == sent) outgoing + fee else outgoing
@@ -138,11 +165,11 @@ private class Statement(
                 return
             }
         }
-        units[asset] = (units[asset] ?: ZERO) + if (sell) -quantity else quantity
+        if (!repeated) units[asset] = (units[asset] ?: ZERO) + if (sell) -quantity else quantity
         if (!buy && !sell && !interest) return
         val ticker = "$asset-EUR"
         val product = products.firstOrNull {
-            it.optString("identificador").equals(ticker, true) || it.optString("codigo").equals(ticker, true)
+            it.identifier.equals(ticker, true) || it.code.equals(ticker, true)
         }
         if (product == null) {
             missing += ticker
@@ -162,60 +189,51 @@ private class Statement(
             }
         }
         val operation = NeverlessOperation(
-            row.lineNumber, id, if (sell) "venta" else "compra", product.getString("id"), date,
+            row.lineNumber, id, movementType, product.id, date,
             quantity.abs(), amount.abs().minor(), cashFee.abs().minor().takeIf { !interest && it != 0L },
             if (interest) "Interés Neverless en $asset" else null, asset,
         )
-        candidates += operation
+        if (!repeated) candidates += operation
         if (interest) candidates += operation.copy(type = "dividendo", units = ZERO)
     }
 
-    fun finish(accountId: String, existing: List<JSONObject>, balances: Map<LocalDate, Long>): NeverlessPlan {
-        val known = mutableMapOf<Pair<String, String>, NeverlessOperation>()
-        for (row in existing) {
-            val extra = row.optJSONObject("extra") ?: continue
-            if (extra.isNull("neverlessId")) continue
-            val id = extra.getString("neverlessId")
-            if (id.isBlank()) continue
-            val type = row.getString("tipo")
-            known[id to type] = NeverlessOperation(
-                0, id, type, row.optString("producto_id"), LocalDate.parse(row.getString("fecha")),
-                row.decimal("unidades"), row.decimal("importe").minor(),
-                row.decimal("comision").minor().takeIf { it != 0L },
-                if (row.isNull("nota")) null else row.optString("nota").ifEmpty { null },
-                asset = "", accountId = row.optString("cuenta_id"),
-            )
-        }
+    fun finish(accountId: String, existing: List<NeverlessMovement>, balances: Map<LocalDate, Long>): NeverlessPlan {
+        val known = existing.mapNotNull { movement ->
+            movement.neverlessId?.let { (it to movement.row.tipo) to movement.row }
+        }.toMap()
         var duplicates = 0
         var changed = 0
         val fresh = mutableListOf<NeverlessOperation>()
-        val positions = Positions(existing)
-        for (op in candidates.sortedWith(compareBy({ it.date }, { order.indexOf(it.type) }))) {
-            val key = op.neverlessId to op.type
-            val previous = known[key]
+        val movements = existing.mapTo(mutableListOf()) { it.row }
+        val chronological = compareBy<NeverlessOperation>({ it.date }, { InvestmentMovementRules.typeOrder.getValue(it.type) })
+        for (op in candidates.sortedWith(chronological)) {
+            val previous = known[op.neverlessId to op.type]
             if (previous != null) {
                 duplicates++
                 if (!previous.matches(op, accountId)) changed++
                 continue
             }
-            val quoted = products.first { it.getString("id") == op.productId }.optString("fuente") != "manual"
-            val available = if (quoted && op.type == "venta") positions.available(op) else null
+            val product = products.first { it.id == op.productId }
+            val type = InvestmentMovementType.fromWireName(op.type)
+            val available = if (product.quoted && type == InvestmentMovementType.SALE) {
+                InvestmentMovementRules.unitsAt(op.productId, op.date, movements, beforeClosingAdjustment = true)
+            } else null
+            val quantity = available?.let { InvestmentMovementRules.clampSaleUnits(op.units, it) } ?: op.units
             val error = when {
+                !InvestmentMovementRules.supportsMovement(type, product.type) -> NeverlessIssue.INVALID_PRODUCT
                 op.amountMinor <= 0 -> NeverlessIssue.INVALID_AMOUNT
                 (op.feeMinor ?: 0L) >= op.amountMinor -> NeverlessIssue.INVALID_FEE
-                quoted && op.type != "dividendo" && op.units.signum() == 0 -> NeverlessIssue.INVALID_UNITS
-                available != null && op.units - available > maxOf(BigDecimal("0.0001"), available.movePointLeft(6)) ->
-                    NeverlessIssue.INSUFFICIENT_UNITS
+                product.quoted && type != InvestmentMovementType.DIVIDEND && op.units.signum() == 0 -> NeverlessIssue.INVALID_UNITS
+                available != null && (quantity > available || quantity.signum() < 0) -> NeverlessIssue.INSUFFICIENT_UNITS
                 else -> null
             }
             if (error != null) {
                 warnings += NeverlessWarning(error, op.line, op.date, op.asset, op.type)
                 continue
             }
-            val quantity = (available?.max(ZERO)?.min(op.units) ?: op.units).setScale(8, RoundingMode.HALF_EVEN)
-            fresh += op.copy(units = quantity, accountId = accountId)
-            positions.add(op, quantity)
-            known[key] = op.copy(accountId = accountId)
+            val accepted = op.copy(units = quantity.setScale(8, RoundingMode.HALF_EVEN), accountId = accountId)
+            fresh += accepted
+            movements += accepted.toMovement("csv:${op.line}:${op.type}", "", "")
         }
         val newBalances = linkedMapOf<LocalDate, Long>()
         var total = ZERO
@@ -240,53 +258,7 @@ private class Statement(
     }
 }
 
-private fun NeverlessOperation.matches(candidate: NeverlessOperation, account: String) =
-    productId == candidate.productId && date == candidate.date &&
-        units.compareTo(candidate.units) == 0 && amountMinor == candidate.amountMinor &&
-        feeMinor == candidate.feeMinor && note == candidate.note && accountId == account
-
-private class Positions(existing: List<JSONObject>) {
-    private val byDay = existing.sortedWith(
-        compareBy({ it.optString("fecha") }, { order.indexOf(it.optString("tipo")) }),
-    ).groupBy { it.optString("fecha") }
-    private val holdings = mutableMapOf<String, BigDecimal>()
-    private val dates = byDay.keys.iterator()
-    private var next = nextDay()
-
-    private fun nextDay() = if (dates.hasNext()) dates.next() else null
-
-    private fun advance(date: String) {
-        while (true) {
-            val day = next ?: return
-            if (day > date) return
-            for (row in byDay.getValue(day)) {
-                val id = row.optString("producto_id")
-                val quantity = row.decimal("unidades")
-                when (row.optString("tipo")) {
-                    "compra" -> change(id, quantity)
-                    "venta" -> change(id, -quantity)
-                    "ajuste" -> holdings[id] = quantity
-                    "traspaso" -> {
-                        change(id, -quantity)
-                        change(row.optString("destino_id"), row.decimal("unidades_destino"))
-                    }
-                }
-            }
-            next = nextDay()
-        }
-    }
-
-    private fun change(id: String, delta: BigDecimal) {
-        holdings[id] = (holdings[id] ?: ZERO) + delta
-    }
-
-    fun available(op: NeverlessOperation): BigDecimal {
-        advance(op.date.toString())
-        return holdings[op.productId] ?: ZERO
-    }
-
-    fun add(op: NeverlessOperation, quantity: BigDecimal) {
-        advance(op.date.toString())
-        change(op.productId, if (op.type == "venta") -quantity else quantity)
-    }
-}
+private fun SyncMovimientoEntity.matches(candidate: NeverlessOperation, account: String) =
+    productoId == candidate.productId && fecha == candidate.date.toEpochDay() &&
+        unidades.toBigDecimal().compareTo(candidate.units) == 0 && importeMinor == candidate.amountMinor &&
+        comisionMinor == candidate.feeMinor && nota == candidate.note && cuentaId == account
