@@ -294,7 +294,7 @@ private fun CompositionCard(summary: PortfolioSummary) {
             selectedIndex = if (byType) 1 else 0,
             onSelected = { byType = it == 1 },
         )
-        if (asRing) DonutChart(slices, formatValue(summary.total.valueMinor), formatValue, description, emptyText)
+        if (asRing) DonutChart(slices, formatValue(summary.total.valueMinor), formatValue, description, emptyText, exactShares = true)
         else TreemapChart(slices, formatValue, description, emptyText)
     }
 }

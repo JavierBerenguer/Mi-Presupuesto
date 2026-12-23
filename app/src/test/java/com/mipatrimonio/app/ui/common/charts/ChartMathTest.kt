@@ -146,6 +146,14 @@ class ChartMathTest {
         assertTrue(treemapTiles(emptyList(), 320f, 300f).isEmpty())
     }
 
+    @Test
+    fun `las piezas finas del mapa siguen viendose`() {
+        assertEquals(95f, visibleSide(100f), TOLERANCE)
+        assertEquals(3f, visibleSide(6f), TOLERANCE)
+        assertEquals(2f, visibleSide(0.1f), TOLERANCE)
+        assertEquals(listOf("87,65 %", "12,35 %"), shareTexts(listOf(8_765L, 1_235L)))
+    }
+
     private fun assertOffset(point: ChartOffset, x: Float, y: Float) {
         assertEquals(x, point.x, TOLERANCE)
         assertEquals(y, point.y, TOLERANCE)

@@ -44,6 +44,7 @@ fun DonutChart(
     emptyText: String,
     modifier: Modifier = Modifier,
     showLegend: Boolean = true,
+    exactShares: Boolean = false,
 ) {
     val positiveSlices = remember(slices) { slices.filter { it.valueMinor > 0L } }
     val semanticModifier = modifier.semantics(mergeDescendants = true) {
@@ -66,6 +67,9 @@ fun DonutChart(
             minimumFractionDigits = 0
             maximumFractionDigits = 0
         }
+    }
+    val shares = remember(positiveSlices, exactShares) {
+        if (exactShares) shareTexts(positiveSlices.map(DonutSlice::valueMinor)) else percentages.map { formatPercentage(it, percentageFormat) }
     }
     var selectedIndex by remember(positiveSlices) { mutableStateOf<Int?>(null) }
 
@@ -111,7 +115,7 @@ fun DonutChart(
         selectedIndex?.let { index ->
             DonutSelection(
                 slice = positiveSlices[index.coerceIn(positiveSlices.indices)],
-                percentage = formatPercentage(percentages[index], percentageFormat),
+                percentage = shares[index.coerceIn(positiveSlices.indices)],
                 formatValue = formatValue,
             )
         }
@@ -122,7 +126,7 @@ fun DonutChart(
                     DonutLegendItem(
                         slice = slice,
                         value = formatValue(slice.valueMinor),
-                        percentage = formatPercentage(percentages[index], percentageFormat),
+                        percentage = shares[index],
                     )
                 }
             }

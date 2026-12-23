@@ -67,15 +67,21 @@ fun TreemapChart(
             }
             tiles.forEachIndexed { index, tile ->
                 val slice = ordered[index]
+                val tileWidth = visibleSide(tile.width)
+                val tileHeight = visibleSide(tile.height)
                 Tile(
                     slice = slice,
                     share = shares[index],
                     spoken = "${slice.label}, ${shares[index]}, ${formatValue(slice.valueMinor)}",
                     selected = selected == index,
                     onClick = { selected = if (selected == index) null else index },
-                    width = (tile.width - TILE_GAP).coerceAtLeast(1f).dp,
-                    height = (tile.height - TILE_GAP).coerceAtLeast(1f).dp,
-                    modifier = Modifier.offset(tile.x.dp, tile.y.dp),
+                    width = tileWidth.dp,
+                    height = tileHeight.dp,
+                    // Las piezas muy finas del borde se arriman hacia dentro para no quedar en el hueco sobrante.
+                    modifier = Modifier.offset(
+                        minOf(tile.x, maxWidth.value - tileWidth).coerceAtLeast(0f).dp,
+                        minOf(tile.y, TREEMAP_HEIGHT.value - tileHeight).coerceAtLeast(0f).dp,
+                    ),
                 )
             }
         }
@@ -139,7 +145,11 @@ private fun TileShare(text: String, color: Color, modifier: Modifier = Modifier)
     Text(text, modifier, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
 }
 
-private fun shareTexts(values: List<Long>): List<String> {
+/** Lado que se dibuja: descuenta el hueco, menos en las piezas finas, que si no desaparecerían. */
+internal fun visibleSide(side: Float): Float = (side - minOf(TILE_GAP, side / 2f)).coerceAtLeast(MINIMUM_SIDE)
+
+/** Porcentaje de cada valor con la misma precisión que la lista de posiciones. */
+internal fun shareTexts(values: List<Long>): List<String> {
     val total = values.fold(BigDecimal.ZERO) { sum, value -> sum + BigDecimal(value) }
     return values.map {
         val percent = BigDecimal(it).multiply(BigDecimal(100)).divide(total, 4, RoundingMode.HALF_UP)
@@ -158,3 +168,4 @@ internal fun readableOn(background: Color): Color {
 private val TILE_DARK_TEXT = Color(0xFF0B1410)
 private val TREEMAP_HEIGHT = 320.dp
 private const val TILE_GAP = 5f
+private const val MINIMUM_SIDE = 2f
