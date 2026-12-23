@@ -1,11 +1,14 @@
 package com.mipatrimonio.app.ui.portfolio
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.export.CsvExportFileAccess
+import com.mipatrimonio.app.data.sync.Portfolio
 import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
@@ -55,6 +58,43 @@ class PortfolioViewModelTest {
         assertEquals(PortfolioStatus.NO_SUMMARY, PortfolioViewModel(noSummary, ledger).uiState.first { !it.loading }.status)
         val ready = FakeGateway(true).apply { summary.value = PortfolioSummaryParser.parse(VALID_JSON) }
         assertEquals(PortfolioStatus.READY, PortfolioViewModel(ready, ledger).uiState.first { !it.loading }.status)
+    }
+
+    @Test fun `elegir una cartera cambia lo que se ve y vuelve a todas si desaparece`() = runTest {
+        val base = (PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success).summary
+        val today = LocalDate.of(2026, 12, 23)
+        val part = base.copy(total = base.total.copy(valueMinor = 40), history = listOf(PortfolioHistoryPoint(today, 40)))
+        val gateway = FakeGateway(true).apply { summary.value = PortfolioSummaryResult.Success(base.copy(portfolios = listOf(Portfolio("Equito", part)))) }
+        val viewModel = PortfolioViewModel(gateway, ledger, today = { today })
+        val all = viewModel.uiState.first { !it.loading }
+        assertEquals(100L, all.shown?.total?.valueMinor)
+        viewModel.selectPortfolio("Equito")
+        val chosen = viewModel.uiState.first { it.portfolio == "Equito" }
+        assertEquals(40L, chosen.shown?.total?.valueMinor)
+        assertEquals(40L, chosen.evolution.last().totalMinor)
+        assertEquals(100L, chosen.summary?.total?.valueMinor)
+        gateway.summary.value = PortfolioSummaryResult.Success(base)
+        val gone = viewModel.uiState.first { it.summary?.portfolios?.isEmpty() == true }
+        assertEquals(null, gone.portfolio)
+        assertEquals(100L, gone.shown?.total?.valueMinor)
+    }
+
+    @Test fun `exportar guarda lo que se ve y avisa si falla`() = runTest {
+        val gateway = FakeGateway(true).apply { summary.value = PortfolioSummaryParser.parse(VALID_JSON) }
+        var written: String? = null
+        val results = mutableListOf<Boolean>()
+        val viewModel = PortfolioViewModel(gateway, ledger, files = object : CsvExportFileAccess {
+            override suspend fun write(uri: Uri, bytes: ByteArray) { written = bytes.decodeToString() }
+        })
+        viewModel.uiState.first { !it.loading }
+        viewModel.exportPositions(Uri.EMPTY) { results += it }
+        assertTrue(written.orEmpty().contains("\"Fondo\";\"fondo\""))
+        val failing = PortfolioViewModel(gateway, ledger, files = object : CsvExportFileAccess {
+            override suspend fun write(uri: Uri, bytes: ByteArray) = throw IllegalStateException("sin espacio")
+        })
+        failing.uiState.first { !it.loading }
+        failing.exportPositions(Uri.EMPTY) { results += it }
+        assertEquals(listOf(true, false), results)
     }
 
     @Test fun `guardar compra llama al gateway con los datos validados`() = runTest {

@@ -1,8 +1,12 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -29,8 +35,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -120,13 +131,28 @@ fun PortfolioScreen(
     onConnect: () -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenRumboPanel: () -> Unit,
-    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger) },
+    onImportTradeRepublic: () -> Unit,
+    onImportNeverless: () -> Unit,
+    viewModel: PortfolioViewModel = appViewModel { c ->
+        PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, files = c.csvExportFiles)
+    },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var buying by remember { mutableStateOf(false) }
-    PortfolioContent(state, onConnect, onOpenProduct, onOpenRumboPanel, viewModel::refresh, viewModel::selectPeriod) {
-        buying = true
+    val context = LocalContext.current
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) viewModel.exportPositions(uri) { saved ->
+            Toast.makeText(context, if (saved) R.string.cartera_exported else R.string.cartera_export_failed, Toast.LENGTH_LONG).show()
+        }
     }
+    PortfolioContent(
+        state, onConnect, onOpenProduct, onOpenRumboPanel, viewModel::refresh, viewModel::selectPeriod,
+        onBuy = { buying = true },
+        onSelectPortfolio = viewModel::selectPortfolio,
+        onImportTradeRepublic = onImportTradeRepublic,
+        onImportNeverless = onImportNeverless,
+        onExport = { exporter.launch("posiciones-${LocalDate.now()}.csv") },
+    )
     if (buying) InvestmentMovementDialog(requireAccount = false, onDismiss = {
         buying = false
         viewModel.clearError()
@@ -143,6 +169,10 @@ internal fun PortfolioContent(
     onRefresh: () -> Unit,
     onSelectPeriod: (Period) -> Unit,
     onBuy: () -> Unit,
+    onSelectPortfolio: (String?) -> Unit,
+    onImportTradeRepublic: () -> Unit,
+    onImportNeverless: () -> Unit,
+    onExport: () -> Unit,
 ) {
     if (state.loading) { LoadingBox(); return }
 
@@ -160,7 +190,8 @@ internal fun PortfolioContent(
                 Icons.Filled.ShowChart, state.error ?: stringResource(R.string.cartera_summary_error),
                 actionLabel = stringResource(R.string.rumbo_panel_open), onAction = onOpenRumboPanel,
             )
-            PortfolioStatus.READY -> state.summary?.let { summary ->
+            PortfolioStatus.READY -> state.shown?.let { summary ->
+                val colors = rememberPortfolioColors(state.summary ?: summary)
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
@@ -171,7 +202,7 @@ internal fun PortfolioContent(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(stringResource(R.string.cartera_title), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     MainAmount(MoneyMath.format(summary.total.valueMinor, summary.currency))
-                                    VariationBadge(
+                                    if (summary.total.contributedMinor > 0L) VariationBadge(
                                         summary.total.gainMinor,
                                         stringResource(R.string.cartera_gain_pair, MoneyMath.format(summary.total.gainMinor, summary.currency), signedPercent(summary.total.returnRate)),
                                     )
@@ -180,6 +211,7 @@ internal fun PortfolioContent(
                                     Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now))
                                 }
                             }
+                            PortfolioTabs(state.summary?.portfolios.orEmpty().map { it.name }, state.portfolio, onSelectPortfolio)
                             Spacer(Modifier.height(8.dp))
                             SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
                             summary.localPricesAt?.let { downloaded ->
@@ -209,15 +241,13 @@ internal fun PortfolioContent(
                             }
                         }
                         item { PortfolioMetrics(summary) }
-                        item { CompositionCard(summary) }
+                        item { CompositionCard(summary, colors) }
                         item {
-                            SectionCard(title = stringResource(R.string.cartera_positions)) {
-                                val colors = MaterialTheme.extras.productColors
-                                if (summary.products.isEmpty()) Text(stringResource(R.string.cartera_no_products))
-                                else SecondaryText(pluralStringResource(R.plurals.cartera_products_by_value, summary.products.size, summary.products.size))
-                                summary.productsByValue().forEachIndexed { index, product ->
+                            SectionCard {
+                                PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport)
+                                summary.productsByValue().forEach { product ->
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                                    ProductRow(product, summary.currency, colors[index % colors.size]) { onOpenProduct(product.id) }
+                                    ProductRow(product, summary.currency, colors.product(product.id)) { onOpenProduct(product.id) }
                                 }
                             }
                         }
@@ -261,18 +291,87 @@ internal fun PortfolioContent(
     }
 }
 
-/** Mismo orden en Composición y en Posiciones, para que cada producto lleve el mismo color. */
-private fun PortfolioSummary.productsByValue() = products.sortedByDescending(PortfolioProduct::valueMinor)
+/** Colores repartidos sobre el total, para que cada producto y cada tipo lleven el mismo en todas las carteras. */
+private class PortfolioColors(whole: PortfolioSummary, private val palette: List<Color>) {
+    private val products = whole.productsByValue().map { it.id }
+    private val classes = whole.classes.map { it.name }
+    fun product(id: String) = color(products.indexOf(id))
+    fun type(name: String) = color(classes.indexOf(name))
+    private fun color(index: Int) = palette[index.coerceAtLeast(0) % palette.size]
+}
 
 @Composable
-private fun CompositionCard(summary: PortfolioSummary) {
+private fun rememberPortfolioColors(whole: PortfolioSummary): PortfolioColors {
+    val palette = MaterialTheme.extras.productColors
+    return remember(whole, palette) { PortfolioColors(whole, palette) }
+}
+
+@Composable
+private fun PortfolioTabs(names: List<String>, selected: String?, onSelected: (String?) -> Unit) {
+    if (names.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PortfolioTab(stringResource(R.string.cartera_all), selected == null) { onSelected(null) }
+        names.forEach { name -> PortfolioTab(name, selected == name) { onSelected(name) } }
+    }
+}
+
+@Composable
+private fun PortfolioTab(name: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(CircleShape)
+            .background(if (selected) scheme.primaryContainer else Color.Transparent)
+            .border(1.dp, if (selected) scheme.primary else scheme.outline, CircleShape)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            name, color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+            style = MaterialTheme.typography.labelLarge, softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun PositionsHeader(count: Int, onImportTradeRepublic: () -> Unit, onImportNeverless: () -> Unit, onExport: () -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(stringResource(R.string.cartera_positions), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
+            SecondaryText(
+                if (count == 0) stringResource(R.string.cartera_no_products)
+                else pluralStringResource(R.plurals.cartera_products_by_value, count, count),
+            )
+        }
+        Box {
+            RoundHeaderButton(onClick = { choosing = true }) {
+                Icon(Icons.Outlined.FileUpload, stringResource(R.string.cartera_import))
+            }
+            DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+                DropdownMenuItem({ Text(stringResource(R.string.import_tr_nav_title)) }, onClick = { choosing = false; onImportTradeRepublic() })
+                DropdownMenuItem({ Text(stringResource(R.string.neverless_title)) }, onClick = { choosing = false; onImportNeverless() })
+            }
+        }
+        if (count > 0) RoundHeaderButton(onClick = onExport) {
+            Icon(Icons.Outlined.FileDownload, stringResource(R.string.cartera_export))
+        }
+    }
+}
+
+@Composable
+private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors) {
     var asRing by rememberSaveable { mutableStateOf(false) }
     var byType by rememberSaveable { mutableStateOf(false) }
-    val colors = MaterialTheme.extras.productColors
     val slices = if (byType) {
-        summary.classes.mapIndexed { index, item -> DonutSlice(item.name, item.valueMinor, colors[index % colors.size]) }
+        summary.classes.map { DonutSlice(it.name, it.valueMinor, colors.type(it.name)) }
     } else {
-        summary.productsByValue().mapIndexed { index, item -> DonutSlice(item.name, item.valueMinor, colors[index % colors.size]) }
+        summary.productsByValue().map { DonutSlice(it.name, it.valueMinor, colors.product(it.id)) }
     }
     val formatValue: (Long) -> String = { MoneyMath.format(it, summary.currency) }
     val description = stringResource(

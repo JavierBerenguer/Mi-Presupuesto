@@ -75,6 +75,7 @@ fun revaluePortfolio(
         } },
         classes = classes.map { it.copy(weight = PortfolioSummaryParser.weight(it.valueMinor, totalValue)) }
             .sortedByDescending(PortfolioClass::valueMinor),
+        portfolios = summary.portfolios.map { it.copy(summary = revaluePortfolio(it.summary, prices, products, zone)) },
         history = history, localPricesAt = latest, localMarketDates = updates.associate { it.product.id to it.price.marketDate },
     )
 }
