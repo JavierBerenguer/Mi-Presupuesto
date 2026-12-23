@@ -434,6 +434,36 @@ class LedgerSyncRepositoryTest {
         assertEquals(listOf(catFood), db.budgetDao().getRulesForBudget(budgetId).map { it.categoryId })
     }
 
+    /** Las filas son las que envía la web al crear (T-156, `test_forma_exacta_de_las_filas`); si cambian allí, cambian aquí. */
+    @Test fun `lo que crea la web se lee entero y al editarlo en el movil vuelve con los mismos ids`() = runBlocking {
+        val id = "a0000000-0000-4000-8000-000000000001"
+        val ruleId = "4c08407e-9e11-3280-a46f-4a8f332dea71"
+        val common = """"deleted_at":null,"editado_en":"2026-03-05T09:38:17.287551+00:00","editado_por":"web""""
+        server.seed("categorias", remoteCategory(catFood, t0))
+        server.seed("categorias", JSONObject("""{"id":"$id","nombre":"Mascotas","padre_id":"$catFood","color_argb":4278190335,
+            "archivada":false,"orden":0,"icono":"pets","tipo_inversion":null,"perfil_id":"$profile",$common}"""))
+        server.seed("presupuesto_categorias", JSONObject("""{"id":"$ruleId","presupuesto_id":"$id","categoria_id":"$id",
+            "incluye_subcategorias":true,$common}"""))
+        server.seed("presupuestos", JSONObject("""{"id":"$id","categoria_id":null,"periodo":"MENSUAL","limite":250.50,"moneda":"EUR",
+            "archivado":false,"nombre":"Comida","fecha_inicio":"2026-03-01","fecha_fin":null,"umbral_alerta_porcentaje":80,
+            "created_at":"2026-03-05T09:38:17.293552+00:00","perfil_id":"$profile",$common}"""))
+        pull("categorias", "presupuestos", "presupuesto_categorias")
+
+        val category = db.categoryDao().getById(id)!!
+        assertEquals(listOf("Mascotas", catFood, 4278190335L, "pets"), listOf(category.name, category.parentId, category.colorArgb, category.icon))
+        val ledger = LedgerRepository(db) { java.time.Instant.parse("2026-03-06T10:00:00Z").toEpochMilli() }
+        val budget = ledger.budgets.first().single()
+        assertEquals(listOf("Comida", 250_50L, LocalDate.of(2026, 3, 1), 80), listOf(budget.name, budget.limitMinor, budget.startDate, budget.alertThresholdPct))
+        assertEquals(listOf(id to true), budget.categoryRules.map { it.categoryId to it.includeSubcategories })
+
+        ledger.saveBudget(budget.copy(limitMinor = 300_00, categoryRules = emptyList()))
+        publish()
+
+        assertEquals(300.0, server.rows("presupuestos").getValue(id).getDouble("limite"), 0.0)
+        assertEquals(setOf(ruleId), server.rows("presupuesto_categorias").keys)
+        assertFalse(server.rows("presupuesto_categorias").getValue(ruleId).isNull("deleted_at"))
+    }
+
     @Test fun `la categoria de inversion repetida no rompe la descarga`() = runBlocking {
         db.categoryDao().upsert(category("local-compra", kind = "COMPRA"))
         server.seed("categorias", remoteCategory(catFood, t0 + 100).put("tipo_inversion", "COMPRA"))
