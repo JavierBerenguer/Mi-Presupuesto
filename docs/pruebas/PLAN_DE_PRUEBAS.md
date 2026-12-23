@@ -217,5 +217,13 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AE5. En **Apuntes**, busca una palabra y filtra por cuenta y por categoría. Abre un grupo: se ven sus apuntes.
 - [ ] AE6. Crea un presupuesto en el móvil y sincroniza: sale en **Día a día › Presupuestos** con el mismo gastado que en la lista del móvil.
 
+## AF. Presupuestos en neto y selector de categorías (T-154, con la próxima versión)
+
+- [ ] AF1. Presupuesto de una categoría con un gasto y un ingreso en el mes (por ejemplo, estudios): lo gastado es el gasto menos el ingreso, y es la misma cifra en la lista, en el detalle y en la web.
+- [ ] AF2. Presupuesto con solo **Inversiones › Compra**: suma tus compras del mes.
+- [ ] AF3. En el detalle, «Movimientos incluidos» enseña el icono y la categoría de cada uno, del más reciente al más antiguo.
+- [ ] AF4. Al elegir categorías, marca una principal entera, quita una subcategoría y busca otra. Con el teclado abierto, los botones quedan pegados a él, sin hueco.
+- [ ] AF5. **Duplicar** abre el formulario con la copia; no se crea hasta que guardas.
+
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*
