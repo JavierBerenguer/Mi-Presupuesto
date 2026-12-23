@@ -8,6 +8,11 @@ import org.json.JSONObject
 
 const val CLOUD_BACKUP_MAX_BYTES: Int = 2 * 1024 * 1024
 
+internal class RemoteStorageSession(
+    val userId: String,
+    val execute: suspend (SyncHttpRequest) -> SyncHttpResponse,
+)
+
 sealed interface CloudBackupStatus {
     data class Present(val uploadedAt: String?) : CloudBackupStatus
     data object Missing : CloudBackupStatus

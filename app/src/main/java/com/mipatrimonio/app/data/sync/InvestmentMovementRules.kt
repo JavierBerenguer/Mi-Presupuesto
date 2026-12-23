@@ -30,7 +30,7 @@ data class InvestmentMovementValues(
 )
 
 object InvestmentMovementRules {
-    private val typeOrder = mapOf(
+    internal val typeOrder = mapOf(
         "compra" to 0, "comision" to 1, "dividendo" to 2,
         "venta" to 3, "traspaso" to 4, "ajuste" to 6,
     )
@@ -124,10 +124,13 @@ object InvestmentMovementRules {
         return if (requested > available && requested <= available.add(tolerance)) available else requested
     }
 
+    internal fun supportsMovement(type: InvestmentMovementType, productType: String) =
+        productType != "deuda" && (productType != "efectivo" || type == InvestmentMovementType.DIVIDEND)
+
     private fun validateProductType(type: InvestmentMovementType, productType: String) {
-        require(productType != "deuda") { "Los productos de deuda no admiten esta operación" }
-        if (productType == "efectivo") {
-            require(type == InvestmentMovementType.DIVIDEND) { "Los productos de efectivo solo admiten dividendos" }
+        require(supportsMovement(type, productType)) {
+            if (productType == "deuda") "Los productos de deuda no admiten esta operación"
+            else "Los productos de efectivo solo admiten dividendos"
         }
     }
 

@@ -22,8 +22,8 @@ import com.mipatrimonio.app.data.sync.SupabaseHttpTransport
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.SyncScheduler
-import com.mipatrimonio.app.data.sync.NeverlessDocumentReader
-import com.mipatrimonio.app.data.sync.NeverlessUploadRepository
+import com.mipatrimonio.app.data.importer.NeverlessDocumentReader
+import com.mipatrimonio.app.data.importer.NeverlessRepository
 import com.mipatrimonio.app.data.sync.CloudBackupRepository
 import com.mipatrimonio.app.domain.notifications.GenericSpanishParser
 import com.mipatrimonio.app.domain.notifications.NotificationEngine
@@ -58,10 +58,7 @@ class AppContainer(context: Context) {
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
     )
     val prices = PriceRefreshRepository(authProvider = sync::authenticatedClient, db = database)
-    val neverlessUpload = NeverlessUploadRepository(
-        settings = settings,
-        authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
-    )
+    val neverless = NeverlessRepository(database, settings, sync)
     val cloudBackup = CloudBackupRepository(
         settings = settings,
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },

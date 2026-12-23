@@ -1,0 +1,157 @@
+{
+  "csv": "ID,Date,Type,Asset received,Amount received,Asset sent,Amount sent,Asset of the fee,Fee,Description,USD price of asset received,USD price of asset sent,Network\r\na,2024-01-02,Deposit,EUR,1000\r\nb,2024-01-03,Trade,EURC,500,EUR,500,,,Auto-conversion\r\nc,2024-01-04,Trade,BTC,0.011,EURC,200,BTC,0.001\r\nd,2024-01-05,Trade,ETH,2,EUR,50,EUR,0.49\r\ne,2024-02-01,Trade,EURC,100,BTC,0.005,EURC,0.26\r\nf,2024-02-03,Trade,EUR,20,ETH,1,ETH,0.1\r\ng,2024-02-07T04:30:00Z,Deposit,ETH,0.02,,,,,\"Prime Interest, ETH\",123.45\r\nh,2024-02-01,Deposit,BTC,0.000001,,,,,prime interest,5\r\ni,2024-02-08,Deposit,BTC,0.0001,,,,,prime interest,12345\r\nj,2024-02-09,Deposit,BTC,0.03,,,,,,,,testnet\r\nk,2024-02-10,Other,ETH,0.1\r\nl,2024-03-01,Trade,ETH,10,EUR,2000\r\nm,2024-02-32,Deposit,EUR,222\r\n",
+  "account": "00000000-0000-4000-8000-000000000001",
+  "products": [
+    {
+      "id": "btc",
+      "nombre": "Bitcoin",
+      "codigo": "BTC-EUR",
+      "fuente": "yahoo",
+      "tipo": "cripto"
+    },
+    {
+      "id": "eth",
+      "nombre": "Ethereum",
+      "identificador": "eth-EUR",
+      "fuente": "yahoo",
+      "tipo": "cripto"
+    }
+  ],
+  "rates": {
+    "2024-02-01": 0.92
+  },
+  "balances": [
+    {
+      "fecha": "2024-01-31",
+      "saldo": 999
+    }
+  ],
+  "expected": {
+    "saldosNeverless": [
+      {
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "fecha": "2024-02-29",
+        "saldo": 869.25,
+        "estado": "nuevo"
+      }
+    ],
+    "saldosNeverlessDistintos": [
+      {
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "fecha": "2024-01-31",
+        "saldo": 749.51,
+        "estado": "existente",
+        "anterior": 999.0
+      }
+    ],
+    "unidadesNeverless": {
+      "BTC": 0.035101,
+      "ETH": 10.92
+    },
+    "errores": [
+      {
+        "fila": 9,
+        "mensaje": "El importe tiene que ser mayor que 0."
+      },
+      {
+        "fila": 9,
+        "mensaje": "El importe tiene que ser mayor que 0."
+      },
+      {
+        "fila": 10,
+        "mensaje": "No encuentro el cambio de USD a euros del 08/02/2024."
+      },
+      {
+        "fila": 10,
+        "mensaje": "No encuentro el cambio de USD a euros del 08/02/2024."
+      },
+      {
+        "fila": 14,
+        "mensaje": "Este archivo no parece un extracto de Neverless"
+      }
+    ],
+    "avisos": [
+      "Entrada de 0.03 BTC por la red el 2024-02-09: no se importa. Si viene de otra cuenta tuya, no hace falta anotar nada; si la compraste fuera, anótala a mano.",
+      "Fila de Neverless Other/ETH del 2024-02-10 no reconocida",
+      "El saldo calculado de Neverless el 2024-03-01 es negativo (-1130.75 €): no se anota."
+    ],
+    "repetidos": 0,
+    "cambiados": 0,
+    "operations": [
+      {
+        "fecha": "2024-01-04",
+        "producto": "btc",
+        "tipo": "compra",
+        "unidades": 0.01,
+        "importe": 200.0,
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "origen": "neverless",
+        "neverlessId": "c"
+      },
+      {
+        "fecha": "2024-01-05",
+        "producto": "eth",
+        "tipo": "compra",
+        "unidades": 2.0,
+        "importe": 50.49,
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "comision": 0.49,
+        "origen": "neverless",
+        "neverlessId": "d"
+      },
+      {
+        "fecha": "2024-02-01",
+        "producto": "btc",
+        "tipo": "venta",
+        "unidades": 0.005,
+        "importe": 99.74,
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "comision": 0.26,
+        "origen": "neverless",
+        "neverlessId": "e"
+      },
+      {
+        "fecha": "2024-02-03",
+        "producto": "eth",
+        "tipo": "venta",
+        "unidades": 1.1,
+        "importe": 20.0,
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "origen": "neverless",
+        "neverlessId": "f"
+      },
+      {
+        "fecha": "2024-02-07",
+        "producto": "eth",
+        "tipo": "compra",
+        "unidades": 0.02,
+        "importe": 2.27,
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "nota": "Interés Neverless en ETH",
+        "origen": "neverless",
+        "neverlessId": "g"
+      },
+      {
+        "fecha": "2024-02-07",
+        "producto": "eth",
+        "tipo": "dividendo",
+        "unidades": 0.0,
+        "importe": 2.27,
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "nota": "Interés Neverless en ETH",
+        "origen": "neverless",
+        "neverlessId": "g"
+      },
+      {
+        "fecha": "2024-03-01",
+        "producto": "eth",
+        "tipo": "compra",
+        "unidades": 10.0,
+        "importe": 2000.0,
+        "cuenta_id": "00000000-0000-4000-8000-000000000001",
+        "origen": "neverless",
+        "neverlessId": "l"
+      }
+    ]
+  }
+}
