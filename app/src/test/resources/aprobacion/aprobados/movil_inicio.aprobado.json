@@ -10,15 +10,19 @@
   "gastos_mes_minor": 5500,
   "ingresos_mes_minor": 0,
   "inversiones": {
-    "ganancia_minor": 155561,
+    "ganancia_minor": 82061,
     "tir": 0.3336,
     "valor_minor": 99061
   },
   "invertido_mes_minor": 0,
-  "invertido_periodo_minor": 38000,
-  "liquidez_mostrada_minor": 442513,
-  "patrimonio_mostrado_minor": 541574,
+  "invertido_periodo_minor": 100000,
+  "liquidez_mostrada_minor": 392513,
+  "patrimonio_mostrado_minor": 491574,
   "presupuesto_restante_minor": 44500,
   "redondeo_pendiente_minor": 0,
+  "rendimientos_mes_minor": 0,
+  "rendimientos_periodo_minor": 2125,
+  "retirado_mes_minor": 0,
+  "retirado_periodo_minor": 62000,
   "tasa_ahorro": null
 }

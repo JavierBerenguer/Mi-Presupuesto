@@ -3,10 +3,10 @@
   "divisas_excluidas": [
     "USD"
   ],
-  "efectivo_minor": 442513,
+  "efectivo_minor": 392513,
   "parcial": true,
   "por_tipo_minor": {
     "AHORRO": 330000,
-    "CORRIENTE": 112513
+    "CORRIENTE": 62513
   }
 }

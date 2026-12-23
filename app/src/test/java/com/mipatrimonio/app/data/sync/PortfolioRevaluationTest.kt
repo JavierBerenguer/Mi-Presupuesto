@@ -99,6 +99,8 @@ class PortfolioRevaluationTest {
         assertEquals(other, result.products.first { it.id == "manual" }.copy(weight = other.weight))
         assertEquals(2_00L, result.classes.first { it.name == "Criptoactivos" }.valueMinor)
         assertEquals(Instant.parse("2026-12-22T10:00:01Z"), result.localPricesAt)
+        assertEquals(true, result.products.first { it.id == "p1" }.hasUnknownContributed)
+        assertEquals(2_00L, result.total.gainMinor)
     }
 
     @Test fun `productos clases y total conservan el cuadre`() {

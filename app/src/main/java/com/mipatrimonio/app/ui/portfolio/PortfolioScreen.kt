@@ -201,7 +201,11 @@ private fun ProductRow(product: PortfolioProduct, currency: String, onClick: () 
             Column(Modifier.weight(1f)) { Text(product.name, style = MaterialTheme.typography.titleMedium); Text(product.type, style = MaterialTheme.typography.bodySmall) }
             Column(horizontalAlignment = Alignment.End) { MoneyText(product.valueMinor, currency); Text(percent(product.weight), style = MaterialTheme.typography.bodySmall) }
         }
-        Text(stringResource(R.string.cartera_product_gain, MoneyMath.format(product.gainMinor, currency), percent(product.returnRate)), style = MaterialTheme.typography.bodySmall)
+        Text(
+            if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)
+            else stringResource(R.string.cartera_product_gain, MoneyMath.format(product.gainMinor, currency), percent(product.returnRate)),
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

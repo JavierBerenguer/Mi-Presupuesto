@@ -14,7 +14,9 @@ data class PortfolioProduct(
     val id: String, val name: String, val type: String, val valueMinor: Long,
     val contributedMinor: Long, val gainMinor: Long, val returnRate: BigDecimal,
     val irr: BigDecimal?, val units: BigDecimal, val priceMinor: Long?, val weight: BigDecimal,
-)
+) {
+    val hasUnknownContributed: Boolean get() = valueMinor > 0L && contributedMinor <= 0L
+}
 data class PortfolioHistoryPoint(val date: LocalDate, val investmentMinor: Long)
 data class PortfolioSummary(
     val generated: String, val currency: String, val total: PortfolioTotal,

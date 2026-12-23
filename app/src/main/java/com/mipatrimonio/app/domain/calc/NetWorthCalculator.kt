@@ -22,7 +22,7 @@ object NetWorthCalculator {
         val byType = LinkedHashMap<AccountType, Long>()
         var cash = 0L
         balances.forEach { (account, balance) ->
-            if (account.archived && balance == 0L) return@forEach
+            if (account.archived) return@forEach
             if (account.currency != baseCurrency) {
                 excluded += account.currency
                 return@forEach

@@ -92,17 +92,18 @@ class MovementAccountsViewModelTest {
     }
 
     @Test
-    fun `archivada con saldo se muestra si estaba incluida explicitamente`() = runTest {
+    fun `archivada con saldo no se ofrece aunque estuviera incluida explicitamente`() = runTest {
         ledger.saveAccount(account("archived", 700).copy(archived = true))
+        ledger.saveAccount(account("active", 300))
         settings.setMovementsIncludedAccountIds(setOf("archived"))
         settings.setMovementsAllAccounts(false)
         val viewModel = MovementAccountsViewModel(ledger, settings)
 
         val state = viewModel.uiState.first { !it.isLoading && it.accounts.isNotEmpty() }
 
-        assertEquals("archived", state.accounts.single().account.id)
-        assertTrue(state.accounts.single().selected)
-        assertFalse(state.accounts.single().balanceMinor == 0L)
+        assertEquals("active", state.accounts.single().account.id)
+        assertFalse(state.accounts.single().selected)
+        assertEquals(300L, state.totalMinor)
     }
 
     private fun account(id: String, initial: Long) =

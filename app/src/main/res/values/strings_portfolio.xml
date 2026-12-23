@@ -22,6 +22,8 @@
     <string name="cartera_products">Productos</string>
     <string name="cartera_no_products">Sin productos</string>
     <string name="cartera_product_gain">Ganancia: %1$s · %2$s</string>
+    <string name="cartera_without_contributed">Sin dato de aportado</string>
+    <string name="cartera_contributed_unknown">Sin dato</string>
     <string name="cartera_warnings">Avisos del escritorio</string>
     <string name="cartera_register_purchase">Registrar movimiento</string>
     <string name="cartera_purchase_title">Nueva compra</string>
