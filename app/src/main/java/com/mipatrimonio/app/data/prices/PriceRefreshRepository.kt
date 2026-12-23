@@ -206,8 +206,6 @@ class PriceRefreshRepository(
         throw cancelled
     } catch (_: Exception) { PostResult.UNAVAILABLE }
 
-    private fun fxKey(currency: String) = SeriesKey(PriceSource.YAHOO, "${currency}EUR=X")
-
     private fun JSONObject.textOrEmpty(key: String) = if (isNull(key)) "" else optString(key)
 
     private companion object {
@@ -227,3 +225,5 @@ class PriceRefreshRepository(
         const val MAX_ROW_REJECTIONS = 5
     }
 }
+
+internal fun fxKey(currency: String) = SeriesKey(PriceSource.YAHOO, "${currency}EUR=X")

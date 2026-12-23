@@ -27,6 +27,11 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.UUID
 
+internal class RemoteStorageSession(
+    val userId: String,
+    val execute: suspend (SyncHttpRequest) -> SyncHttpResponse,
+)
+
 enum class OutboxResult { EMPTY, SENT, RETRY, BLOCKED }
 
 class SyncRepository(
@@ -479,21 +484,42 @@ class SyncRepository(
         var enqueued = false
         val accounts = ledger.accounts.first()
         db.accountBalanceDao().getAllForBackup().filter { it.remoteUpdatedAt == null }.forEach { balance ->
-            val json = JSONObject().put("id", balance.id)
-                .put("cuenta_id", accountIdToRemoteId(balance.accountId))
-                .put("fecha", LocalDate.ofEpochDay(balance.epochDay).toString())
-                .put("saldo", MoneyMath.toDecimal(balance.balanceMinor, accounts.firstOrNull { it.id == balance.accountId }?.currency ?: "EUR"))
-                .put("deleted_at", balance.deletedAt?.let { instantIso(it) } ?: JSONObject.NULL)
-            val key = "balance:${balance.id}"
-            val fingerprint = sha256(json.toString())
-            if (dao.fingerprint(key)?.fingerprint != fingerprint) {
-                dao.deletePendingFor("saldos_cuenta", balance.id); dao.upsertOutbox(SyncOutboxEntity(tabla = "saldos_cuenta", filaId = balance.id, json = json.toString(), creadoAt = clock()))
-                dao.upsertFingerprint(SyncAccountFingerprintEntity(key, fingerprint))
-                enqueued = true
-            }
+            val currency = accounts.firstOrNull { it.id == balance.accountId }?.currency ?: "EUR"
+            if (enqueueBalance(balance, currency)) enqueued = true
         }
         if (enqueued) onOutboxEnqueued()
     }
+
+    private suspend fun enqueueBalance(balance: AccountBalanceEntity, currency: String): Boolean {
+        val json = JSONObject().put("id", balance.id)
+            .put("cuenta_id", accountIdToRemoteId(balance.accountId))
+            .put("fecha", LocalDate.ofEpochDay(balance.epochDay).toString())
+            .put("saldo", MoneyMath.toDecimal(balance.balanceMinor, currency))
+            .put("deleted_at", balance.deletedAt?.let { instantIso(it) } ?: JSONObject.NULL)
+        val key = "balance:${balance.id}"
+        val fingerprint = sha256(json.toString())
+        if (dao.fingerprint(key)?.fingerprint != fingerprint) {
+            dao.deletePendingFor("saldos_cuenta", balance.id); dao.upsertOutbox(SyncOutboxEntity(tabla = "saldos_cuenta", filaId = balance.id, json = json.toString(), creadoAt = clock()))
+            dao.upsertFingerprint(SyncAccountFingerprintEntity(key, fingerprint))
+            return true
+        }
+        return false
+    }
+
+    internal suspend fun cacheNeverlessProduct(product: JSONObject) = upsertDownloaded("productos", product)
+
+    /** El importador llama dentro de la misma transacción que comprueba los pendientes. */
+    internal suspend fun enqueueNeverless(value: SyncMovimientoEntity, neverlessId: String) {
+        dao.upsertMovimiento(value)
+        enqueueMovement(value, extra = JSONObject().put("origen", "neverless").put("neverlessId", neverlessId))
+    }
+
+    internal suspend fun enqueueNeverlessBalance(balance: AccountBalanceEntity) {
+        db.accountBalanceDao().upsert(balance)
+        enqueueBalance(balance, "EUR")
+    }
+
+    internal fun scheduleNeverlessSync() = onOutboxEnqueued()
 
     suspend fun processNextOutbox(): OutboxResult {
         val row = dao.firstOutbox() ?: return OutboxResult.EMPTY
@@ -527,13 +553,22 @@ class SyncRepository(
         require(!account.archived) { "La cuenta de liquidez está archivada" }
     }
 
-    private suspend fun enqueueMovement(value: SyncMovimientoEntity, sendNullWithholding: Boolean = false) {
+    private suspend fun enqueueMovement(
+        value: SyncMovimientoEntity,
+        sendNullWithholding: Boolean = false,
+        extra: JSONObject? = null,
+    ) {
         val json = JSONObject().put("id", value.id).put("perfil_id", value.perfilId).put("producto_id", value.productoId)
             .put("fecha", LocalDate.ofEpochDay(value.fecha).toString()).put("tipo", value.tipo).put("unidades", BigDecimal(value.unidades))
             .put("importe", MoneyMath.toDecimal(value.importeMinor, "EUR"))
             .put("comision", value.comisionMinor?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL)
             .put("cuenta_id", value.cuentaId ?: JSONObject.NULL).put("origen", value.origen)
             .put("nota", value.nota ?: JSONObject.NULL).put("deleted_at", value.deletedAt ?: JSONObject.NULL)
+        // Tras el primer envío se omite extra para que el upsert conserve el de la nube.
+        val metadata = extra ?: if (value.origen == "importacion") {
+            dao.latestMovementPayload(value.id)?.let { JSONObject(it).optJSONObject("extra") }
+        } else null
+        if (metadata != null) json.put("extra", metadata)
         if (value.retencionMinor != null) {
             json.put("retencion", MoneyMath.toDecimal(value.retencionMinor, "EUR"))
         } else if (sendNullWithholding) {
@@ -554,7 +589,9 @@ class SyncRepository(
                     row.nullableString("identificador"), deleted, updated, row.nullableString("fuente"),
                 ),
             )
-            "movimientos" -> dao.upsertMovimiento(
+            "movimientos" -> {
+                if (row.optString("origen") == "importacion" && dao.pendingCount(table, row.getString("id")) > 0) return
+                dao.upsertMovimiento(
                 SyncMovimientoEntity(
                     row.getString("id"), row.getString("perfil_id"), row.getString("producto_id"),
                     LocalDate.parse(row.getString("fecha")).toEpochDay(), row.getString("tipo"),
@@ -566,7 +603,8 @@ class SyncRepository(
                     row.nullableDecimal("unidades_destino")?.toPlainString(),
                     row.nullableDecimal("retencion")?.let { MoneyMath.toMinor(it, "EUR") },
                 ),
-            )
+                )
+            }
             "resumen_cartera" -> dao.upsertResumen(SyncResumenEntity(row.getString("perfil_id"), row.optJSONObject("datos")?.toString() ?: "{}", row.nullableString("generado_at").orEmpty(), updated))
             "cuentas_app" -> applyRemoteAccount(row, deleted, updated)
             "saldos_cuenta" -> applyRemoteBalance(row, deleted, updated)
