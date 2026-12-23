@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.calc.AccountBalance
+import com.mipatrimonio.app.domain.calc.AccountShare
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.NetWorthCalculator
@@ -94,6 +95,20 @@ class DatosRealesAprobacionTest {
                 ),
                 carpeta,
             )
+            val ponderados = AccountShare.weightedTransactions(apuntes, cuentas)
+            val serie = ponderados.map { YearMonth.from(it.date) }.distinct().sorted().map { periodo ->
+                val rango = StatsCalculator.monthRange(periodo)
+                val totales = StatsCalculator.totals(ponderados, base, rango, fecha, categorias)
+                mapOf(
+                    "mes" to periodo.toString(),
+                    "ingresos_minor" to totales.incomeMinor,
+                    "gastos_minor" to totales.expenseMinor,
+                    "por_categoria" to StatsCalculator.expenseByCategory(ponderados, categorias, base, rango, fecha).map {
+                        mapOf("id" to it.categoryId, "importe_minor" to it.amountMinor)
+                    },
+                )
+            }
+            Aprobar.verificar("movil_real_serie_mensual", serie, carpeta)
             Aprobar.verificar(
                 "movil_real_presupuestos",
                 presupuestos.sortedBy { it.id }.map {
