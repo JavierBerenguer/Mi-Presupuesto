@@ -207,3 +207,4 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AD1. Comprobar que la pestaña principal muestra «Apuntes» y la pestaña de productos muestra «Inversiones».
 - [ ] AD2. Comprobar que gastos e ingresos se presentan como apuntes, y compras, ventas, dividendos y comisiones de productos como operaciones; confirmar que los formularios dicen «Nuevo gasto», «Editar gasto», «Nuevo ingreso» y «Editar ingreso».
 - [ ] AD3. Comprobar «Patrimonio total», «Liquidez disponible», «Órdenes permanentes», «Divisa» y «Unidades» en sus pantallas y mensajes.
+- [ ] AD4. Con la letra del teléfono en grande, comprueba que «Inversiones» y «Apuntes» caben en la barra inferior.
