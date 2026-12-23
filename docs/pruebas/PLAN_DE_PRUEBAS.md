@@ -222,6 +222,9 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AE10. **Categorías**: cambia entre Gastos e Ingresos, elige una en la lista y otra en la gráfica, y abre sus apuntes. Las cifras son las de Resumen del mes.
 - [ ] AE11. **Presupuestos › Movimientos incluidos**: cada uno sale con su icono y su categoría, y entre todos dan lo gastado.
 - [ ] AE12. En **Apuntes** y en los formularios, los desplegables se abren todos igual y encuentras una categoría escribiendo parte del nombre.
+- [ ] AE13. Recorre la web en claro y en oscuro (botón **Tema**): todo se lee bien y las cifras son las de antes.
+- [ ] AE14. Abre la web en el móvil: nada se sale de la pantalla y los botones se pulsan sin dificultad.
+- [ ] AE15. **Copias y exportar › Descargar la web**: el archivo se abre con los colores nuevos.
 
 ## AF. Presupuestos en neto y selector de categorías (T-154, con la próxima versión)
 
