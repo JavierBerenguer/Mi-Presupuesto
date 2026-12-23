@@ -1,0 +1,661 @@
+[
+  {
+    "nombre": "Grupos, patrimonio compartido, inversión y categorías",
+    "hoy": "2026-01-20",
+    "mes": "2026-01",
+    "meses": 3,
+    "cuentas_app": [
+      {
+        "id": "c1",
+        "nombre": "Cuenta común",
+        "moneda": "EUR",
+        "parte_patrimonio": 10000,
+        "uso_app": true,
+        "archivada": false
+      },
+      {
+        "id": "c2",
+        "nombre": "Cuenta compartida",
+        "moneda": "EUR",
+        "parte_patrimonio": 5000,
+        "uso_app": true,
+        "archivada": false
+      },
+      {
+        "id": "usd",
+        "nombre": "Dólares",
+        "moneda": "USD",
+        "parte_patrimonio": 10000,
+        "uso_app": true,
+        "archivada": false
+      },
+      {
+        "id": "arch",
+        "nombre": "Archivada",
+        "moneda": "EUR",
+        "parte_patrimonio": 10000,
+        "uso_app": true,
+        "archivada": true
+      }
+    ],
+    "categorias": [
+      {
+        "id": "comida",
+        "nombre": "Comida",
+        "padre_id": null,
+        "orden": 1,
+        "color_argb": 4282664004,
+        "icono": "restaurant",
+        "archivada": false
+      },
+      {
+        "id": "compra",
+        "nombre": "Compra",
+        "padre_id": "comida",
+        "orden": 1,
+        "color_argb": 4282664004,
+        "icono": "basket",
+        "archivada": false
+      },
+      {
+        "id": "fruta",
+        "nombre": "Fruta",
+        "padre_id": "compra",
+        "orden": 1,
+        "color_argb": 4282664004,
+        "icono": "fruit",
+        "archivada": false
+      },
+      {
+        "id": "comisiones",
+        "nombre": "Comisiones",
+        "padre_id": null,
+        "orden": 2,
+        "color_argb": 4283716692,
+        "icono": "receipt",
+        "tipo_inversion": "COMISION",
+        "archivada": false
+      },
+      {
+        "id": "dividendos",
+        "nombre": "Dividendos",
+        "padre_id": null,
+        "orden": 3,
+        "color_argb": 4282664004,
+        "icono": "savings",
+        "tipo_inversion": "DIVIDENDO",
+        "archivada": false
+      },
+      {
+        "id": "borrada",
+        "nombre": "Borrada",
+        "padre_id": null,
+        "orden": 4,
+        "color_argb": 0,
+        "archivada": false,
+        "deleted_at": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "ciclo1",
+        "nombre": "Ciclo uno",
+        "padre_id": "ciclo2",
+        "orden": 5,
+        "color_argb": 0,
+        "archivada": false
+      },
+      {
+        "id": "ciclo2",
+        "nombre": "Ciclo dos",
+        "padre_id": "ciclo1",
+        "orden": 6,
+        "color_argb": 0,
+        "archivada": false
+      },
+      {
+        "id": "archivada",
+        "nombre": "Archivada",
+        "padre_id": null,
+        "orden": 7,
+        "archivada": true
+      }
+    ],
+    "apuntes": [
+      {
+        "id": "principal",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "10.01",
+        "moneda": "EUR",
+        "fecha": "2026-01-05",
+        "categoria_id": "fruta",
+        "grupo_padre_id": null,
+        "comercio": "Mercado",
+        "descripcion": "Compra",
+        "notas": "",
+        "origen": "MANUAL"
+      },
+      {
+        "id": "devolucion",
+        "cuenta_id": "c2",
+        "tipo": "INGRESO",
+        "importe": "2.01",
+        "moneda": "EUR",
+        "fecha": "2026-02-01",
+        "categoria_id": null,
+        "grupo_padre_id": "principal",
+        "comercio": "",
+        "descripcion": "Devolución",
+        "notas": "",
+        "origen": "MANUAL"
+      },
+      {
+        "id": "cero",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "5.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-06",
+        "categoria_id": "comida",
+        "grupo_padre_id": null
+      },
+      {
+        "id": "cero_hijo",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "5.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-06",
+        "grupo_padre_id": "cero"
+      },
+      {
+        "id": "favor",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "2.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-07",
+        "categoria_id": "comida",
+        "grupo_padre_id": null
+      },
+      {
+        "id": "favor_hijo",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "5.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-07",
+        "grupo_padre_id": "favor"
+      },
+      {
+        "id": "huerfano",
+        "cuenta_id": "c2",
+        "tipo": "GASTO",
+        "importe": "1.03",
+        "moneda": "EUR",
+        "fecha": "2026-01-08",
+        "categoria_id": "borrada",
+        "grupo_padre_id": "padre_borrado"
+      },
+      {
+        "id": "padre_borrado",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "1.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-08",
+        "deleted_at": "2026-01-09T00:00:00Z"
+      },
+      {
+        "id": "sin_categoria",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "4.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-09",
+        "categoria_id": null
+      },
+      {
+        "id": "tercer_nivel",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "3.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-10",
+        "categoria_id": "fruta"
+      },
+      {
+        "id": "salario",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "20.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-11"
+      },
+      {
+        "id": "extranjero",
+        "cuenta_id": "usd",
+        "tipo": "GASTO",
+        "importe": "7.00",
+        "moneda": "USD",
+        "fecha": "2026-01-12"
+      },
+      {
+        "id": "futuro",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "10.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-25"
+      },
+      {
+        "id": "febrero",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "3.00",
+        "moneda": "EUR",
+        "fecha": "2026-02-02"
+      },
+      {
+        "id": "posterior",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "0.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-03",
+        "created_at": "2026-01-03T12:00:00Z"
+      },
+      {
+        "id": "anterior",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "0.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-03",
+        "created_at": "2026-01-03T08:00:00Z"
+      },
+      {
+        "id": "gasto_archivada",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "1.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-18",
+        "categoria_id": "archivada"
+      }
+    ],
+    "transferencias": [
+      {
+        "id": "traspaso",
+        "cuenta_origen_id": "c1",
+        "cuenta_destino_id": "usd",
+        "importe_origen": "6.00",
+        "importe_destino": "6.50",
+        "fecha": "2026-01-13",
+        "descripcion": "Ahorro"
+      }
+    ],
+    "movimientos": [
+      {
+        "id": "dividendo",
+        "cuenta_id": "c2",
+        "tipo": "dividendo",
+        "importe": "2.00",
+        "fecha": "2026-01-14",
+        "retencion": "0.20"
+      },
+      {
+        "id": "comision",
+        "cuenta_id": "c2",
+        "tipo": "comision",
+        "importe": "1.00",
+        "fecha": "2026-01-15"
+      },
+      {
+        "id": "compra_inversion",
+        "cuenta_id": "c1",
+        "tipo": "compra",
+        "importe": "8.00",
+        "fecha": "2026-01-16",
+        "producto_id": "p1"
+      },
+      {
+        "id": "venta_inversion",
+        "cuenta_id": "c1",
+        "tipo": "venta",
+        "importe": "3.00",
+        "fecha": "2026-01-17"
+      },
+      {
+        "id": "sin_cuenta",
+        "tipo": "dividendo",
+        "importe": "9.00",
+        "fecha": "2026-01-18"
+      },
+      {
+        "id": "compra_archivada",
+        "cuenta_id": "arch",
+        "tipo": "compra",
+        "importe": "2.00",
+        "fecha": "2026-01-19"
+      },
+      {
+        "id": "divisa_ajena",
+        "cuenta_id": "usd",
+        "tipo": "dividendo",
+        "importe": "4.00",
+        "fecha": "2026-01-19"
+      },
+      {
+        "id": "ajuste_liquidez",
+        "cuenta_id": "c1",
+        "tipo": "ajuste",
+        "importe": "4.00",
+        "fecha": "2026-01-19"
+      }
+    ],
+    "esperado": {
+      "ingresos": "24.00",
+      "gastos": "18.02",
+      "ahorro": "5.98",
+      "tasa_ahorro": "24.9",
+      "invertido": "8.00",
+      "retirado": "3.00",
+      "rendimientos": "1.00",
+      "excluidos": 1,
+      "serie": [
+        {
+          "mes": "2025-11",
+          "ingresos": "0.00",
+          "gastos": "0.00"
+        },
+        {
+          "mes": "2025-12",
+          "ingresos": "0.00",
+          "gastos": "0.00"
+        },
+        {
+          "mes": "2026-01",
+          "ingresos": "24.00",
+          "gastos": "18.02"
+        }
+      ],
+      "por_categoria": [
+        {
+          "id": "comida",
+          "importe": "12.00"
+        },
+        {
+          "id": null,
+          "importe": "4.00"
+        },
+        {
+          "id": "archivada",
+          "importe": "1.00"
+        },
+        {
+          "id": "borrada",
+          "importe": "0.52"
+        },
+        {
+          "id": "comisiones",
+          "importe": "0.50"
+        }
+      ]
+    },
+    "productos": [
+      {
+        "id": "p1",
+        "nombre": "Fondo"
+      }
+    ]
+  },
+  {
+    "nombre": "Mes sin ingresos con gasto superior",
+    "hoy": "2026-02-28",
+    "mes": "2026-02",
+    "meses": 2,
+    "cuentas_app": [
+      {
+        "id": "c1",
+        "nombre": "Cuenta",
+        "moneda": "EUR",
+        "parte_patrimonio": 10000,
+        "uso_app": true,
+        "archivada": false
+      }
+    ],
+    "categorias": [],
+    "apuntes": [
+      {
+        "id": "gasto",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "5.00",
+        "moneda": "EUR",
+        "fecha": "2026-02-01"
+      }
+    ],
+    "transferencias": [],
+    "movimientos": [],
+    "esperado": {
+      "ingresos": "0.00",
+      "gastos": "5.00",
+      "ahorro": "-5.00",
+      "tasa_ahorro": null,
+      "invertido": "0.00",
+      "retirado": "0.00",
+      "rendimientos": "0.00",
+      "excluidos": 0,
+      "serie": [
+        {
+          "mes": "2026-01",
+          "ingresos": "0.00",
+          "gastos": "0.00"
+        },
+        {
+          "mes": "2026-02",
+          "ingresos": "0.00",
+          "gastos": "5.00"
+        }
+      ],
+      "por_categoria": [
+        {
+          "id": null,
+          "importe": "5.00"
+        }
+      ]
+    }
+  },
+  {
+    "nombre": "Ponderación antes de agrupar a 33,33 por ciento",
+    "hoy": "2026-01-31",
+    "mes": "2026-01",
+    "meses": 1,
+    "cuentas_app": [
+      {
+        "id": "c33",
+        "nombre": "Tercio",
+        "moneda": "EUR",
+        "parte_patrimonio": 3333
+      },
+      {
+        "id": "c100",
+        "nombre": "Completa",
+        "moneda": "EUR"
+      }
+    ],
+    "categorias": [
+      {
+        "id": "a",
+        "nombre": "A",
+        "padre_id": null
+      }
+    ],
+    "apuntes": [
+      {
+        "id": "padre",
+        "cuenta_id": "c33",
+        "tipo": "GASTO",
+        "importe": "0.05",
+        "moneda": "EUR",
+        "fecha": "2026-01-01",
+        "categoria_id": "a"
+      },
+      {
+        "id": "hijo",
+        "cuenta_id": "c100",
+        "tipo": "INGRESO",
+        "importe": "0.03",
+        "moneda": "EUR",
+        "fecha": "2026-01-01",
+        "grupo_padre_id": "padre"
+      }
+    ],
+    "transferencias": [],
+    "movimientos": [],
+    "esperado": {
+      "ingresos": "0.01",
+      "gastos": "0.00",
+      "ahorro": "0.01",
+      "tasa_ahorro": "100.0",
+      "invertido": "0.00",
+      "retirado": "0.00",
+      "rendimientos": "0.00",
+      "excluidos": 0,
+      "por_categoria": [],
+      "serie": [
+        {
+          "mes": "2026-01",
+          "ingresos": "0.01",
+          "gastos": "0.00"
+        }
+      ]
+    }
+  },
+  {
+    "nombre": "Cuenta sin uso y empate de categorías",
+    "hoy": "2026-01-31",
+    "mes": "2026-01",
+    "meses": 1,
+    "cuentas_app": [
+      {
+        "id": "sinuso",
+        "nombre": "Sin uso",
+        "moneda": "EUR",
+        "uso_app": false
+      }
+    ],
+    "categorias": [
+      {
+        "id": "a",
+        "nombre": "A",
+        "padre_id": null
+      },
+      {
+        "id": "b",
+        "nombre": "B",
+        "padre_id": null
+      }
+    ],
+    "apuntes": [
+      {
+        "id": "a1",
+        "cuenta_id": "sinuso",
+        "tipo": "GASTO",
+        "importe": "1.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-01",
+        "categoria_id": "a"
+      },
+      {
+        "id": "b1",
+        "cuenta_id": "sinuso",
+        "tipo": "GASTO",
+        "importe": "1.00",
+        "moneda": "EUR",
+        "fecha": "2026-01-01",
+        "categoria_id": "b"
+      }
+    ],
+    "transferencias": [],
+    "movimientos": [
+      {
+        "id": "compra",
+        "cuenta_id": "sinuso",
+        "tipo": "compra",
+        "importe": "2.00",
+        "fecha": "2026-01-01"
+      }
+    ],
+    "esperado": {
+      "ingresos": "0.00",
+      "gastos": "2.00",
+      "ahorro": "-2.00",
+      "tasa_ahorro": null,
+      "invertido": "0.00",
+      "retirado": "0.00",
+      "rendimientos": "0.00",
+      "excluidos": 0,
+      "por_categoria": [
+        {
+          "id": "a",
+          "importe": "1.00"
+        },
+        {
+          "id": "b",
+          "importe": "1.00"
+        }
+      ],
+      "serie": [
+        {
+          "mes": "2026-01",
+          "ingresos": "0.00",
+          "gastos": "2.00"
+        }
+      ]
+    }
+  },
+  {
+    "nombre": "Inversión futura en el mes",
+    "hoy": "2026-01-20",
+    "mes": "2026-01",
+    "meses": 1,
+    "cuentas_app": [
+      {
+        "id": "c",
+        "nombre": "Cuenta",
+        "moneda": "EUR"
+      }
+    ],
+    "categorias": [],
+    "apuntes": [],
+    "transferencias": [],
+    "movimientos": [
+      {
+        "id": "compra",
+        "cuenta_id": "c",
+        "tipo": "compra",
+        "importe": "7.00",
+        "fecha": "2026-01-25"
+      }
+    ],
+    "esperado": {
+      "ingresos": "0.00",
+      "gastos": "0.00",
+      "ahorro": "0.00",
+      "tasa_ahorro": null,
+      "invertido": "7.00",
+      "retirado": "0.00",
+      "rendimientos": "0.00",
+      "excluidos": 0,
+      "por_categoria": [],
+      "serie": [
+        {
+          "mes": "2026-01",
+          "ingresos": "0.00",
+          "gastos": "0.00"
+        }
+      ]
+    }
+  }
+]
