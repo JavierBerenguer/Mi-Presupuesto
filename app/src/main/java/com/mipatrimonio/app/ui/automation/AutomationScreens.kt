@@ -91,7 +91,7 @@ import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.CategoryIconBadge
 import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
-import com.mipatrimonio.app.ui.common.SectionCard
+import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.movements.CategoryPickerScreen

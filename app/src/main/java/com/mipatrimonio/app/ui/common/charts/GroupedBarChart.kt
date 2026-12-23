@@ -91,6 +91,8 @@ fun GroupedBarChart(
 
 @Composable
 private fun BarPlot(groups: List<BarGroup>, selectedIndex: Int?, onSelected: (Int) -> Unit) {
+    val incomeColor = MoneyColors.positive
+    val expenseColor = MoneyColors.negative
     val guideColor = MaterialTheme.colorScheme.outlineVariant
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
     val selectionColor = MaterialTheme.colorScheme.primaryContainer
@@ -128,13 +130,13 @@ private fun BarPlot(groups: List<BarGroup>, selectedIndex: Int?, onSelected: (In
                 }
                 val centerX = slotLeft + slotWidth / 2f
                 drawBar(
-                    color = MoneyColors.positive,
+                    color = incomeColor,
                     left = centerX - barWidth - BAR_GAP.toPx() / 2f,
                     height = size.height * magnitudeRatio(group.incomeMinor, maximum),
                     width = barWidth,
                 )
                 drawBar(
-                    color = MoneyColors.negative,
+                    color = expenseColor,
                     left = centerX + BAR_GAP.toPx() / 2f,
                     height = size.height * magnitudeRatio(group.expenseMinor, maximum),
                     width = barWidth,

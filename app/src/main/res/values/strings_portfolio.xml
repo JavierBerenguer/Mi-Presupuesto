@@ -20,6 +20,10 @@
     <string name="cartera_distribution">Reparto por clase</string>
     <string name="cartera_distribution_description">Distribución del valor de las inversiones por clase de producto.</string>
     <string name="cartera_products">Productos</string>
+    <string name="cartera_positions">Posiciones</string>
+    <string name="cartera_portfolio_weight">%1$s de la cartera</string>
+    <string name="cartera_gain_pair">%1$s · %2$s</string>
+    <string name="cartera_evolution_description">Evolución del valor de las inversiones.</string>
     <string name="cartera_no_products">Sin productos</string>
     <string name="cartera_product_gain">Ganancia: %1$s · %2$s</string>
     <string name="cartera_without_contributed">Sin dato de aportado</string>

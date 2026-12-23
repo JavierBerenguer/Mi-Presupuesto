@@ -1,12 +1,15 @@
 package com.mipatrimonio.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +26,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -33,12 +39,14 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -61,10 +69,21 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.theme.LargeAmountStyle
+import com.mipatrimonio.app.ui.theme.Fraunces
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.theme.extras
 
 enum class AmountKind { INCOME, EXPENSE, NEUTRAL }
+
+@Composable
+fun MainAmount(text: String, modifier: Modifier = Modifier) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = LargeAmountStyle.copy(color = LocalContentColor.current),
+        autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 40.sp, stepSize = 1.sp),
+    )
+}
 
 @Composable
 fun SecondaryTopBar(
@@ -127,7 +146,6 @@ fun AmountText(
         modifier = modifier,
         color = color,
         style = style.copy(fontFeatureSettings = "tnum"),
-        maxLines = 1,
     )
 }
 
@@ -186,11 +204,12 @@ fun SectionCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(containerColor, contentColor),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            title?.let { Text(it, style = MaterialTheme.typography.titleLarge.copy(fontFamily = Fraunces, fontSize = 18.sp)) }
             content()
         }
     }
@@ -222,14 +241,14 @@ fun SegmentedControl(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    unselectedContainerColor: Color = MaterialTheme.extras.surfaceVariant,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    unselectedContainerColor: Color = MaterialTheme.extras.track,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Row(
         modifier
-            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .clip(MaterialTheme.shapes.small)
             .background(unselectedContainerColor)
             .padding(4.dp)
@@ -239,12 +258,12 @@ fun SegmentedControl(
             val selected = index == selectedIndex
             Box(
                 Modifier
-                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(MaterialTheme.shapes.small)
                     .background(if (selected) selectedContainerColor else unselectedContainerColor)
+                    .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small) else Modifier)
                     .selectable(selected, role = Role.Tab, onClick = { onSelected(index) })
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -252,8 +271,7 @@ fun SegmentedControl(
                     color = if (selected) selectedContentColor else unselectedContentColor,
                     style = MaterialTheme.typography.labelMedium,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 )
             }
         }
@@ -261,38 +279,44 @@ fun SegmentedControl(
 }
 
 @Composable
-fun PillTabs(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelected: (Int) -> Unit,
+fun VariationBadge(
+    value: Long,
+    text: String,
     modifier: Modifier = Modifier,
-    selectedContainerColor: Color = MaterialTheme.colorScheme.primary,
-    unselectedContainerColor: Color = MaterialTheme.extras.chipBackground,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
-    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Row(
-        modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val scheme = MaterialTheme.colorScheme
+    val color = when {
+        value > 0 -> scheme.primary
+        value < 0 -> MaterialTheme.extras.expense
+        else -> scheme.onSurfaceVariant
+    }
+    val background = when {
+        value > 0 -> scheme.primaryContainer
+        value < 0 -> color.copy(alpha = 0.15f)
+        else -> scheme.surfaceVariant
+    }
+    val prefix = when {
+        value > 0 -> if (text.startsWith("+")) "▲ " else "▲ +"
+        value < 0 -> if (text.startsWith("-") || text.startsWith("−")) "▼ " else "▼ −"
+        else -> ""
+    }
+    Text(prefix + text, modifier.clip(CircleShape).background(background).padding(horizontal = 12.dp, vertical = 5.dp),
+        color = color, style = MaterialTheme.typography.labelLarge)
+}
+
+@Composable
+fun RoundHeaderButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(48.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
     ) {
-        options.forEachIndexed { index, option ->
-            val selected = index == selectedIndex
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .background(if (selected) selectedContainerColor else unselectedContainerColor)
-                    .selectable(selected, role = Role.Tab, onClick = { onSelected(index) })
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    option,
-                    color = if (selected) selectedContentColor else unselectedContentColor,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
+        content()
     }
 }
 
@@ -305,33 +329,39 @@ fun BottomNavBar(
     activeColor: Color = MaterialTheme.colorScheme.primary,
     inactiveColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Surface(modifier.fillMaxWidth().height(72.dp), color = containerColor) {
-        Row(Modifier.fillMaxSize().selectableGroup()) {
+    Surface(modifier.fillMaxWidth().heightIn(min = 72.dp), color = containerColor) {
+        val borderColor = MaterialTheme.colorScheme.outline
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .selectableGroup()
+            .drawBehind { drawLine(borderColor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }) {
             Destino.principales.forEach { destination ->
                 val isSelected = destination == selected
                 Column(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .heightIn(min = 72.dp)
                         .selectable(isSelected, role = Role.Tab, onClick = { onSelected(destination) })
                         .padding(horizontal = 2.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 ) {
+                    Box(Modifier.size(54.dp, 30.dp).clip(CircleShape)
+                        .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                        contentAlignment = Alignment.Center) {
                     Icon(
                         destination.icono,
                         contentDescription = null,
                         tint = if (isSelected) activeColor else inactiveColor,
                         modifier = Modifier.size(24.dp),
                     )
+                    }
                     Text(
                         androidx.compose.ui.res.stringResource(destination.titulo),
                         color = if (isSelected) activeColor else inactiveColor,
                         fontSize = 11.sp,
                         lineHeight = 12.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -388,7 +418,8 @@ fun AddFab(
     Box(modifier.fillMaxSize()) {
         FloatingActionButton(
             onClick = onClick,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = bottomPadding).size(56.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = bottomPadding).size(60.dp),
+            shape = RoundedCornerShape(20.dp),
             containerColor = containerColor,
             contentColor = contentColor,
         ) {
@@ -405,7 +436,7 @@ private fun ComponentsDarkPreview() {
             TransactionRow(Icons.Default.ShoppingBag, "Supermercado", "Hoy · Alimentación", 4250, "EUR", AmountKind.EXPENSE)
             SectionCard(title = "Presupuesto mensual") { ProgressBar(0.64f) }
             SegmentedControl(listOf("Mes", "Tres meses", "Año"), 0, {})
-            PillTabs(listOf("Todos", "Gastos", "Ingresos"), 1, {})
+            SegmentedControl(listOf("Todos", "Gastos", "Ingresos"), 1, {})
             Sparkline(listOf(2f, 4f, 3f, 7f, 6f), "Evolución de ejemplo", Modifier.fillMaxWidth().height(72.dp))
         }
     }
@@ -453,8 +484,8 @@ private fun SegmentedControlDarkPreview() = MiPatrimonioTheme {
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)
 @Composable
-private fun PillTabsDarkPreview() = MiPatrimonioTheme {
-    PillTabs(listOf("Todos", "Gastos"), 0, {}, Modifier.padding(16.dp))
+private fun SegmentedControlShortOptionsPreview() = MiPatrimonioTheme {
+    SegmentedControl(listOf("Todos", "Gastos"), 0, {}, Modifier.padding(16.dp))
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)

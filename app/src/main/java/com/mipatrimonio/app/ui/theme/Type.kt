@@ -40,7 +40,7 @@ val MiPatrimonioTypography = Typography(
 val LargeAmountStyle = TextStyle(
     fontFamily = Fraunces,
     fontWeight = FontWeight.SemiBold,
-    fontSize = 38.sp,
-    lineHeight = 44.sp,
+    fontSize = 40.sp,
+    lineHeight = 46.sp,
     fontFeatureSettings = "tnum",
 )

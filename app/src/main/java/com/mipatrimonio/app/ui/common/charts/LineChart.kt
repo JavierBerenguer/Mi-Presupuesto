@@ -23,11 +23,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,12 +63,25 @@ fun LineChart(
     val guideColor = MaterialTheme.colorScheme.outlineVariant
     val zeroColor = MaterialTheme.colorScheme.onSurfaceVariant
     val markerOuterColor = MaterialTheme.colorScheme.surface
+    val maximum = maxOf(points.maxOf(ChartPoint::value), 0L)
+    val minimum = minOf(points.minOf(ChartPoint::value), 0L)
+    val guideLabels = if (maximum == minimum) emptyList() else (0..GUIDE_LINE_COUNT).map { index ->
+        val value = maximum - ((maximum.toBigInteger() - minimum.toBigInteger()) * index.toBigInteger() /
+            (GUIDE_LINE_COUNT + 1).toBigInteger()).toLong()
+        formatValue(value)
+    }
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val textMeasurer = rememberTextMeasurer()
+    val labelWidth = with(LocalDensity.current) {
+        (guideLabels.maxOfOrNull { textMeasurer.measure(AnnotatedString(it), style = labelStyle).size.width } ?: 0).toDp()
+    }
+    val chartStart = labelWidth + 8.dp
 
     Box(modifier = semanticModifier.fillMaxWidth().height(LINE_CHART_HEIGHT)) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = LINE_TOP_PADDING, bottom = AXIS_LABEL_HEIGHT)
+                .padding(start = chartStart, top = LINE_TOP_PADDING, end = MARKER_OUTER_RADIUS, bottom = AXIS_LABEL_HEIGHT)
                 .pointerInput(points) {
                     detectTapGestures { position ->
                         selectedIndex = nearestIndex(position.x, points.size, size.width.toFloat())
@@ -97,12 +114,20 @@ fun LineChart(
                 lineTo(mappedPoints.first().x, zeroY)
                 close()
             }
-            drawPath(areaPath, lineColor.copy(alpha = AREA_ALPHA))
+            drawPath(
+                areaPath,
+                Brush.verticalGradient(listOf(lineColor.copy(alpha = AREA_ALPHA), lineColor.copy(alpha = 0f))),
+            )
             drawPath(linePath, lineColor, style = Stroke(width = LINE_STROKE.toPx()))
 
+            val last = mappedPoints.last()
+            drawCircle(markerOuterColor, radius = MARKER_OUTER_RADIUS.toPx(), center = Offset(last.x, last.y))
+            drawCircle(lineColor, radius = MARKER_INNER_RADIUS.toPx(), center = Offset(last.x, last.y))
             val selected = mappedPoints[selectedIndex.coerceIn(mappedPoints.indices)]
-            drawCircle(markerOuterColor, radius = MARKER_OUTER_RADIUS.toPx(), center = Offset(selected.x, selected.y))
-            drawCircle(lineColor, radius = MARKER_INNER_RADIUS.toPx(), center = Offset(selected.x, selected.y))
+            if (selectedIndex != mappedPoints.lastIndex) {
+                drawCircle(markerOuterColor, radius = MARKER_OUTER_RADIUS.toPx(), center = Offset(selected.x, selected.y))
+                drawCircle(lineColor, radius = MARKER_INNER_RADIUS.toPx(), center = Offset(selected.x, selected.y))
+            }
         }
 
         Surface(
@@ -119,24 +144,19 @@ fun LineChart(
             }
         }
 
-        // Importes de las líneas guía (misma escala que el lienzo: de min(0, mínimo) a max(0, máximo)).
-        val maximum = maxOf(points.maxOf(ChartPoint::value), 0L)
-        val minimum = minOf(points.minOf(ChartPoint::value), 0L)
         val chartHeight = LINE_CHART_HEIGHT - LINE_TOP_PADDING - AXIS_LABEL_HEIGHT
-        if (maximum != minimum) repeat(GUIDE_LINE_COUNT + 1) { index ->
-            val value = maximum - ((maximum.toBigInteger() - minimum.toBigInteger()) * index.toBigInteger() /
-                (GUIDE_LINE_COUNT + 1).toBigInteger()).toLong()
+        guideLabels.forEachIndexed { index, label ->
             Text(
-                formatValue(value),
+                label,
                 modifier = Modifier.align(Alignment.TopStart)
                     .offset(y = LINE_TOP_PADDING + chartHeight * index / (GUIDE_LINE_COUNT + 1) - GUIDE_LABEL_LIFT),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
+                style = labelStyle,
                 maxLines = 1,
             )
         }
 
-        LineAxisLabels(points = points, modifier = Modifier.align(Alignment.BottomCenter))
+        LineAxisLabels(points = points, modifier = Modifier.align(Alignment.BottomCenter).padding(start = chartStart))
     }
 }
 
@@ -190,5 +210,5 @@ private val MARKER_OUTER_RADIUS = 6.dp
 private val MARKER_INNER_RADIUS = 4.dp
 private const val GUIDE_LINE_COUNT = 3
 private val GUIDE_LABEL_LIFT = 16.dp
-private const val AREA_ALPHA = 0.18f
+private const val AREA_ALPHA = 0.34f
 private const val TOOLTIP_ALPHA = 0.94f

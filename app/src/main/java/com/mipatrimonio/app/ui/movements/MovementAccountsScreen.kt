@@ -38,7 +38,7 @@ import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.ui.common.LoadingBox
-import com.mipatrimonio.app.ui.common.SectionCard
+import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
 import java.time.LocalDate
 import kotlinx.coroutines.flow.SharingStarted

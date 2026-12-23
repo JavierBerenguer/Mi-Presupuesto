@@ -4,6 +4,9 @@
     <string name="ini_create_account">Crear cuenta</string>
     <string name="ini_networth">Patrimonio total</string>
     <string name="ini_cash">Efectivo</string>
+    <string name="ini_accounts">Cuentas</string>
+    <string name="ini_variation_for_period">%1$s · %2$s</string>
+    <string name="ini_gain_with_return">%1$s · %2$s</string>
     <string name="ini_investments">Inversiones</string>
     <plurals name="ini_account_count">
         <item quantity="one">%1$d cuenta</item>
