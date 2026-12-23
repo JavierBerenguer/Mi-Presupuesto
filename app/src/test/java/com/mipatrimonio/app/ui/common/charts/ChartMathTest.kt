@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ChartMathTest {
     @Test
-    fun `linea positiva usa cero como base`() {
+    fun `linea desde cero llega hasta el eje`() {
         val points = linePoints(listOf(0L, 50L, 100L), width = 200f, height = 100f)
 
         assertOffset(points[0], x = 0f, y = 100f)
@@ -31,7 +31,7 @@ class ChartMathTest {
         val nonZero = linePoints(listOf(5L, 5L, 5L), width = 100f, height = 80f)
         val zero = linePoints(listOf(0L, 0L), width = 100f, height = 80f)
 
-        nonZero.forEach { assertEquals(0f, it.y, TOLERANCE) }
+        nonZero.forEach { assertEquals(40f, it.y, TOLERANCE) }
         zero.forEach { assertEquals(40f, it.y, TOLERANCE) }
         assertEquals(40f, zeroAxisY(listOf(0L, 0L), 80f), TOLERANCE)
     }
@@ -40,7 +40,33 @@ class ChartMathTest {
     fun `linea de un punto lo centra horizontalmente`() {
         val point = linePoints(listOf(25L), width = 120f, height = 80f).single()
 
-        assertOffset(point, x = 60f, y = 0f)
+        assertOffset(point, x = 60f, y = 40f)
+    }
+
+    @Test
+    fun `la escala se ajusta a los valores con marcas redondas`() {
+        val scale = lineScale(listOf(3_680_000L, 4_825_000L))
+
+        assertEquals(listOf(3_500_000L, 4_000_000L, 4_500_000L, 5_000_000L), scale.ticks)
+        assertEquals(1f, scale.fractionFromTop(3_500_000L), TOLERANCE)
+        assertEquals(0f, scale.fractionFromTop(5_000_000L), TOLERANCE)
+    }
+
+    @Test
+    fun `una variacion pequena no llena el grafico`() {
+        val points = linePoints(listOf(1_240_000L, 1_240_100L), width = 100f, height = 100f)
+
+        assertTrue(points[0].y - points[1].y < 1f)
+    }
+
+    @Test
+    fun `todos los valores quedan dentro de la escala`() {
+        val cases = listOf(listOf(0L), listOf(1L, 2L), listOf(-5L, -3L), listOf(-1L, 99_999L), listOf(7L, 700_001L))
+        cases.forEach { values ->
+            val scale = lineScale(values)
+            values.forEach { assertTrue("$values", scale.fractionFromTop(it) in 0f..1f) }
+            assertTrue("$values", scale.ticks.size in 1..6)
+        }
     }
 
     @Test

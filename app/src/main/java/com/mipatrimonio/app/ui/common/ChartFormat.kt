@@ -6,6 +6,7 @@ import com.mipatrimonio.app.domain.usecase.Period
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
 private val ES = Locale.forLanguageTag("es-ES")
@@ -13,6 +14,10 @@ private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMM yy", ES)
 private val DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", ES)
 
 fun monthLabel(month: YearMonth): String = month.format(MONTH_YEAR)
+
+/** Nombre completo del mes, para titulares: `Diciembre`. */
+fun monthName(month: YearMonth): String =
+    month.month.getDisplayName(TextStyle.FULL_STANDALONE, ES).replaceFirstChar { it.titlecase(ES) }
 
 /** Etiqueta de un punto de la evolución: día del mes en `MES`, mes abreviado en el resto. */
 fun pointLabel(date: LocalDate, period: Period): String =

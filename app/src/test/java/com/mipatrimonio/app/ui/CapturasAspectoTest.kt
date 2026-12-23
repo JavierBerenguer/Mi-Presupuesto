@@ -48,7 +48,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-mdpi")
+@Config(sdk = [34], qualifiers = "w390dp-h2300dp-mdpi")
 class CapturasAspectoTest {
     @get:Rule val compose = createComposeRule()
     private val today = LocalDate.of(2026, 12, 23)
@@ -57,7 +57,7 @@ class CapturasAspectoTest {
     @Test fun inicioClaro() = captureHome("Inicio_claro", dark = false)
 
     @Test
-    @Config(qualifiers = "w360dp-h844dp-mdpi")
+    @Config(qualifiers = "w360dp-h2300dp-mdpi")
     fun inicioLetraGrande() = captureHome("Inicio_letra_grande", fontScale = 1.3f)
 
     @Test fun inicioOculto() = captureHome("Inicio_oculto", hidden = true)
@@ -65,19 +65,19 @@ class CapturasAspectoTest {
     @Test fun inicioSinInversiones() = captureHome("Inicio_sin_inversiones", withInvestments = false)
 
     @Test
-    @Config(qualifiers = "w390dp-h1560dp-mdpi")
+    @Config(qualifiers = "w390dp-h1900dp-mdpi")
     fun inversionesOscuro() = capturePortfolio("Inversiones_oscuro")
 
     @Test
-    @Config(qualifiers = "w390dp-h1560dp-mdpi")
+    @Config(qualifiers = "w390dp-h1900dp-mdpi")
     fun inversionesClaro() = capturePortfolio("Inversiones_claro", dark = false)
 
     @Test
-    @Config(qualifiers = "w360dp-h1560dp-mdpi")
+    @Config(qualifiers = "w360dp-h1900dp-mdpi")
     fun inversionesLetraGrande() = capturePortfolio("Inversiones_letra_grande", fontScale = 1.3f)
 
     @Test
-    @Config(qualifiers = "w390dp-h1560dp-mdpi")
+    @Config(qualifiers = "w390dp-h1900dp-mdpi")
     fun inversionesPerdidas() = capturePortfolio("Inversiones_perdidas", loss = true)
 
     @Test fun inversionesSinDatos() = capturePortfolio("Inversiones_sin_datos", withInvestments = false)
@@ -167,17 +167,31 @@ class CapturasAspectoTest {
         val gain = value - contributed
         val rate = if (loss) BigDecimal("-0.03375") else BigDecimal("0.1642")
         val products = listOf(
-            PortfolioProduct("p1", "Fondo Mundo", "Fondo", 3_092_000L, contributed - 800_000L,
-                gain + 27_000L, rate, null, BigDecimal("412.3"), null, BigDecimal("0.8")),
-            PortfolioProduct("p2", "Fondo Europa", "Fondo", 773_000L, 800_000L,
-                -27_000L, BigDecimal("-0.03375"), null, BigDecimal("205.1"), null, BigDecimal("0.2")),
+            product("p1", "Fondo Mundo", "Fondo", 1_546_000L, if (loss) 1_970_000L else 1_290_000L, "412.3", "0.4"),
+            product("p2", "Fondo Europa", "Fondo", 773_000L, 700_000L, "205.1", "0.2"),
+            product("p3", "Piso en alquiler", "Inmobiliario", 579_750L, 590_000L, "58.9", "0.15"),
+            product("p4", "Acciones tecnología", "Acciones", 463_800L, 330_000L, "24", "0.12"),
+            product("p5", "Fondo emergentes", "Fondo", 309_200L, 0L, "131.7", "0.08"),
+            product("p6", "Bitcoin", "Criptomoneda", 193_250L, 140_000L, "0.0271", "0.05"),
         )
-        val history = (11 downTo 0).map { offset ->
-            PortfolioHistoryPoint(today.minusMonths(offset.toLong()), value + (if (loss) 1 else -1) * offset * 40_000L)
+        val classes = products.groupBy { it.type }.map { (type, items) ->
+            val total = items.sumOf { it.valueMinor }
+            PortfolioClass(type, total, BigDecimal(total).divide(BigDecimal(value), 4, java.math.RoundingMode.HALF_UP))
+        }
+        val waves = listOf(0L, 3L, -2L, 4L, 1L, -3L, 2L)
+        val history = (52 downTo 0).map { week ->
+            val drift = (if (loss) 1 else -1) * week * 14_000L
+            PortfolioHistoryPoint(today.minusWeeks(week.toLong()), value + drift + if (week == 0) 0L else waves[week % 7] * 9_000L)
         }
         return PortfolioSummary(
             today.toString(), "EUR", PortfolioTotal(value, contributed, gain, rate, rate, 30_000L),
-            listOf(PortfolioClass("Fondo", value, BigDecimal.ONE)), products, emptyList(), history,
+            classes, products, emptyList(), history,
         )
+    }
+
+    private fun product(id: String, name: String, type: String, value: Long, contributed: Long, units: String, weight: String): PortfolioProduct {
+        val gain = if (contributed == 0L) 0L else value - contributed
+        val rate = if (contributed == 0L) BigDecimal.ZERO else BigDecimal(gain).divide(BigDecimal(contributed), 4, java.math.RoundingMode.HALF_UP)
+        return PortfolioProduct(id, name, type, value, contributed, gain, rate, null, BigDecimal(units), null, BigDecimal(weight))
     }
 }

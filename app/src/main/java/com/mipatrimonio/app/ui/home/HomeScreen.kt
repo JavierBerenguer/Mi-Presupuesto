@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.Category
@@ -52,14 +53,20 @@ import com.mipatrimonio.app.ui.common.pointLabel
 import com.mipatrimonio.app.ui.common.charts.DonutChart
 import com.mipatrimonio.app.ui.common.charts.DonutSlice
 import com.mipatrimonio.app.ui.common.charts.GroupedBarChart
+import com.mipatrimonio.app.ui.common.compactAmount
+import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.ui.common.monthLabel
+import com.mipatrimonio.app.ui.common.monthName
 import com.mipatrimonio.app.ui.portfolio.formatDesktopTime
 import com.mipatrimonio.app.ui.portfolio.formatPortfolioPriceTime
+import com.mipatrimonio.app.ui.portfolio.signedPercent
 import com.mipatrimonio.app.ui.portfolio.variationPercent
 import com.mipatrimonio.app.ui.common.resolvedIconKey
 import com.mipatrimonio.app.ui.components.SegmentedControl
 import com.mipatrimonio.app.ui.components.RoundHeaderButton
 import com.mipatrimonio.app.ui.components.VariationBadge
+import com.mipatrimonio.app.ui.components.VariationText
+import com.mipatrimonio.app.ui.components.variationColor
 import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.components.ProgressBar
 import com.mipatrimonio.app.ui.components.SectionCard
@@ -162,10 +169,11 @@ private fun NetWorthHeader(state: HomeState, format: (Long) -> String, onHideCha
 private fun AllocationBar(allocation: AssetAllocation) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.ini_allocation_cash, allocation.cashPercent), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.ini_allocation_cash, allocation.cashPercent), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 stringResource(R.string.ini_allocation_investments, allocation.investmentsPercent),
                 Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
             )
@@ -202,7 +210,7 @@ private fun SummaryCards(
                 Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = if (investments == null) onOpenSync else onOpenPortfolio),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(stringResource(R.string.ini_investments), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ini_investments), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (investments == null) {
                     Text(stringResource(R.string.ini_no_rumbo_data), style = MaterialTheme.typography.titleSmall)
                     Text(
@@ -211,7 +219,7 @@ private fun SummaryCards(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 } else {
-                    Text(format(investments.valueMinor), style = MaterialTheme.typography.titleLarge)
+                    Text(format(investments.valueMinor), style = cardAmountStyle())
                     InvestmentGain(investments, format, state.hideAmounts)
                 }
             }
@@ -219,8 +227,8 @@ private fun SummaryCards(
                 Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onOpenAccounts),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(stringResource(R.string.ini_accounts), style = MaterialTheme.typography.titleMedium)
-                Text(format(state.displayedCashMinor), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.ini_accounts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(format(state.displayedCashMinor), style = cardAmountStyle())
                 Text(
                     pluralStringResource(R.plurals.ini_account_count, state.accountCount, state.accountCount),
                     style = MaterialTheme.typography.bodySmall,
@@ -234,14 +242,8 @@ private fun SummaryCards(
 
 @Composable
 private fun InvestmentGain(summary: InvestmentSummary, format: (Long) -> String, hideAmounts: Boolean) {
-    val rate = summary.returnRate?.let {
-        val number = percentageNumber(it)
-        stringResource(R.string.ini_percent_value, if (it.signum() > 0) "+$number" else number)
-    }
-    VariationBadge(
-        if (hideAmounts) 0L else summary.gainMinor,
-        if (rate == null) format(summary.gainMinor) else stringResource(R.string.ini_gain_with_return, format(summary.gainMinor), rate),
-    )
+    VariationText(if (hideAmounts) 0L else summary.gainMinor, format(summary.gainMinor))
+    summary.returnRate?.let { Text(signedPercent(it), color = variationColor(summary.gainMinor), style = MaterialTheme.typography.bodySmall) }
 }
 
 @Composable
@@ -291,6 +293,7 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
             formatValue = format,
             description = stringResource(R.string.ini_chart_networth_desc),
             emptyText = stringResource(R.string.ini_no_data_period),
+            formatAxis = { if (state.hideAmounts) format(it) else compactAmount(it, state.baseCurrency) },
         )
         PeriodTabs(state.period, onSelectPeriod)
         if (state.hasInvestmentHistory) {
@@ -330,9 +333,9 @@ private fun AutomaticMovementsCard(count: Int, onClick: () -> Unit) {
 private fun MonthCard(state: HomeState, format: (Long) -> String, hiddenAmount: String) {
     SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(monthLabel(state.month), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text(monthName(state.month), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(stringResource(R.string.ini_saving), style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.ini_saving), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     signedAmount(state.monthTotals.balanceMinor, state.baseCurrency, state.hideAmounts, hiddenAmount, "+"),
                     color = gainColor(state.monthTotals.balanceMinor),
@@ -366,10 +369,10 @@ private fun MonthCard(state: HomeState, format: (Long) -> String, hiddenAmount: 
             )
         }
         state.savingRatePercent?.let {
-            Text(stringResource(R.string.ini_saving_rate, decimal(it)), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.ini_saving_rate, decimal(it)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         state.spentIncomePercent?.let { percent ->
-            Text(stringResource(R.string.ini_spent_percent, percent), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.ini_spent_percent, percent), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         if (state.monthTotals.excludedCount > 0) {
             Text(
@@ -539,11 +542,10 @@ private fun signedAmount(amount: Long, currency: String, hidden: Boolean, hidden
     return displayedSign + MoneyMath.format(amount, currency).removePrefix("-")
 }
 
-private fun percentageNumber(value: BigDecimal): String = decimal(
-    value.multiply(BigDecimal.valueOf(100L)).setScale(2, RoundingMode.HALF_UP),
-)
+private fun decimal(value: BigDecimal): String = formatDecimal(value)
 
-private fun decimal(value: BigDecimal): String = value.stripTrailingZeros().toPlainString()
+@Composable
+private fun cardAmountStyle() = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
 
 @Composable
 private fun gainColor(gainMinor: Long): Color = if (gainMinor >= 0L) MoneyColors.positive else MoneyColors.negative

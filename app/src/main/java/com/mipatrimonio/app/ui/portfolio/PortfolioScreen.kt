@@ -1,8 +1,16 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.mipatrimonio.app.ui.common.compactAmount
+import com.mipatrimonio.app.ui.common.formatDecimal
+import com.mipatrimonio.app.ui.components.VariationText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,7 +63,6 @@ import com.mipatrimonio.app.ui.common.DateField
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
-import com.mipatrimonio.app.ui.common.MoneyText
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.components.SegmentedControl
 import com.mipatrimonio.app.ui.components.RoundHeaderButton
@@ -70,7 +77,6 @@ import com.mipatrimonio.app.ui.common.charts.DonutSlice
 import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
 import com.mipatrimonio.app.ui.theme.extras
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -160,9 +166,10 @@ internal fun PortfolioContent(
                                     Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now))
                                 }
                             }
-                            Text(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)), style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(8.dp))
+                            SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
                             summary.localPricesAt?.let { downloaded ->
-                                Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)), style = MaterialTheme.typography.bodySmall)
+                                SecondaryText(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)))
                             }
                         }
                         item {
@@ -172,6 +179,7 @@ internal fun PortfolioContent(
                                     formatValue = { MoneyMath.format(it, summary.currency) },
                                     description = stringResource(R.string.cartera_evolution_description),
                                     emptyText = stringResource(R.string.ini_no_data_period),
+                                    formatAxis = { compactAmount(it, summary.currency) },
                                 )
                                 SegmentedControl(
                                     options = listOf(
@@ -191,8 +199,9 @@ internal fun PortfolioContent(
                             SectionCard(title = stringResource(R.string.cartera_positions)) {
                                 val colors = MaterialTheme.extras.productColors
                                 if (summary.products.isEmpty()) Text(stringResource(R.string.cartera_no_products))
+                                else SecondaryText(pluralStringResource(R.plurals.cartera_products_by_value, summary.products.size, summary.products.size))
                                 summary.products.sortedByDescending { it.valueMinor }.forEachIndexed { index, product ->
-                                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                     ProductRow(product, summary.currency, colors[index % colors.size]) { onOpenProduct(product.id) }
                                 }
                             }
@@ -253,15 +262,18 @@ internal fun PortfolioContent(
 
 @Composable
 private fun PortfolioMetrics(summary: com.mipatrimonio.app.data.sync.PortfolioSummary) {
+    val amountStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), style = MaterialTheme.typography.bodySmall)
-                Text(summary.total.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available), style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryText(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
+                val irr = summary.total.irr
+                if (irr == null) Text(stringResource(R.string.cartera_not_available), style = amountStyle)
+                else VariationText(irr.signum().toLong(), signedPercent(irr), style = amountStyle)
             }
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.cartera_realized), style = MaterialTheme.typography.bodySmall)
-                VariationBadge(summary.total.realizedMinor, MoneyMath.format(summary.total.realizedMinor, summary.currency))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryText(stringResource(R.string.cartera_realized))
+                VariationText(summary.total.realizedMinor, MoneyMath.format(summary.total.realizedMinor, summary.currency), style = amountStyle)
             }
         }
     }
@@ -269,30 +281,34 @@ private fun PortfolioMetrics(summary: com.mipatrimonio.app.data.sync.PortfolioSu
 
 @Composable
 private fun ProductRow(product: PortfolioProduct, currency: String, color: Color, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(4.dp).height(48.dp).background(color, RoundedCornerShape(4.dp))
-            .border(1.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(4.dp)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp).height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(color, RoundedCornerShape(3.dp)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(product.name, style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.cartera_portfolio_weight, percent(product.weight)), style = MaterialTheme.typography.bodySmall)
-            Text(product.type, style = MaterialTheme.typography.bodySmall)
+            SecondaryText(stringResource(R.string.cartera_type_and_weight, product.type, percent(product.weight)))
+            SecondaryText(stringResource(R.string.cartera_units_value, formatDecimal(product.units, UNIT_DECIMALS)))
+            SecondaryText(
+                if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)
+                else stringResource(R.string.cartera_contributed_value, MoneyMath.format(product.contributedMinor, currency)),
+            )
         }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            MoneyText(product.valueMinor, currency, style = MaterialTheme.typography.titleMedium)
-            if (product.hasUnknownContributed) {
-                Text(stringResource(R.string.cartera_without_contributed), style = MaterialTheme.typography.bodySmall)
-            } else {
-                val valueColor = when (product.gainMinor.compareTo(0L)) {
-                    1 -> MaterialTheme.colorScheme.primary
-                    -1 -> MaterialTheme.extras.expense
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Text(variationMoney(product.gainMinor, currency), color = valueColor, style = MaterialTheme.typography.bodySmall)
-                Text(variationPercent(product.returnRate), color = valueColor, style = MaterialTheme.typography.bodySmall)
+        // Sin peso: las cifras ocupan lo que necesitan y es el nombre el que pasa de línea.
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(MoneyMath.format(product.valueMinor, currency), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+            if (!product.hasUnknownContributed) {
+                VariationText(product.gainMinor, signedMoney(product.gainMinor, currency), textAlign = TextAlign.End)
+                VariationText(product.returnRate.signum().toLong(), signedPercent(product.returnRate), textAlign = TextAlign.End)
             }
         }
     }
+}
+
+@Composable
+private fun SecondaryText(text: String) {
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -336,7 +352,10 @@ fun PurchaseDialog(
     )
 }
 
-private fun percent(value: BigDecimal): String = value.multiply(BigDecimal(100)).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " %"
+private const val UNIT_DECIMALS = 8
+
+private fun percent(value: BigDecimal): String = formatDecimal(value.multiply(BigDecimal(100))) + " %"
+
 internal fun signedPercent(value: BigDecimal): String = when (value.signum()) {
     1 -> "+" + percent(value)
     -1 -> "−" + percent(value.abs())
@@ -351,9 +370,3 @@ internal fun variationPercent(value: BigDecimal): String = when (value.signum())
 
 internal fun signedMoney(amount: Long, currency: String): String =
     (if (amount > 0) "+" else "") + MoneyMath.format(amount, currency)
-
-private fun variationMoney(amount: Long, currency: String): String = when {
-    amount > 0 -> "▲ " + signedMoney(amount, currency)
-    amount < 0 -> "▼ " + signedMoney(amount, currency)
-    else -> signedMoney(amount, currency)
-}

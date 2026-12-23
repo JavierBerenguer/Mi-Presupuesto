@@ -2,7 +2,6 @@ package com.mipatrimonio.app.ui.common.charts
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,8 +68,6 @@ fun DonutChart(
         }
     }
     var selectedIndex by remember(positiveSlices) { mutableStateOf<Int?>(null) }
-    val surface = MaterialTheme.colorScheme.surface
-    val outline = MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = semanticModifier.fillMaxWidth(),
@@ -97,19 +93,6 @@ fun DonutChart(
                 positiveSlices.forEachIndexed { index, slice ->
                     val selected = selectedIndex == index
                     val width = strokeWidth + if (selected) selectedExtra else 0f
-                    val lighter = maxOf(slice.color.luminance(), surface.luminance())
-                    val darker = minOf(slice.color.luminance(), surface.luminance())
-                    if ((lighter + 0.05f) / (darker + 0.05f) < 3f) {
-                        drawArc(
-                            color = outline,
-                            startAngle = startAngle,
-                            sweepAngle = sweeps[index],
-                            useCenter = false,
-                            topLeft = arcTopLeft,
-                            size = arcSize,
-                            style = Stroke(width = width + 2.dp.toPx()),
-                        )
-                    }
                     drawArc(
                         color = slice.color,
                         startAngle = startAngle,
@@ -187,8 +170,7 @@ private fun DonutLegendItem(slice: DonutSlice, value: String, percentage: String
 private fun DonutCategoryMark(slice: DonutSlice, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(slice.color.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
         if (slice.iconKey == null) {
-            Box(Modifier.size(10.dp).background(slice.color, CircleShape)
-                .border(1.dp, MaterialTheme.colorScheme.onSurface, CircleShape))
+            Box(Modifier.size(10.dp).background(slice.color, CircleShape))
         } else {
             Icon(CategoryIcons.icon(slice.iconKey), contentDescription = null, tint = slice.color, modifier = Modifier.size(16.dp))
         }

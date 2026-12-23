@@ -49,6 +49,7 @@ import com.mipatrimonio.app.ui.components.VariationBadge
 import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
+import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
 import java.time.LocalDate
 
@@ -84,7 +85,7 @@ fun ProductDetailScreen(
                     ))
                 }
                 SectionCard {
-                    DetailRow(stringResource(R.string.cartera_units), product.units.stripTrailingZeros().toPlainString())
+                    DetailRow(stringResource(R.string.cartera_units), formatDecimal(product.units, 8))
                     DetailRow(stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
                         val formatted = MoneyMath.format(price, "EUR")
                         state.summary?.localMarketDates?.get(product.id)?.let { date ->

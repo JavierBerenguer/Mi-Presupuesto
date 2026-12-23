@@ -4,22 +4,44 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.mipatrimonio.app.R
 
-val DmSans = FontFamily(
-    Font(R.font.dm_sans, FontWeight.Normal),
-    Font(R.font.dm_sans, FontWeight.Medium),
-    Font(R.font.dm_sans, FontWeight.SemiBold),
-    Font(R.font.dm_sans, FontWeight.Bold),
+private fun dmSans(weight: FontWeight) =
+    Font(R.font.dm_sans, weight, variationSettings = FontVariation.Settings(weight, FontStyle.Normal, FontVariation.Setting("opsz", 14f)))
+
+/** Sin estos ajustes la fuente usa sus valores de fábrica: trazo de letra pequeña y formas decorativas. */
+private fun fraunces(weight: FontWeight, opticalSize: Float) = Font(
+    R.font.fraunces,
+    weight,
+    variationSettings = FontVariation.Settings(
+        weight,
+        FontStyle.Normal,
+        FontVariation.Setting("opsz", opticalSize),
+        FontVariation.Setting("SOFT", 0f),
+        FontVariation.Setting("WONK", 0f),
+    ),
 )
 
-val Fraunces = FontFamily(
-    Font(R.font.fraunces, FontWeight.Medium),
-    Font(R.font.fraunces, FontWeight.SemiBold),
-    Font(R.font.fraunces, FontWeight.Bold),
+val DmSans = FontFamily(
+    dmSans(FontWeight.Normal),
+    dmSans(FontWeight.Medium),
+    dmSans(FontWeight.SemiBold),
+    dmSans(FontWeight.Bold),
 )
+
+/** Títulos y cifras medianas. */
+val Fraunces = FontFamily(
+    fraunces(FontWeight.Medium, 22f),
+    fraunces(FontWeight.SemiBold, 22f),
+    fraunces(FontWeight.Bold, 22f),
+)
+
+/** Cifra principal de cada pantalla. */
+private val FrauncesDisplay = FontFamily(fraunces(FontWeight.SemiBold, 40f))
 
 val MiPatrimonioTypography = Typography(
     displayLarge = TextStyle(fontFamily = Fraunces, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 34.sp),
@@ -38,7 +60,7 @@ val MiPatrimonioTypography = Typography(
 )
 
 val LargeAmountStyle = TextStyle(
-    fontFamily = Fraunces,
+    fontFamily = FrauncesDisplay,
     fontWeight = FontWeight.SemiBold,
     fontSize = 40.sp,
     lineHeight = 46.sp,

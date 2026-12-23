@@ -9,7 +9,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +49,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -69,7 +70,6 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.theme.LargeAmountStyle
-import com.mipatrimonio.app.ui.theme.Fraunces
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.theme.extras
 
@@ -209,7 +209,7 @@ fun SectionCard(
         colors = CardDefaults.cardColors(containerColor, contentColor),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            title?.let { Text(it, style = MaterialTheme.typography.titleLarge.copy(fontFamily = Fraunces, fontSize = 18.sp)) }
+            title?.let { Text(it, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)) }
             content()
         }
     }
@@ -246,36 +246,63 @@ fun SegmentedControl(
     selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Row(
+    Box(
         modifier
-            .horizontalScroll(rememberScrollState())
+            .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(unselectedContainerColor)
+            .horizontalScroll(rememberScrollState())
             .padding(4.dp)
             .selectableGroup(),
+        propagateMinConstraints = true,
     ) {
-        options.forEachIndexed { index, option ->
-            val selected = index == selectedIndex
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(if (selected) selectedContainerColor else unselectedContainerColor)
-                    .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small) else Modifier)
-                    .selectable(selected, role = Role.Tab, onClick = { onSelected(index) })
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    option,
-                    color = if (selected) selectedContentColor else unselectedContentColor,
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                )
+        FillingRow {
+            options.forEachIndexed { index, option ->
+                val selected = index == selectedIndex
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(OptionShape)
+                        .background(if (selected) selectedContainerColor else unselectedContainerColor)
+                        .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, OptionShape) else Modifier)
+                        .selectable(selected, role = Role.Tab, onClick = { onSelected(index) })
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        option,
+                        color = if (selected) selectedContentColor else unselectedContentColor,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
+}
+
+private val OptionShape = RoundedCornerShape(10.dp)
+
+/** Fila que reparte por igual el ancho sobrante entre sus elementos; si no caben, conserva su tamaño natural. */
+@Composable
+private fun FillingRow(content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val extra = (constraints.minWidth - natural.sum()).coerceAtLeast(0) / measurables.size.coerceAtLeast(1)
+        val placeables = measurables.mapIndexed { index, item -> item.measure(Constraints.fixedWidth(natural[index] + extra)) }
+        layout(placeables.sumOf { it.width }.coerceAtLeast(constraints.minWidth), placeables.maxOfOrNull { it.height } ?: 0) {
+            var x = 0
+            placeables.forEach { it.placeRelative(x, 0); x += it.width }
+        }
+    }
+}
+
+@Composable
+fun variationColor(value: Long): Color = when {
+    value > 0 -> MaterialTheme.colorScheme.primary
+    value < 0 -> MaterialTheme.extras.expense
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 @Composable
@@ -284,24 +311,37 @@ fun VariationBadge(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val color = when {
-        value > 0 -> scheme.primary
-        value < 0 -> MaterialTheme.extras.expense
-        else -> scheme.onSurfaceVariant
-    }
+    val color = variationColor(value)
     val background = when {
-        value > 0 -> scheme.primaryContainer
+        value > 0 -> MaterialTheme.colorScheme.primaryContainer
         value < 0 -> color.copy(alpha = 0.15f)
-        else -> scheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.surfaceVariant
     }
-    val prefix = when {
-        value > 0 -> if (text.startsWith("+")) "▲ " else "▲ +"
-        value < 0 -> if (text.startsWith("-") || text.startsWith("−")) "▼ " else "▼ −"
-        else -> ""
-    }
-    Text(prefix + text, modifier.clip(CircleShape).background(background).padding(horizontal = 12.dp, vertical = 5.dp),
-        color = color, style = MaterialTheme.typography.labelLarge)
+    Text(
+        withVariationSign(value, text),
+        modifier.clip(CircleShape).background(background).padding(horizontal = 12.dp, vertical = 5.dp),
+        color = color,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+/** Variación sin píldora, para filas y tarjetas pequeñas. */
+@Composable
+fun VariationText(
+    value: Long,
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    textAlign: TextAlign? = null,
+) {
+    Text(withVariationSign(value, text), modifier, color = variationColor(value), style = style, textAlign = textAlign)
+}
+
+/** Antepone flecha y signo según [value]; con cero, el texto queda igual. */
+internal fun withVariationSign(value: Long, text: String): String = when {
+    value > 0 -> if (text.startsWith("+")) "▲ $text" else "▲ +$text"
+    value < 0 -> if (text.startsWith("-") || text.startsWith("−")) "▼ $text" else "▼ −$text"
+    else -> text
 }
 
 @Composable
@@ -331,38 +371,41 @@ fun BottomNavBar(
 ) {
     Surface(modifier.fillMaxWidth().heightIn(min = 72.dp), color = containerColor) {
         val borderColor = MaterialTheme.colorScheme.outline
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-            .selectableGroup()
-            .drawBehind { drawLine(borderColor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }) {
+        Row(
+            Modifier.fillMaxWidth()
+                .selectableGroup()
+                .drawBehind { drawLine(borderColor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) },
+        ) {
             Destino.principales.forEach { destination ->
                 val isSelected = destination == selected
+                val color = if (isSelected) activeColor else inactiveColor
                 Column(
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
                         .heightIn(min = 72.dp)
                         .selectable(isSelected, role = Role.Tab, onClick = { onSelected(destination) })
                         .padding(horizontal = 2.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Box(Modifier.size(54.dp, 30.dp).clip(CircleShape)
-                        .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
-                        contentAlignment = Alignment.Center) {
-                    Icon(
-                        destination.icono,
-                        contentDescription = null,
-                        tint = if (isSelected) activeColor else inactiveColor,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Box(
+                        Modifier.size(54.dp, 30.dp).clip(CircleShape)
+                            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(destination.icono, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                     }
-                    Text(
+                    // Con letra grande el nombre se ajusta al hueco en vez de partirse.
+                    BasicText(
                         androidx.compose.ui.res.stringResource(destination.titulo),
-                        color = if (isSelected) activeColor else inactiveColor,
-                        fontSize = 11.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = color,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.5.sp, stepSize = 0.5.sp),
                     )
                 }
             }
