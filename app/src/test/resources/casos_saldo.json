@@ -1,0 +1,429 @@
+[
+  {
+    "id": "uso-app-completo",
+    "hoy": "2026-01-10",
+    "cuenta": {
+      "id": "c1",
+      "moneda": "EUR",
+      "saldo_inicial": "100.00",
+      "uso_app": true
+    },
+    "apuntes": [
+      {
+        "id": "a1",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "10.00",
+        "fecha": "2026-01-01"
+      },
+      {
+        "id": "a2",
+        "cuenta_id": "c1",
+        "tipo": "GASTO",
+        "importe": "2.50",
+        "fecha": "2026-01-10"
+      },
+      {
+        "id": "a3",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "90.00",
+        "fecha": "2026-01-11"
+      },
+      {
+        "id": "a4",
+        "cuenta_id": "c1",
+        "tipo": "INGRESO",
+        "importe": "90.00",
+        "fecha": "2026-01-02",
+        "deleted_at": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "transferencias": [
+      {
+        "id": "t1",
+        "cuenta_origen_id": "otra",
+        "importe_origen": "5.00",
+        "cuenta_destino_id": "c1",
+        "importe_destino": "5.00",
+        "fecha": "2026-01-03"
+      },
+      {
+        "id": "t2",
+        "cuenta_origen_id": "c1",
+        "importe_origen": "3.00",
+        "cuenta_destino_id": "otra",
+        "importe_destino": "3.00",
+        "fecha": "2026-01-04"
+      },
+      {
+        "id": "t3",
+        "cuenta_origen_id": "c1",
+        "importe_origen": "100.00",
+        "cuenta_destino_id": "otra",
+        "importe_destino": "100.00",
+        "fecha": "2026-01-11"
+      }
+    ],
+    "movimientos": [
+      {
+        "id": "m1",
+        "cuenta_id": "c1",
+        "tipo": "compra",
+        "importe": "4.00",
+        "fecha": "2026-01-05",
+        "comision": "9.99",
+        "retencion": "8.88"
+      },
+      {
+        "id": "m2",
+        "cuenta_id": "c1",
+        "tipo": "venta",
+        "importe": "1.00",
+        "fecha": "2026-01-06",
+        "comision": "9.99",
+        "retencion": "8.88"
+      },
+      {
+        "id": "m3",
+        "cuenta_id": "c1",
+        "tipo": "dividendo",
+        "importe": "0.50",
+        "fecha": "2026-01-07",
+        "comision": "9.99",
+        "retencion": "8.88"
+      },
+      {
+        "id": "m4",
+        "cuenta_id": "c1",
+        "tipo": "comision",
+        "importe": "0.25",
+        "fecha": "2026-01-08",
+        "comision": "9.99",
+        "retencion": "8.88"
+      },
+      {
+        "id": "m5",
+        "cuenta_id": "c1",
+        "tipo": "traspaso",
+        "importe": "100.00",
+        "fecha": "2026-01-09"
+      },
+      {
+        "id": "m6",
+        "cuenta_id": "otra",
+        "tipo": "venta",
+        "importe": "100.00",
+        "fecha": "2026-01-09"
+      }
+    ],
+    "saldos_cuenta": [],
+    "esperado": "106.75",
+    "nombre": "Uso en app con apuntes, transferencias e inversión"
+  },
+  {
+    "id": "decimal-exacto",
+    "hoy": "2026-02-02",
+    "cuenta": {
+      "id": "c2",
+      "moneda": "EUR",
+      "saldo_inicial": "0.00",
+      "uso_app": true
+    },
+    "apuntes": [
+      {
+        "id": "a1",
+        "cuenta_id": "c2",
+        "tipo": "INGRESO",
+        "importe": "0.10",
+        "fecha": "2026-02-01"
+      },
+      {
+        "id": "a2",
+        "cuenta_id": "c2",
+        "tipo": "INGRESO",
+        "importe": "0.20",
+        "fecha": "2026-02-02"
+      }
+    ],
+    "transferencias": [],
+    "movimientos": [],
+    "saldos_cuenta": [],
+    "esperado": "0.30",
+    "nombre": "Suma decimal exacta"
+  },
+  {
+    "id": "sin-uso-sin-saldo",
+    "hoy": "2026-03-10",
+    "cuenta": {
+      "id": "c3",
+      "moneda": "EUR",
+      "saldo_inicial": "-10.00",
+      "uso_app": false
+    },
+    "apuntes": [
+      {
+        "id": "a1",
+        "cuenta_id": "c3",
+        "tipo": "INGRESO",
+        "importe": "99.00",
+        "fecha": "2026-03-01"
+      }
+    ],
+    "transferencias": [],
+    "movimientos": [
+      {
+        "id": "m1",
+        "cuenta_id": "c3",
+        "tipo": "compra",
+        "importe": "2.00",
+        "fecha": "2026-03-01"
+      },
+      {
+        "id": "m2",
+        "cuenta_id": "c3",
+        "tipo": "venta",
+        "importe": "5.00",
+        "fecha": "2026-03-02"
+      }
+    ],
+    "saldos_cuenta": [],
+    "esperado": "-7.00",
+    "nombre": "Sin uso, saldo inicial negativo"
+  },
+  {
+    "id": "sin-uso-dos-saldos-mismo-dia",
+    "hoy": "2026-04-10",
+    "cuenta": {
+      "id": "c4",
+      "moneda": "EUR",
+      "saldo_inicial": "0.00",
+      "uso_app": false
+    },
+    "apuntes": [],
+    "transferencias": [],
+    "movimientos": [
+      {
+        "id": "m1",
+        "cuenta_id": "c4",
+        "tipo": "venta",
+        "importe": "3.00",
+        "fecha": "2026-04-09"
+      },
+      {
+        "id": "m2",
+        "cuenta_id": "c4",
+        "tipo": "dividendo",
+        "importe": "2.00",
+        "fecha": "2026-04-10"
+      }
+    ],
+    "saldos_cuenta": [
+      {
+        "id": "s1",
+        "cuenta_id": "c4",
+        "fecha": "2026-04-08",
+        "saldo": "20.00",
+        "updated_at": "2026-04-08T09:00:00Z"
+      },
+      {
+        "id": "s2",
+        "cuenta_id": "c4",
+        "fecha": "2026-04-09",
+        "saldo": "30.00",
+        "updated_at": "2026-04-09T09:00:00Z"
+      },
+      {
+        "id": "s3",
+        "cuenta_id": "c4",
+        "fecha": "2026-04-09",
+        "saldo": "40.00",
+        "updated_at": "2026-04-09T10:00:00Z"
+      }
+    ],
+    "esperado": "42.00",
+    "nombre": "Dos saldos anotados el mismo día"
+  },
+  {
+    "id": "divisa-extranjera",
+    "hoy": "2026-05-01",
+    "cuenta": {
+      "id": "c5",
+      "moneda": "USD",
+      "saldo_inicial": "10.00",
+      "uso_app": true
+    },
+    "apuntes": [],
+    "transferencias": [],
+    "movimientos": [
+      {
+        "id": "m1",
+        "cuenta_id": "c5",
+        "tipo": "venta",
+        "importe": "99.00",
+        "fecha": "2026-05-01"
+      }
+    ],
+    "saldos_cuenta": [],
+    "esperado": "10.00",
+    "nombre": "Movimiento de inversión en USD"
+  },
+  {
+    "id": "sin-uso-saldo-anotado",
+    "nombre": "Saldo anotado, solo inversión posterior",
+    "hoy": "2026-06-10",
+    "cuenta": {
+      "id": "c6",
+      "moneda": "EUR",
+      "saldo_inicial": "20.00",
+      "uso_app": false
+    },
+    "apuntes": [],
+    "transferencias": [],
+    "movimientos": [
+      {
+        "id": "m1",
+        "cuenta_id": "c6",
+        "fecha": "2026-06-09",
+        "tipo": "venta",
+        "importe": "100.00"
+      },
+      {
+        "id": "m2",
+        "cuenta_id": "c6",
+        "fecha": "2026-06-10",
+        "tipo": "compra",
+        "importe": "2.00",
+        "comision": "1.00",
+        "retencion": "1.00"
+      }
+    ],
+    "saldos_cuenta": [
+      {
+        "id": "s1",
+        "cuenta_id": "c6",
+        "fecha": "2026-06-08",
+        "saldo": "30.00",
+        "updated_at": "2026-06-08T10:00:00Z"
+      },
+      {
+        "id": "s2",
+        "cuenta_id": "c6",
+        "fecha": "2026-06-09",
+        "saldo": "25.00",
+        "updated_at": "2026-06-09T10:00:00Z"
+      }
+    ],
+    "esperado": "23.00"
+  },
+  {
+    "id": "apuntes-agrupados",
+    "nombre": "Todos los apuntes agrupados cuentan",
+    "hoy": "2026-07-01",
+    "cuenta": {
+      "id": "c7",
+      "moneda": "EUR",
+      "saldo_inicial": "0.00",
+      "uso_app": true
+    },
+    "apuntes": [
+      {
+        "id": "a1",
+        "cuenta_id": "c7",
+        "fecha": "2026-07-01",
+        "tipo": "INGRESO",
+        "importe": "1.00",
+        "grupo_id": "g"
+      },
+      {
+        "id": "a2",
+        "cuenta_id": "c7",
+        "fecha": "2026-07-01",
+        "tipo": "INGRESO",
+        "importe": "2.00",
+        "grupo_id": "g"
+      }
+    ],
+    "transferencias": [],
+    "movimientos": [],
+    "saldos_cuenta": [],
+    "esperado": "3.00"
+  },
+  {
+    "id": "transferencia-propia",
+    "nombre": "Transferencia propia entre cuentas",
+    "hoy": "2026-08-01",
+    "cuenta": {
+      "id": "c8",
+      "moneda": "EUR",
+      "saldo_inicial": "5.00",
+      "uso_app": true
+    },
+    "apuntes": [],
+    "transferencias": [
+      {
+        "id": "t1",
+        "cuenta_origen_id": "c8",
+        "cuenta_destino_id": "otra",
+        "importe_origen": "3.00",
+        "importe_destino": "3.00",
+        "fecha": "2026-08-01"
+      },
+      {
+        "id": "t2",
+        "cuenta_origen_id": "otra",
+        "cuenta_destino_id": "c8",
+        "importe_origen": "50.00",
+        "importe_destino": "50.00",
+        "fecha": "2026-08-02"
+      }
+    ],
+    "movimientos": [],
+    "saldos_cuenta": [],
+    "esperado": "2.00"
+  },
+  {
+    "id": "borrados",
+    "nombre": "Filas borradas no cuentan",
+    "hoy": "2026-09-01",
+    "cuenta": {
+      "id": "c9",
+      "moneda": "EUR",
+      "saldo_inicial": "7.00",
+      "uso_app": true
+    },
+    "apuntes": [
+      {
+        "id": "a",
+        "cuenta_id": "c9",
+        "tipo": "INGRESO",
+        "importe": "5.00",
+        "fecha": "2026-09-01",
+        "deleted_at": "2026-09-02T00:00:00Z"
+      }
+    ],
+    "transferencias": [
+      {
+        "id": "t",
+        "cuenta_origen_id": "c9",
+        "cuenta_destino_id": "otra",
+        "importe_origen": "2.00",
+        "importe_destino": "2.00",
+        "fecha": "2026-09-01",
+        "deleted_at": "2026-09-02T00:00:00Z"
+      }
+    ],
+    "movimientos": [
+      {
+        "id": "m",
+        "cuenta_id": "c9",
+        "tipo": "compra",
+        "importe": "3.00",
+        "fecha": "2026-09-01",
+        "deleted_at": "2026-09-02T00:00:00Z"
+      }
+    ],
+    "saldos_cuenta": [],
+    "esperado": "7.00"
+  }
+]
