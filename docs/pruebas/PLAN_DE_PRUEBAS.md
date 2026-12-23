@@ -3,8 +3,9 @@
 Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo ya probado se quita. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones actuales:**
-- **App:** v1.21.0, versión de prueba (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.21.0), aún sin fusionar en `main`. La última verificada es la v1.20.1.
-- **Web:** rama `claude/supabase`, ya puesta en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Ciérrala y ábrela con `Iniciar.bat`.
+- **App:** v1.22.0, versión de prueba (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.22.0), aún sin fusionar en `main`. La última verificada es la v1.20.1.
+- **Web:** `main`, ya puesta en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Ciérrala y ábrela con `Iniciar.bat`.
+- **Por dónde empezar:** AG, AH y AI (aspecto nuevo de la app) y AE13 a AE19 (aspecto nuevo de la web).
 
 *El 02/11 Claude y Codex pasaron lo que no escribe en la nube (informes T-113 del escritorio y T-114 del móvil) y se quitó lo comprobado. Lo que queda escribe en la nube, necesita notificaciones reales de TR o tus datos reales en el móvil.*
 
@@ -134,7 +135,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] U1. **Mis datos › Saldos y valores › Apollo › + Anotar:** fecha nueva (p. ej. 01/03/2026), valor y aportado. Se guarda sin el aviso «Las cuentas publicadas por el móvil son de solo lectura…» y aparece en la tabla y en la curva de Apollo.
 - [ ] U2. «Anotar todos de una vez» con dos o más productos manuales también guarda sin el aviso.
 
-## V. Importar Neverless en el móvil (T-158, con la próxima versión)
+## V. Importar Neverless en el móvil (T-158, app v1.22.0)
 *Requisitos:* sesión de sincronización activa y conexión. Sustituye a «Enviar extracto de Neverless».
 - [ ] V1. **Más › Importar Neverless** está donde antes ponía «Enviar extracto de Neverless», que ya no aparece.
 - [ ] V2. Elige un archivo que no sea de Neverless (p. ej. el CSV de TR): dice «Este archivo no parece un extracto de Neverless» y no guarda nada.
@@ -226,8 +227,12 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AE13. Recorre la web en claro y en oscuro (botón **Tema**): todo se lee bien y las cifras son las de antes.
 - [ ] AE14. Abre la web en el móvil: nada se sale de la pantalla y los botones se pulsan sin dificultad.
 - [ ] AE15. **Copias y exportar › Descargar la web**: el archivo se abre con los colores nuevos.
+- [ ] AE16. **Inversiones › Cartera** (T-162): las pestañas son Todas, Trade Republic, Neverless y Equito. Al cambiar, cambian el valor, la curva, la composición y las posiciones; las tres suman lo de Todas.
+- [ ] AE17. **Cartera › Comparar**: tu rentabilidad junto a la del MSCI World, con los puntos de diferencia, en varios periodos.
+- [ ] AE18. **Cartera › Composición y Posiciones**: cuadrados y anillo, Productos y Tipos, ordenar, buscar y **Exportar** (el archivo se abre bien en Excel).
+- [ ] AE19. Abre un producto y pulsa **atrás** en el navegador: vuelves a la lista tal como estaba. Desde el menú **⋮** puedes añadirle una operación o editarlo.
 
-## AF. Presupuestos en neto y selector de categorías (T-154, con la próxima versión)
+## AF. Presupuestos en neto y selector de categorías (T-154, app v1.22.0)
 
 - [ ] AF1. Presupuesto de una categoría con un gasto y un ingreso en el mes (por ejemplo, estudios): lo gastado es el gasto menos el ingreso, y es la misma cifra en la lista, en el detalle y en la web.
 - [ ] AF2. Presupuesto con solo **Inversiones › Compra**: suma tus compras del mes.
@@ -235,7 +240,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AF4. Al elegir categorías, marca una principal entera, quita una subcategoría y busca otra. Con el teclado abierto, los botones quedan pegados a él, sin hueco.
 - [ ] AF5. **Duplicar** abre el formulario con la copia; no se crea hasta que guardas.
 
-## AG. Aspecto nuevo de la app: Inicio e Inversiones (T-160, con la próxima versión)
+## AG. Aspecto nuevo de la app: Inicio e Inversiones (T-160, app v1.22.0)
 
 - [ ] AG1. Recorre **Inicio** e **Inversiones** en claro y en oscuro (Más › Ajustes): todo se lee bien y las cifras son las de antes.
 - [ ] AG2. En los gráficos de evolución, pulsa y arrastra: sale el importe de cada fecha. El eje ya no empieza en cero, para que se note la evolución.
@@ -243,6 +248,21 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AG4. Pulsa el **ojo** en Inicio: no queda ningún importe a la vista.
 - [ ] AG5. Abre un formulario de apunte y uno de operación: los selectores (Gasto, Ingreso… y Compra, Venta…) se ven enteros y marcan la opción elegida.
 - [ ] AG6. Con la letra del teléfono en grande, ninguna cifra sale cortada.
+
+## AH. Aspecto nuevo de la app: Presupuestos e importar (T-161, app v1.22.0)
+
+- [ ] AH1. **Presupuesto**, en claro y en oscuro: la lista y el detalle se leen bien, y lo gastado y el límite son los de antes.
+- [ ] AH2. En el detalle, «Meses anteriores» enseña cada periodo, y con muchos movimientos **Ver más** los va añadiendo.
+- [ ] AH3. **Importar Trade Republic** e **Importar Neverless**: antes de guardar ves cuántas operaciones son nuevas, cuáles ya estaban y cuáles se omiten y por qué.
+- [ ] AH4. Con los importes ocultos (el **ojo** de Inicio), en esas pantallas tampoco sale ninguno.
+
+## AI. Carteras, importar y exportar en Inversiones (T-163, app v1.22.0)
+*Requisito:* abre antes la web nueva una vez, con conexión, y luego sincroniza el móvil: las carteras las publica la web.
+
+- [ ] AI1. En **Inversiones** aparecen Todas, Trade Republic, Neverless y Equito. Al elegir una cambian el valor, la curva, la TIR, la composición y las posiciones, con las mismas cifras que la web.
+- [ ] AI2. Cada producto tiene el mismo color en todas las pestañas.
+- [ ] AI3. En **Posiciones**, el botón de importar abre Trade Republic o Neverless.
+- [ ] AI4. En **Posiciones**, el de exportar guarda un archivo con lo que estás viendo; se abre bien en Excel.
 
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*
