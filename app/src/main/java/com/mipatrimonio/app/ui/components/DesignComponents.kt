@@ -1,6 +1,8 @@
 package com.mipatrimonio.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +25,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -33,15 +38,27 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -65,6 +83,17 @@ import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.theme.extras
 
 enum class AmountKind { INCOME, EXPENSE, NEUTRAL }
+
+@Composable
+fun MainAmount(text: String, modifier: Modifier = Modifier) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = LargeAmountStyle.copy(color = LocalContentColor.current),
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 40.sp, stepSize = 1.sp),
+    )
+}
 
 @Composable
 fun SecondaryTopBar(
@@ -127,7 +156,6 @@ fun AmountText(
         modifier = modifier,
         color = color,
         style = style.copy(fontFeatureSettings = "tnum"),
-        maxLines = 1,
     )
 }
 
@@ -186,11 +214,12 @@ fun SectionCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(containerColor, contentColor),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            title?.let { Text(it, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)) }
             content()
         }
     }
@@ -222,79 +251,135 @@ fun SegmentedControl(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    unselectedContainerColor: Color = MaterialTheme.extras.surfaceVariant,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    unselectedContainerColor: Color = MaterialTheme.extras.track,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Row(
+    val scroll = rememberScrollState()
+    var selectedCenter by remember { mutableIntStateOf(0) }
+    // Si no caben todas, la elegida queda siempre a la vista.
+    LaunchedEffect(selectedCenter, scroll.maxValue) { scroll.scrollTo(selectedCenter - scroll.viewportSize / 2) }
+    Box(
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(unselectedContainerColor)
+            .horizontalScroll(scroll)
             .padding(4.dp)
             .selectableGroup(),
+        propagateMinConstraints = true,
     ) {
-        options.forEachIndexed { index, option ->
-            val selected = index == selectedIndex
-            Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(if (selected) selectedContainerColor else unselectedContainerColor)
-                    .selectable(selected, role = Role.Tab, onClick = { onSelected(index) })
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    option,
-                    color = if (selected) selectedContentColor else unselectedContentColor,
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        FillingRow {
+            options.forEachIndexed { index, option ->
+                val selected = index == selectedIndex
+                Box(
+                    Modifier
+                        .then(
+                            if (selected) Modifier.onPlaced { selectedCenter = (it.positionInParent().x + it.size.width / 2f).toInt() }
+                            else Modifier,
+                        )
+                        .heightIn(min = 48.dp)
+                        .clip(OptionShape)
+                        .background(if (selected) selectedContainerColor else unselectedContainerColor)
+                        .then(if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, OptionShape) else Modifier)
+                        .selectable(selected, role = Role.Tab, onClick = { onSelected(index) })
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        option,
+                        color = if (selected) selectedContentColor else unselectedContentColor,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
 }
 
+private val OptionShape = RoundedCornerShape(10.dp)
+
+/** Fila que reparte por igual el ancho sobrante entre sus elementos; si no caben, conserva su tamaño natural. */
 @Composable
-fun PillTabs(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    selectedContainerColor: Color = MaterialTheme.colorScheme.primary,
-    unselectedContainerColor: Color = MaterialTheme.extras.chipBackground,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
-    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    Row(
-        modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        options.forEachIndexed { index, option ->
-            val selected = index == selectedIndex
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .background(if (selected) selectedContainerColor else unselectedContainerColor)
-                    .selectable(selected, role = Role.Tab, onClick = { onSelected(index) })
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    option,
-                    color = if (selected) selectedContentColor else unselectedContentColor,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+private fun FillingRow(content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val extra = (constraints.minWidth - natural.sum()).coerceAtLeast(0) / measurables.size.coerceAtLeast(1)
+        val placeables = measurables.mapIndexed { index, item -> item.measure(Constraints.fixedWidth(natural[index] + extra)) }
+        layout(placeables.sumOf { it.width }.coerceAtLeast(constraints.minWidth), placeables.maxOfOrNull { it.height } ?: 0) {
+            var x = 0
+            placeables.forEach { it.placeRelative(x, 0); x += it.width }
         }
     }
 }
+
+@Composable
+fun variationColor(value: Long): Color = when {
+    value > 0 -> MaterialTheme.colorScheme.primary
+    value < 0 -> MaterialTheme.extras.expense
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@Composable
+fun VariationBadge(
+    value: Long,
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val color = variationColor(value)
+    val background = when {
+        value > 0 -> MaterialTheme.colorScheme.primaryContainer
+        value < 0 -> color.copy(alpha = 0.15f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    Text(
+        withVariationSign(value, text),
+        modifier.clip(CircleShape).background(background).padding(horizontal = 12.dp, vertical = 5.dp),
+        color = color,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+/** Variación sin píldora, para filas y tarjetas pequeñas. */
+@Composable
+fun VariationText(
+    value: Long,
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    textAlign: TextAlign? = null,
+) {
+    Text(withVariationSign(value, text), modifier, color = variationColor(value), style = style, textAlign = textAlign)
+}
+
+/** Antepone flecha y signo según [value]; con cero, el texto queda igual. */
+internal fun withVariationSign(value: Long, text: String): String = when {
+    value > 0 -> if (text.startsWith("+")) "▲ $text" else "▲ +$text"
+    value < 0 -> "▼ −" + text.removePrefix("-").removePrefix("−")
+    else -> text
+}
+
+@Composable
+fun RoundHeaderButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(48.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+    ) {
+        content()
+    }
+}
+
+/** Ancho de «Presupuesto» en negrita, medido en tamaños de letra. */
+private const val LONGEST_LABEL_WIDTHS = 6.6f
 
 @Composable
 fun BottomNavBar(
@@ -305,34 +390,44 @@ fun BottomNavBar(
     activeColor: Color = MaterialTheme.colorScheme.primary,
     inactiveColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Surface(modifier.fillMaxWidth().height(72.dp), color = containerColor) {
-        Row(Modifier.fillMaxSize().selectableGroup()) {
+    Surface(modifier.fillMaxWidth().heightIn(min = 72.dp), color = containerColor) {
+        val borderColor = MaterialTheme.colorScheme.outline
+        // Un mismo tamaño para los cinco nombres, limitado para que «Presupuesto» quepa en su quinta parte de pantalla.
+        val fitting = (LocalConfiguration.current.screenWidthDp / Destino.principales.size / LONGEST_LABEL_WIDTHS).dp
+        val labelSize = with(LocalDensity.current) { minOf(11.sp.toPx(), fitting.toPx()).toSp() }
+        Row(
+            Modifier.fillMaxWidth()
+                .selectableGroup()
+                .drawBehind { drawLine(borderColor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) },
+        ) {
             Destino.principales.forEach { destination ->
                 val isSelected = destination == selected
+                val color = if (isSelected) activeColor else inactiveColor
                 Column(
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .heightIn(min = 72.dp)
                         .selectable(isSelected, role = Role.Tab, onClick = { onSelected(destination) })
-                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                        .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(
-                        destination.icono,
-                        contentDescription = null,
-                        tint = if (isSelected) activeColor else inactiveColor,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Box(
+                        Modifier.size(54.dp, 30.dp).clip(CircleShape)
+                            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(destination.icono, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+                    }
                     Text(
                         androidx.compose.ui.res.stringResource(destination.titulo),
-                        color = if (isSelected) activeColor else inactiveColor,
-                        fontSize = 11.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        color = color,
+                        fontSize = labelSize,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall,
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -388,7 +483,8 @@ fun AddFab(
     Box(modifier.fillMaxSize()) {
         FloatingActionButton(
             onClick = onClick,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = bottomPadding).size(56.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = bottomPadding).size(60.dp),
+            shape = RoundedCornerShape(20.dp),
             containerColor = containerColor,
             contentColor = contentColor,
         ) {
@@ -405,7 +501,7 @@ private fun ComponentsDarkPreview() {
             TransactionRow(Icons.Default.ShoppingBag, "Supermercado", "Hoy · Alimentación", 4250, "EUR", AmountKind.EXPENSE)
             SectionCard(title = "Presupuesto mensual") { ProgressBar(0.64f) }
             SegmentedControl(listOf("Mes", "Tres meses", "Año"), 0, {})
-            PillTabs(listOf("Todos", "Gastos", "Ingresos"), 1, {})
+            SegmentedControl(listOf("Todos", "Gastos", "Ingresos"), 1, {})
             Sparkline(listOf(2f, 4f, 3f, 7f, 6f), "Evolución de ejemplo", Modifier.fillMaxWidth().height(72.dp))
         }
     }
@@ -453,8 +549,8 @@ private fun SegmentedControlDarkPreview() = MiPatrimonioTheme {
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)
 @Composable
-private fun PillTabsDarkPreview() = MiPatrimonioTheme {
-    PillTabs(listOf("Todos", "Gastos"), 0, {}, Modifier.padding(16.dp))
+private fun SegmentedControlShortOptionsPreview() = MiPatrimonioTheme {
+    SegmentedControl(listOf("Todos", "Gastos"), 0, {}, Modifier.padding(16.dp))
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)

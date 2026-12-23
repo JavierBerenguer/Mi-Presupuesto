@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +44,13 @@ import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.MoneyText
-import com.mipatrimonio.app.ui.common.SectionCard
+import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.VariationBadge
+import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
+import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
-import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 
 @Composable
@@ -73,9 +76,16 @@ fun ProductDetailScreen(
         ) {
             item {
                 Text(product.name, style = MaterialTheme.typography.headlineSmall)
+                MainAmount(MoneyMath.format(product.valueMinor, state.summary?.currency ?: "EUR"))
+                if (!product.hasUnknownContributed) {
+                    VariationBadge(product.gainMinor, stringResource(
+                        R.string.cartera_gain_pair,
+                        signedMoney(product.gainMinor, state.summary?.currency ?: "EUR"),
+                        signedPercent(product.returnRate),
+                    ))
+                }
                 SectionCard {
-                    DetailRow(stringResource(R.string.cartera_value), MoneyMath.format(product.valueMinor, state.summary?.currency ?: "EUR"))
-                    DetailRow(stringResource(R.string.cartera_units), product.units.stripTrailingZeros().toPlainString())
+                    DetailRow(stringResource(R.string.cartera_units), formatDecimal(product.units, 8))
                     DetailRow(stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
                         val formatted = MoneyMath.format(price, "EUR")
                         state.summary?.localMarketDates?.get(product.id)?.let { date ->
@@ -83,12 +93,10 @@ fun ProductDetailScreen(
                         } ?: formatted
                     } ?: stringResource(R.string.cartera_not_available))
                     DetailRow(stringResource(R.string.cartera_contributed), if (product.hasUnknownContributed) stringResource(R.string.cartera_contributed_unknown) else MoneyMath.format(product.contributedMinor, "EUR"))
-                    DetailRow(
-                        stringResource(R.string.cartera_gain),
-                        if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)
-                        else MoneyMath.format(product.gainMinor, "EUR") + " · " + percentage(product.returnRate),
+                    if (product.hasUnknownContributed) DetailRow(
+                        stringResource(R.string.cartera_gain), stringResource(R.string.cartera_without_contributed),
                     )
-                    DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::percentage) ?: stringResource(R.string.cartera_not_available))
+                    DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
                 Text(stringResource(R.string.cartera_movements), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
             }
@@ -104,7 +112,10 @@ fun ProductDetailScreen(
             onClick = { buying = true },
             icon = { Icon(Icons.Filled.Add, stringResource(R.string.cartera_register_purchase)) },
             text = { Text(stringResource(R.string.cartera_register_purchase)) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).heightIn(min = 60.dp),
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
         )
     }
     if (buying) InvestmentMovementDialog(
@@ -128,9 +139,11 @@ fun ProductDetailScreen(
         )
     }
 }
-
 @Composable private fun DetailRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f))
+        Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
 }
 
 @Composable
@@ -190,5 +203,3 @@ private fun MovementEditDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
-
-private fun percentage(value: BigDecimal): String = value.multiply(BigDecimal(100)).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " %"

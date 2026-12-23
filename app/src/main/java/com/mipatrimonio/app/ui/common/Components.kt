@@ -5,12 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.ui.theme.extras
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -49,9 +50,9 @@ import java.util.Locale
 
 /** Colores semánticos de importes (legibles en oscuro y claro). */
 object MoneyColors {
-    val positive = Color(0xFF2EBD85)
-    val negative = Color(0xFFE5645A)
-    val warning = Color(0xFFE6A23C)
+    val positive: Color @Composable get() = MaterialTheme.colorScheme.primary
+    val negative: Color @Composable get() = MaterialTheme.extras.expense
+    val warning: Color @Composable get() = MaterialTheme.extras.chartAccent
 }
 
 fun formatDate(date: LocalDate): String =
@@ -79,20 +80,8 @@ fun EmptyState(
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Text(message, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         if (actionLabel != null && onAction != null) {
-            Button(onClick = onAction, modifier = Modifier.padding(top = 16.dp)) { Text(actionLabel) }
-        }
-    }
-}
-
-@Composable
-fun SectionCard(modifier: Modifier = Modifier, title: String? = null, content: @Composable () -> Unit) {
-    Card(
-        modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+            Button(onClick = onAction, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp)) { Text(actionLabel) }
         }
     }
 }

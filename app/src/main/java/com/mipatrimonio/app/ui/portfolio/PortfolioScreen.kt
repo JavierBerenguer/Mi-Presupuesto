@@ -1,28 +1,42 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,35 +45,56 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.sync.PortfolioProduct
+import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.DateField
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
-import com.mipatrimonio.app.ui.common.MoneyText
-import com.mipatrimonio.app.ui.common.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.common.charts.ChartPoint
 import com.mipatrimonio.app.ui.common.charts.DonutChart
 import com.mipatrimonio.app.ui.common.charts.DonutSlice
+import com.mipatrimonio.app.ui.common.charts.LineChart
+import com.mipatrimonio.app.ui.common.charts.TreemapChart
+import com.mipatrimonio.app.ui.common.compactAmount
+import com.mipatrimonio.app.ui.common.formatDecimal
+import com.mipatrimonio.app.ui.common.pointLabel
+import com.mipatrimonio.app.ui.components.MainAmount
+import com.mipatrimonio.app.ui.components.RoundHeaderButton
+import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.SegmentedControl
+import com.mipatrimonio.app.ui.components.VariationBadge
+import com.mipatrimonio.app.ui.components.VariationText
+import com.mipatrimonio.app.ui.components.withVariationSign
 import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
+import com.mipatrimonio.app.ui.theme.extras
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -89,9 +124,29 @@ fun PortfolioScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var buying by remember { mutableStateOf(false) }
+    PortfolioContent(state, onConnect, onOpenProduct, onOpenRumboPanel, viewModel::refresh, viewModel::selectPeriod) {
+        buying = true
+    }
+    if (buying) InvestmentMovementDialog(requireAccount = false, onDismiss = {
+        buying = false
+        viewModel.clearError()
+    })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PortfolioContent(
+    state: PortfolioUiState,
+    onConnect: () -> Unit,
+    onOpenProduct: (String) -> Unit,
+    onOpenRumboPanel: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelectPeriod: (Period) -> Unit,
+    onBuy: () -> Unit,
+) {
     if (state.loading) { LoadingBox(); return }
 
-    PullToRefreshBox(isRefreshing = state.syncing, onRefresh = viewModel::refresh) {
+    PullToRefreshBox(isRefreshing = state.syncing, onRefresh = onRefresh) {
         when (state.status) {
             PortfolioStatus.NO_SESSION -> EmptyState(
                 Icons.Filled.ShowChart, stringResource(R.string.cartera_no_session),
@@ -112,16 +167,65 @@ fun PortfolioScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.cartera_title), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
-                                IconButton(onClick = viewModel::refresh) { Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now)) }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(stringResource(R.string.cartera_title), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    MainAmount(MoneyMath.format(summary.total.valueMinor, summary.currency))
+                                    VariationBadge(
+                                        summary.total.gainMinor,
+                                        stringResource(R.string.cartera_gain_pair, MoneyMath.format(summary.total.gainMinor, summary.currency), signedPercent(summary.total.returnRate)),
+                                    )
+                                }
+                                RoundHeaderButton(onClick = onRefresh) {
+                                    Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now))
+                                }
                             }
-                            Text(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)), style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(8.dp))
+                            SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
                             summary.localPricesAt?.let { downloaded ->
-                                Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)), style = MaterialTheme.typography.bodySmall)
+                                SecondaryText(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)))
                             }
                         }
-                        item { PortfolioHeader(summary) }
+                        item {
+                            SectionCard {
+                                LineChart(
+                                    points = state.evolution.map { ChartPoint(pointLabel(it.date, state.period), it.totalMinor) },
+                                    formatValue = { MoneyMath.format(it, summary.currency) },
+                                    description = stringResource(R.string.cartera_evolution_description),
+                                    emptyText = stringResource(R.string.ini_no_data_period),
+                                    formatAxis = { compactAmount(it, summary.currency) },
+                                )
+                                SegmentedControl(
+                                    options = listOf(
+                                        stringResource(R.string.ini_period_1m),
+                                        stringResource(R.string.ini_period_3m),
+                                        stringResource(R.string.ini_period_6m),
+                                        stringResource(R.string.ini_period_1y),
+                                        stringResource(R.string.ini_period_max),
+                                    ),
+                                    selectedIndex = Period.entries.indexOf(state.period),
+                                    onSelected = { onSelectPeriod(Period.entries[it]) },
+                                )
+                            }
+                        }
+                        item { PortfolioMetrics(summary) }
+                        item { CompositionCard(summary) }
+                        item {
+                            SectionCard(title = stringResource(R.string.cartera_positions)) {
+                                val colors = MaterialTheme.extras.productColors
+                                if (summary.products.isEmpty()) Text(stringResource(R.string.cartera_no_products))
+                                else SecondaryText(pluralStringResource(R.plurals.cartera_products_by_value, summary.products.size, summary.products.size))
+                                summary.productsByValue().forEachIndexed { index, product ->
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                    ProductRow(product, summary.currency, colors[index % colors.size]) { onOpenProduct(product.id) }
+                                }
+                            }
+                        }
+                        item {
+                            OutlinedButton(onClick = onOpenRumboPanel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
+                                Text(stringResource(R.string.rumbo_panel_open))
+                            }
+                        }
                         if (state.prices.catalogUnavailable) item {
                             Text(
                                 stringResource(R.string.cartera_prices_unavailable),
@@ -136,28 +240,6 @@ fun PortfolioScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        item {
-                            Button(onClick = onOpenRumboPanel, modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(R.string.rumbo_panel_open))
-                            }
-                        }
-                        item {
-                            SectionCard(title = stringResource(R.string.cartera_distribution)) {
-                                DonutChart(
-                                    slices = summary.classes.mapIndexed { index, value ->
-                                        DonutSlice(value.name, value.valueMinor, PORTFOLIO_COLORS[index % PORTFOLIO_COLORS.size])
-                                    },
-                                    centerLabel = MoneyMath.format(summary.total.valueMinor, summary.currency),
-                                    formatValue = { MoneyMath.format(it, summary.currency) },
-                                    description = stringResource(R.string.cartera_distribution_description),
-                                    emptyText = stringResource(R.string.cartera_no_products),
-                                )
-                            }
-                        }
-                        item { Text(stringResource(R.string.cartera_products), style = MaterialTheme.typography.titleLarge) }
-                        items(summary.products, key = PortfolioProduct::id) { product ->
-                            ProductRow(product, summary.currency) { onOpenProduct(product.id) }
-                        }
                         if (summary.warnings.isNotEmpty()) item {
                             SectionCard(title = stringResource(R.string.cartera_warnings)) {
                                 summary.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
@@ -165,48 +247,126 @@ fun PortfolioScreen(
                         }
                     }
                     ExtendedFloatingActionButton(
-                        onClick = { buying = true },
+                        onClick = onBuy,
                         icon = { Icon(Icons.Filled.Add, stringResource(R.string.cartera_register_purchase)) },
                         text = { Text(stringResource(R.string.cartera_register_purchase)) },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).heightIn(min = 60.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
             }
         }
     }
-    if (buying) InvestmentMovementDialog(requireAccount = false, onDismiss = {
-        buying = false
-        viewModel.clearError()
-    })
 }
 
+/** Mismo orden en Composición y en Posiciones, para que cada producto lleve el mismo color. */
+private fun PortfolioSummary.productsByValue() = products.sortedByDescending(PortfolioProduct::valueMinor)
+
 @Composable
-private fun PortfolioHeader(summary: com.mipatrimonio.app.data.sync.PortfolioSummary) {
-    SectionCard(title = stringResource(R.string.cartera_value)) {
-        MoneyText(summary.total.valueMinor, summary.currency, style = MaterialTheme.typography.headlineLarge)
-        MetricRow(stringResource(R.string.cartera_gain), MoneyMath.format(summary.total.gainMinor, summary.currency) + " · " + percent(summary.total.returnRate))
-        MetricRow(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), summary.total.irr?.let(::percent) ?: stringResource(R.string.cartera_not_available))
-        MetricRow(stringResource(R.string.cartera_realized), MoneyMath.format(summary.total.realizedMinor, summary.currency))
+private fun CompositionCard(summary: PortfolioSummary) {
+    var asRing by rememberSaveable { mutableStateOf(false) }
+    var byType by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.extras.productColors
+    val slices = if (byType) {
+        summary.classes.mapIndexed { index, item -> DonutSlice(item.name, item.valueMinor, colors[index % colors.size]) }
+    } else {
+        summary.productsByValue().mapIndexed { index, item -> DonutSlice(item.name, item.valueMinor, colors[index % colors.size]) }
+    }
+    val formatValue: (Long) -> String = { MoneyMath.format(it, summary.currency) }
+    val description = stringResource(
+        if (byType) R.string.cartera_distribution_description else R.string.cartera_composition_description,
+    )
+    val emptyText = stringResource(R.string.cartera_no_products)
+    SectionCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.cartera_composition), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
+            Row(
+                Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.extras.track).padding(4.dp).selectableGroup(),
+            ) {
+                ChartToggle(Icons.Outlined.Dashboard, stringResource(R.string.cartera_as_squares), !asRing) { asRing = false }
+                ChartToggle(Icons.Outlined.DonutLarge, stringResource(R.string.cartera_as_ring), asRing) { asRing = true }
+            }
+        }
+        SegmentedControl(
+            options = listOf(stringResource(R.string.cartera_products), stringResource(R.string.cartera_types)),
+            selectedIndex = if (byType) 1 else 0,
+            onSelected = { byType = it == 1 },
+        )
+        if (asRing) DonutChart(slices, formatValue(summary.total.valueMinor), formatValue, description, emptyText, exactShares = true)
+        else TreemapChart(slices, formatValue, description, emptyText)
     }
 }
 
-@Composable private fun MetricRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value) }
-}
-
 @Composable
-private fun ProductRow(product: PortfolioProduct, currency: String, onClick: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) { Text(product.name, style = MaterialTheme.typography.titleMedium); Text(product.type, style = MaterialTheme.typography.bodySmall) }
-            Column(horizontalAlignment = Alignment.End) { MoneyText(product.valueMinor, currency); Text(percent(product.weight), style = MaterialTheme.typography.bodySmall) }
-        }
-        Text(
-            if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)
-            else stringResource(R.string.cartera_product_gain, MoneyMath.format(product.gainMinor, currency), percent(product.returnRate)),
-            style = MaterialTheme.typography.bodySmall,
+private fun ChartToggle(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier.size(48.dp).clip(shape)
+            .then(
+                if (selected) Modifier.background(MaterialTheme.colorScheme.surfaceVariant).border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                else Modifier,
+            )
+            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon, label, Modifier.size(20.dp),
+            tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun PortfolioMetrics(summary: PortfolioSummary) {
+    val amountStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
+    SectionCard {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryText(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
+                val irr = summary.total.irr
+                if (irr == null) Text(stringResource(R.string.cartera_not_available), style = amountStyle)
+                else VariationText(percentSign(irr), signedPercent(irr), style = amountStyle)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryText(stringResource(R.string.cartera_realized))
+                VariationText(summary.total.realizedMinor, MoneyMath.format(summary.total.realizedMinor, summary.currency), style = amountStyle)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductRow(product: PortfolioProduct, currency: String, color: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp).height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(color, RoundedCornerShape(3.dp)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(product.name, style = MaterialTheme.typography.titleMedium)
+            SecondaryText(stringResource(R.string.cartera_type_and_weight, product.type, percent(product.weight)))
+            SecondaryText(stringResource(R.string.cartera_units_value, formatDecimal(product.units, UNIT_DECIMALS)))
+            SecondaryText(
+                if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)
+                else stringResource(R.string.cartera_contributed_value, MoneyMath.format(product.contributedMinor, currency)),
+            )
+        }
+        // Sin peso: las cifras ocupan lo que necesitan y es el nombre el que pasa de línea.
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(MoneyMath.format(product.valueMinor, currency), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+            if (!product.hasUnknownContributed) {
+                VariationText(product.gainMinor, signedMoney(product.gainMinor, currency), textAlign = TextAlign.End)
+                VariationText(percentSign(product.returnRate), signedPercent(product.returnRate), textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondaryText(text: String) {
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -250,5 +410,21 @@ fun PurchaseDialog(
     )
 }
 
-private fun percent(value: BigDecimal): String = value.multiply(BigDecimal(100)).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " %"
-private val PORTFOLIO_COLORS = listOf(Color(0xFF4F86F7), Color(0xFF2EBD85), Color(0xFFE6A23C), Color(0xFF9B72CF), Color(0xFFE5645A))
+private const val UNIT_DECIMALS = 8
+
+private fun percent(value: BigDecimal): String = formatDecimal(value.multiply(BigDecimal(100))) + " %"
+
+/** Signo del porcentaje tal como se enseña: lo que se redondea a cero no sube ni baja. */
+internal fun percentSign(value: BigDecimal): Long =
+    value.multiply(BigDecimal(100)).setScale(2, RoundingMode.HALF_UP).signum().toLong()
+
+internal fun signedPercent(value: BigDecimal): String = when (percentSign(value)) {
+    1L -> "+" + percent(value)
+    -1L -> "−" + percent(value.abs())
+    else -> percent(BigDecimal.ZERO)
+}
+
+internal fun variationPercent(value: BigDecimal): String = withVariationSign(percentSign(value), signedPercent(value))
+
+internal fun signedMoney(amount: Long, currency: String): String =
+    (if (amount > 0) "+" else "") + MoneyMath.format(amount, currency)

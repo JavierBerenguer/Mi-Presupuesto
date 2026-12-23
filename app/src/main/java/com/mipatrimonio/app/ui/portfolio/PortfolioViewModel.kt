@@ -9,12 +9,18 @@ import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.data.sync.PortfolioSummary
+import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.notifications.NotificationRecord
 import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
+import com.mipatrimonio.app.domain.usecase.HistoryCalculator
+import com.mipatrimonio.app.domain.usecase.NetWorthPoint
+import com.mipatrimonio.app.domain.usecase.Period
+import com.mipatrimonio.app.ui.home.EvolutionSeries
+import com.mipatrimonio.app.ui.home.buildEvolutionSeries
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -66,9 +72,22 @@ data class PortfolioUiState(
     val error: String? = null,
     val prices: PriceRefreshResult = PriceRefreshResult(),
     val originalNotifications: Map<String, String> = emptyMap(),
+    val period: Period = Period.ANIO,
+    val evolution: List<NetWorthPoint> = emptyList(),
 )
 
-private data class PortfolioLocalState(val syncing: Boolean, val error: String?, val prices: PriceRefreshResult)
+private data class PortfolioLocalState(val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: Period)
+
+internal fun buildPortfolioEvolution(
+    history: List<PortfolioHistoryPoint>?,
+    period: Period,
+    today: LocalDate,
+): List<NetWorthPoint> {
+    val ordered = history.orEmpty().filter { !it.date.isAfter(today) }.sortedBy { it.date }
+    val first = ordered.firstOrNull()?.date ?: return emptyList()
+    val dates = HistoryCalculator.sampleDates(period, today, first).filter { !it.isBefore(first) }
+    return buildEvolutionSeries(dates.map { NetWorthPoint(it, 0L) }, ordered, EvolutionSeries.INVESTMENT)
+}
 
 data class PurchaseValues(
     val productId: String,
@@ -118,10 +137,13 @@ class PortfolioViewModel(
     private val syncing = MutableStateFlow(false)
     private val actionError = MutableStateFlow<String?>(null)
     private val priceResult = MutableStateFlow(PriceRefreshResult())
+    private val period = MutableStateFlow(Period.ANIO)
 
     val uiState: StateFlow<PortfolioUiState> = combine(
         session, gateway.products, gateway.movements, gateway.summary, ledger.accounts,
-        combine(syncing, actionError, priceResult) { busy, error, result -> PortfolioLocalState(busy, error, result) },
+        combine(syncing, actionError, priceResult, period) { busy, error, result, selectedPeriod ->
+            PortfolioLocalState(busy, error, result, selectedPeriod)
+        },
         notifications?.records(NotificationRecordStatus.AUTOMATIZADA) ?: kotlinx.coroutines.flow.flowOf(emptyList<com.mipatrimonio.app.domain.notifications.NotificationRecord>()),
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -142,13 +164,16 @@ class PortfolioViewModel(
             parsed is PortfolioSummaryResult.Error -> PortfolioStatus.ERROR
             else -> PortfolioStatus.READY
         }
+        val summary = (parsed as? PortfolioSummaryResult.Success)?.summary
         PortfolioUiState(
             loading = values[0] == null, status = status,
-            summary = (parsed as? PortfolioSummaryResult.Success)?.summary,
+            summary = summary,
             products = products.filter { it.tipo != "deuda" },
             movements = movements, accounts = accounts, syncing = local.syncing,
             error = local.error ?: (parsed as? PortfolioSummaryResult.Error)?.message,
             prices = local.prices,
+            period = local.period,
+            evolution = buildPortfolioEvolution(summary?.history, local.period, today()),
             originalNotifications = notificationRecords.mapNotNull { record ->
                 record.syncMovementId?.let { it to record.text }
             }.toMap(),
@@ -156,6 +181,8 @@ class PortfolioViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PortfolioUiState())
 
     init { viewModelScope.launch { session.value = runCatching { gateway.hasSession() }.getOrDefault(false) } }
+
+    fun selectPeriod(selected: Period) { period.value = selected }
 
     fun refresh() {
         if (syncing.value) return

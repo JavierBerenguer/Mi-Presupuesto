@@ -3,13 +3,13 @@ package com.mipatrimonio.app.ui.navigation
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ImportExport
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -21,11 +21,11 @@ import com.mipatrimonio.app.R
 
 /** Las cinco secciones de primer nivel del prototipo. */
 enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: ImageVector) {
-    Inicio("inicio", R.string.nav_inicio, Icons.Filled.Home),
+    Inicio("inicio", R.string.nav_inicio, Icons.Outlined.Home),
     Movimientos("movimientos", R.string.nav_movimientos, Icons.Filled.SwapHoriz),
-    Presupuesto("presupuestos", R.string.nav_presupuesto, Icons.Filled.PieChart),
+    Presupuesto("presupuestos", R.string.nav_presupuesto, Icons.Outlined.PieChart),
     Cartera("inversiones", R.string.nav_cartera, Icons.AutoMirrored.Filled.TrendingUp),
-    Mas("mas", R.string.nav_mas, Icons.Filled.MoreHoriz),
+    Mas("mas", R.string.nav_mas, Icons.Outlined.Menu),
     ;
 
     companion object {

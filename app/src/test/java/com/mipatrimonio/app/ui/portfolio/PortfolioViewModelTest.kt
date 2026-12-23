@@ -8,6 +8,8 @@ import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
+import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
+import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import java.math.BigDecimal
@@ -84,6 +86,25 @@ class PortfolioViewModelTest {
         val state = viewModel.uiState.first { !it.syncing && it.prices.failedProducts == 2 }
         assertEquals(2, state.prices.failedProducts)
         assertEquals(1, gateway.priceCalls)
+    }
+
+    @Test fun `seleccionar periodo actualiza la evolucion del resumen`() = runTest {
+        val today = LocalDate.of(2026, 12, 23)
+        val history = listOf(
+            PortfolioHistoryPoint(LocalDate.of(2026, 9, 20), 10_000L),
+            PortfolioHistoryPoint(LocalDate.of(2026, 12, 10), 12_000L),
+        )
+        val parsed = PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success
+        val gateway = FakeGateway(true).apply {
+            summary.value = PortfolioSummaryResult.Success(parsed.summary.copy(history = history))
+        }
+        val viewModel = PortfolioViewModel(gateway, ledger, today = { today })
+        val annual = viewModel.uiState.first { !it.loading && it.period == Period.ANIO }
+        assertEquals(4, annual.evolution.size)
+        viewModel.selectPeriod(Period.TRES_MESES)
+        val quarter = viewModel.uiState.first { !it.loading && it.period == Period.TRES_MESES }
+        assertEquals(3, quarter.evolution.size)
+        assertEquals(12_000L, quarter.evolution.last().totalMinor)
     }
 
     private class FakeGateway(private val session: Boolean) : PortfolioGateway {
