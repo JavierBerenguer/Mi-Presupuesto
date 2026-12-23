@@ -200,6 +200,15 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AC3. Registra una compra, una venta y un dividendo ejecutados en el mes. Inicio muestra Invertido, Retirado y Rendimientos por separado. Sin movimientos, no muestra esas líneas.
 - [ ] AC4. En una cuenta con 50 % de patrimonio, comprueba que Rendimientos coincide con el dividendo ponderado que figura en Ingresos.
 
+## AE. Web: menú de tres áreas, Día a día y nombres (T-148, T-150, T-152 y T-153, 23/12)
+*Requisito:* cierra la web y ábrela otra vez con `Iniciar.bat`, con conexión. «Mis datos» ya no existe: donde este plan diga **Mis datos › Movimientos**, ahora es **Inversiones › Operaciones**; **Saldos y valores** es **Patrimonio › Inmuebles, deudas y otros**; **Importar** y **Copias** están en **General**.
+- [ ] AE1. Recorre el menú: encuentras todo lo que usabas y las cifras son las de antes.
+- [ ] AE2. En **Inversiones › Operaciones** pulsa F5: sigue en Operaciones.
+- [ ] AE3. **Día a día › Resumen del mes**, en un mes ya cerrado: Ingresos, Gastos y Ahorro son los del móvil.
+- [ ] AE4. Crea un apunte en el móvil y sincroniza. En la web, pasado un minuto, vuelve a entrar en **Apuntes**: aparece.
+- [ ] AE5. En **Apuntes**, busca una palabra y filtra por cuenta y por categoría. Abre un grupo: se ven sus apuntes.
+- [ ] AE6. Crea un presupuesto en el móvil y sincroniza: sale en **Día a día › Presupuestos** con el mismo gastado que en la lista del móvil.
+
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*
 
