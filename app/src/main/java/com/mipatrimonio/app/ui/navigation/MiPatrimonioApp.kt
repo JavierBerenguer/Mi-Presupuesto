@@ -188,6 +188,8 @@ private fun AppNavHost(
                 onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
                 onOpenProduct = { navController.navigate(Rutas.productoCartera(it)) },
                 onOpenRumboPanel = { navController.navigate(Rutas.PANEL_RUMBO) },
+                onImportTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) },
+                onImportNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) },
             )
         }
         composable(Destino.Mas.ruta) {

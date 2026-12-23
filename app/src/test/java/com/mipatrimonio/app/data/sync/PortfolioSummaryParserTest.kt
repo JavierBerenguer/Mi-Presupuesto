@@ -41,7 +41,46 @@ class PortfolioSummaryParserTest {
         assertEquals(null, unequal.history)
     }
 
+    @Test fun `carteras reparten el producto y toman las fechas generales`() {
+        val summary = parsed(PORTFOLIOS)
+        assertEquals(listOf("Trade Republic", "Neverless"), summary.portfolios.map { it.name })
+        val first = summary.portfolios[0].summary
+        assertEquals(10_000L, first.total.valueMinor)
+        assertEquals(9_000L, first.total.contributedMinor)
+        assertEquals(10_000L, first.products.single().valueMinor)
+        assertEquals("8", first.products.single().units.toPlainString())
+        assertEquals("Fondo", first.products.single().name)
+        assertEquals("1", first.products.single().weight.stripTrailingZeros().toPlainString())
+        assertEquals(listOf(10_000L), first.history?.map { it.investmentMinor })
+        val second = summary.portfolios[1].summary
+        assertEquals(0L, second.total.contributedMinor)
+        assertTrue(second.products.single().hasUnknownContributed)
+        assertEquals(listOf(2_345L), second.history?.map { it.investmentMinor })
+        assertEquals(12_345L, summary.total.valueMinor)
+        assertEquals("1.234", first.products.single().price?.toPlainString())
+    }
+
+    @Test fun `carteras ausentes o ilegibles no impiden ver el total`() {
+        assertEquals(emptyList<Portfolio>(), parsed("").portfolios)
+        val unknownProduct = PORTFOLIOS.replace("\"id\":\"p1\",\"unidades\":2", "\"id\":\"otro\",\"unidades\":2")
+        listOf(",\"carteras\":7", ",\"carteras\":[{}]", unknownProduct).forEach {
+            assertEquals(emptyList<Portfolio>(), parsed(it).portfolios)
+            assertEquals(12_345L, parsed(it).total.valueMinor)
+        }
+    }
+
+    private fun parsed(extra: String) = (PortfolioSummaryParser.parse(JSON.dropLast(1) + extra + "}") as PortfolioSummaryResult.Success).summary
+
     private companion object {
+        const val PORTFOLIOS = """,
+            "serie":{"fechas":["2026-01-01","2026-01-02"],"inversion":[90,123.45]},
+            "carteras":[
+              {"nombre":"Trade Republic","valor":100,"aportado":90,"ganancia":10,"rentabilidad":0.1111,"tir":0.1,"realizado":2,
+               "porClase":[{"clase":"fondo","valor":100}],"serie":{"inversion":[0,100]},
+               "productos":[{"id":"p1","unidades":8,"valor":100,"aportado":90,"ganancia":10}]},
+              {"nombre":"Neverless","valor":23.45,"aportado":null,"ganancia":null,"rentabilidad":null,"tir":null,"realizado":0,
+               "porClase":[{"clase":"fondo","valor":23.45}],"serie":{"fechas":["2026-01-02"],"inversion":[23.45]},
+               "productos":[{"id":"p1","unidades":2,"valor":23.45,"aportado":null,"ganancia":null}]}]"""
         val JSON = """
             {"version":1,"generado":"2026-10-27T10:00:00Z","moneda":"EUR",
              "total":{"valor":173.45,"aportado":100,"ganancia":23.45,"rentabilidad":0.2345,"tir":0.12,"realizado":2},

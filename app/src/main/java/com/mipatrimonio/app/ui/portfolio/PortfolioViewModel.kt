@@ -1,9 +1,11 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -74,9 +77,19 @@ data class PortfolioUiState(
     val originalNotifications: Map<String, String> = emptyMap(),
     val period: Period = Period.ANIO,
     val evolution: List<NetWorthPoint> = emptyList(),
-)
+    /** Nombre de la cartera elegida; nulo es «Todas». */
+    val portfolio: String? = null,
+) {
+    /** Lo que se enseña: la cartera elegida o, si no hay o ya no existe, el total. */
+    val shown: PortfolioSummary? get() = summary?.portfolio(portfolio)
+}
 
-private data class PortfolioLocalState(val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: Period)
+private fun PortfolioSummary.portfolio(name: String?): PortfolioSummary =
+    portfolios.firstOrNull { it.name == name }?.summary ?: this
+
+private data class PortfolioLocalState(
+    val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: Period, val portfolio: String?,
+)
 
 internal fun buildPortfolioEvolution(
     history: List<PortfolioHistoryPoint>?,
@@ -132,17 +145,19 @@ class PortfolioViewModel(
     ledger: LedgerRepository,
     private val today: () -> LocalDate = LocalDate::now,
     notifications: NotificationRepository? = null,
+    private val files: CsvExportFileAccess? = null,
 ) : ViewModel() {
     private val session = MutableStateFlow<Boolean?>(null)
     private val syncing = MutableStateFlow(false)
     private val actionError = MutableStateFlow<String?>(null)
     private val priceResult = MutableStateFlow(PriceRefreshResult())
     private val period = MutableStateFlow(Period.ANIO)
+    private val portfolio = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<PortfolioUiState> = combine(
         session, gateway.products, gateway.movements, gateway.summary, ledger.accounts,
-        combine(syncing, actionError, priceResult, period) { busy, error, result, selectedPeriod ->
-            PortfolioLocalState(busy, error, result, selectedPeriod)
+        combine(syncing, actionError, priceResult, period, portfolio) { busy, error, result, selectedPeriod, selectedPortfolio ->
+            PortfolioLocalState(busy, error, result, selectedPeriod, selectedPortfolio)
         },
         notifications?.records(NotificationRecordStatus.AUTOMATIZADA) ?: kotlinx.coroutines.flow.flowOf(emptyList<com.mipatrimonio.app.domain.notifications.NotificationRecord>()),
     ) { values ->
@@ -173,7 +188,8 @@ class PortfolioViewModel(
             error = local.error ?: (parsed as? PortfolioSummaryResult.Error)?.message,
             prices = local.prices,
             period = local.period,
-            evolution = buildPortfolioEvolution(summary?.history, local.period, today()),
+            evolution = buildPortfolioEvolution(summary?.portfolio(local.portfolio)?.history, local.period, today()),
+            portfolio = local.portfolio?.takeIf { name -> summary?.portfolios.orEmpty().any { it.name == name } },
             originalNotifications = notificationRecords.mapNotNull { record ->
                 record.syncMovementId?.let { it to record.text }
             }.toMap(),
@@ -183,6 +199,21 @@ class PortfolioViewModel(
     init { viewModelScope.launch { session.value = runCatching { gateway.hasSession() }.getOrDefault(false) } }
 
     fun selectPeriod(selected: Period) { period.value = selected }
+
+    fun selectPortfolio(name: String?) { portfolio.value = name }
+
+    /** Guarda en [uri] las posiciones de [portfolio] (nulo, todas); [onDone] recibe si se han guardado. */
+    fun exportPositions(uri: Uri, portfolio: String?, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val saved = try {
+                // Al volver del selector de archivos, Android puede haber recreado la app: se espera a los datos.
+                val whole = uiState.first { !it.loading }.summary
+                if (whole != null) files?.write(uri, positionsCsv(whole, portfolio).toByteArray())
+                whole != null && files != null
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
+            onDone(saved)
+        }
+    }
 
     fun refresh() {
         if (syncing.value) return

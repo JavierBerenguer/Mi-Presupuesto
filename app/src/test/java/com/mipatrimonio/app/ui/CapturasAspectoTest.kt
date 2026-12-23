@@ -14,14 +14,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import com.mipatrimonio.app.data.importer.ImportExecutionReport
+import com.mipatrimonio.app.data.sync.Portfolio
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.data.sync.PortfolioProduct
@@ -74,6 +81,7 @@ import java.io.File
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -115,6 +123,32 @@ class CapturasAspectoTest {
     @Test
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesPerdidas() = capturePortfolio("Inversiones_perdidas", loss = true)
+
+    @Test fun inversionesCarteraOscuro() = capturePortfolio("Inversiones_cartera_oscuro", portfolio = "Neverless")
+
+    @Test fun inversionesCarteraClaro() = capturePortfolio("Inversiones_cartera_claro", dark = false, portfolio = "Trade Republic")
+
+    @Test fun inversionesPestanasEligenCartera() {
+        val chosen = mutableListOf<String?>()
+        capturePortfolio("Inversiones_pestanas", portfolio = "Neverless", onSelectPortfolio = { chosen += it }) {
+            compose.onNodeWithText("Neverless").assertIsSelected()
+            listOf("Todas", "Trade Republic", "Neverless", "Equito").forEach { compose.onNodeWithText(it).performScrollTo().performClick() }
+        }
+        assertEquals(listOf(null, "Trade Republic", "Neverless", "Equito"), chosen)
+    }
+
+    @Test fun inversionesImportarExportar() {
+        var calls = ""
+        capturePortfolio("Inversiones_importar", onImportTradeRepublic = { calls += "t" }, onImportNeverless = { calls += "n" }, onExport = { calls += "e" }) {
+            compose.onNode(hasScrollAction() and hasScrollToNodeAction()).performScrollToNode(hasText("Posiciones"))
+            compose.onNodeWithContentDescription("Exportar posiciones").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Importar operaciones").performClick()
+            compose.onNodeWithText("Importar Trade Republic").performClick()
+            compose.onNodeWithContentDescription("Importar operaciones").performClick()
+            compose.onNodeWithText("Importar Neverless").performClick()
+        }
+        assertEquals("etn", calls)
+    }
 
     @Test fun inversionesSinDatos() = capturePortfolio("Inversiones_sin_datos", withInvestments = false)
 
@@ -284,18 +318,23 @@ class CapturasAspectoTest {
         fontScale: Float = 1f,
         loss: Boolean = false,
         withInvestments: Boolean = true,
+        portfolio: String? = null,
+        onSelectPortfolio: (String?) -> Unit = {},
+        onImportTradeRepublic: () -> Unit = {},
+        onImportNeverless: () -> Unit = {},
+        onExport: () -> Unit = {},
         before: () -> Unit = {},
     ) {
-        val summary = if (withInvestments) summary(loss) else null
+        val summary = if (withInvestments) summary(loss).withPortfolios() else null
         val state = PortfolioUiState(
             loading = false,
             status = if (summary == null) PortfolioStatus.NO_SUMMARY else PortfolioStatus.READY,
             summary = summary,
             period = Period.ANIO,
-            evolution = buildPortfolioEvolution(summary?.history, Period.ANIO, today),
-        )
+            portfolio = portfolio,
+        ).let { it.copy(evolution = buildPortfolioEvolution(it.shown?.history, Period.ANIO, today)) }
         capture(name, dark, fontScale, Destino.Cartera, before) {
-            PortfolioContent(state, {}, {}, {}, {}, {}, {})
+            PortfolioContent(state, {}, {}, {}, {}, {}, {}, onSelectPortfolio, onImportTradeRepublic, onImportNeverless, onExport)
         }
     }
 
@@ -362,6 +401,24 @@ class CapturasAspectoTest {
             today.toString(), "EUR", PortfolioTotal(value, contributed, gain, rate, rate, 30_000L),
             classes, products, emptyList(), history,
         )
+    }
+
+    private fun PortfolioSummary.withPortfolios(): PortfolioSummary {
+        val shares = listOf("Trade Republic" to listOf("p1", "p2", "p4", "p5"), "Neverless" to listOf("p6"), "Equito" to listOf("p3"))
+        return copy(portfolios = shares.map { (name, ids) ->
+            val held = products.filter { it.id in ids }
+            val value = held.sumOf { it.valueMinor }
+            val contributed = held.sumOf { it.contributedMinor }
+            val gain = held.sumOf { it.gainMinor }
+            val rate = BigDecimal(gain).divide(BigDecimal(contributed), 4, java.math.RoundingMode.HALF_UP)
+            fun share(part: Long) = BigDecimal(part).divide(BigDecimal(value), 4, java.math.RoundingMode.HALF_UP)
+            Portfolio(name, copy(
+                total = PortfolioTotal(value, contributed, gain, rate, rate, 0L),
+                classes = held.groupBy { it.type }.map { (type, items) -> items.sumOf { it.valueMinor }.let { PortfolioClass(type, it, share(it)) } },
+                products = held.map { it.copy(weight = share(it.valueMinor)) },
+                history = history?.map { it.copy(investmentMinor = it.investmentMinor * value / total.valueMinor) },
+            ))
+        })
     }
 
     private fun product(id: String, name: String, type: String, value: Long, contributed: Long, units: String, weight: String): PortfolioProduct {
