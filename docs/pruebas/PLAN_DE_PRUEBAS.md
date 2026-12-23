@@ -216,6 +216,9 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AE4. Crea un apunte en el móvil y sincroniza. En la web, pasado un minuto, vuelve a entrar en **Apuntes**: aparece.
 - [ ] AE5. En **Apuntes**, busca una palabra y filtra por cuenta y por categoría. Abre un grupo: se ven sus apuntes.
 - [ ] AE6. Crea un presupuesto en el móvil y sincroniza: sale en **Día a día › Presupuestos** con el mismo gastado que en la lista del móvil.
+- [ ] AE7. **Día a día › Categorías**: crea una categoría y cambia el nombre y el color de otra. Tras sincronizar, el móvil enseña lo mismo.
+- [ ] AE8. **Día a día › Presupuestos**: crea uno, cambia su límite, duplícalo y archívalo. Tras sincronizar, el móvil enseña lo mismo.
+- [ ] AE9. Abre un presupuesto en la web, cámbialo en el móvil y sincroniza. Al guardar en la web avisa de que ha cambiado y no pisa lo del móvil.
 
 ## AF. Presupuestos en neto y selector de categorías (T-154, con la próxima versión)
 
