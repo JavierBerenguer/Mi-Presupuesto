@@ -6,14 +6,22 @@ import com.mipatrimonio.app.data.prices.fxKey
 import com.mipatrimonio.app.data.prices.positiveDecimal
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import java.math.BigDecimal
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.CancellationException
 
 private const val LOOKBACK_DAYS = 6L
 
+private fun Map<LocalDate, BigDecimal>.preferredRate(date: LocalDate): BigDecimal? =
+    get(date) ?: when (date.dayOfWeek) {
+        DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> get(date.with(TemporalAdjusters.previous(DayOfWeek.FRIDAY)))
+        else -> null
+    }
+
 internal fun Map<LocalDate, BigDecimal>.neverlessRateOn(date: LocalDate): BigDecimal? =
-    (0L..LOOKBACK_DAYS).firstNotNullOfOrNull { get(date.minusDays(it)) }
+    preferredRate(date) ?: (1L..LOOKBACK_DAYS).firstNotNullOfOrNull { get(date.minusDays(it)) }
 
 internal suspend fun neverlessRates(
     client: SyncAuthClient,
@@ -30,9 +38,7 @@ internal suspend fun neverlessRates(
         rates[LocalDate.parse(row.getString("fecha"))] = rate
     }
 
-    val missing = dates.toSortedSet().filter { date ->
-        if (date.dayOfWeek.value <= 5) date !in rates else rates.neverlessRateOn(date) == null
-    }
+    val missing = dates.toSortedSet().filter { rates.preferredRate(it) == null }
     val key = fxKey("USD")
     var index = 0
     while (index < missing.size) {

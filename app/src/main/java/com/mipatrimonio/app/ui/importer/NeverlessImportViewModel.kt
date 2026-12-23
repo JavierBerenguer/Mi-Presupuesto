@@ -90,7 +90,7 @@ class NeverlessImportViewModel(
                 NeverlessError.NO_ACCOUNT -> R.string.neverless_no_account
                 NeverlessError.MULTIPLE_ACCOUNTS -> R.string.neverless_multiple_accounts
                 NeverlessError.CHANGED -> R.string.neverless_changed
-                NeverlessError.INVALID -> R.string.neverless_error_format
+                NeverlessError.INVALID -> R.string.neverless_error_cloud_data
                 NeverlessError.SAVE, null -> R.string.neverless_error_import
             }
             NeverlessImportUiState(error = error)

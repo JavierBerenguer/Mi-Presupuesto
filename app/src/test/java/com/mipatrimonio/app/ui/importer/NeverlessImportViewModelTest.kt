@@ -81,6 +81,18 @@ class NeverlessImportViewModelTest {
         assertNull(state.preview)
     }
 
+    @Test fun datosIlegiblesDeLaNubeTienenUnMensajePropio() = runTest {
+        val vm = NeverlessImportViewModel(
+            read = { csv.toByteArray() },
+            prepare = { throw NeverlessException(NeverlessError.INVALID) },
+            save = { error("Guardado inesperado") },
+        )
+        vm.chooseFile(Uri.EMPTY)
+        val state = vm.uiState.first { !it.busy }
+        assertEquals(R.string.neverless_error_cloud_data, state.error)
+        assertFalse(state.canConfirm)
+    }
+
     @Test fun archivoInvalidoImpideLaConsulta() = runTest {
         val vm = NeverlessImportViewModel(
             read = { byteArrayOf(-1) },

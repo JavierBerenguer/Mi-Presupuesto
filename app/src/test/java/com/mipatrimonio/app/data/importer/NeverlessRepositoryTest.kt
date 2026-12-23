@@ -13,7 +13,6 @@ import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.math.BigDecimal
 import java.net.URLDecoder
 import java.time.LocalDate
-import java.util.concurrent.Executors
 import com.mipatrimonio.app.data.prices.MarketHttp
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -43,27 +42,19 @@ class NeverlessRepositoryTest {
     private val remote = linkedMapOf<String, JSONObject>()
     private val balances = linkedMapOf<String, JSONObject>()
     private val accounts = linkedMapOf<String, JSONObject>()
-    private val queries = Executors.newSingleThreadExecutor()
-    private val transactions = Executors.newSingleThreadExecutor()
-    @Volatile private var beforeTransaction: (() -> Unit)? = null
+    private val now = { 1_735_689_600_000L }
+    private var onBalanceGet: (suspend () -> Unit)? = null
     private lateinit var client: SyncAuthClient
     private var token: String? = "test"
-    private var failLookup = false
+    private var movementResponse: SyncHttpResponse? = null
+    private var balanceRejection: SyncHttpResponse? = null
+    private var movementPosts = 0
     private var interrupted = false
     private var online = true
     private var scheduled = 0
 
     @Before fun setup() = runBlocking {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
-            .setQueryExecutor(queries)
-            .setTransactionExecutor { task ->
-                transactions.execute {
-                    val hook = beforeTransaction
-                    beforeTransaction = null
-                    hook?.invoke()
-                    task.run()
-                }
-            }
             .allowMainThreadQueries().build()
         val ledger = LedgerRepository(db) { 1000L }
         ledger.saveAccount(Account("local", "Neverless cash", AccountType.OTRA, "EUR", 0, false, 1, useInApp = false))
@@ -77,13 +68,11 @@ class NeverlessRepositoryTest {
         settings.repository.setSyncProfile("profile")
         sync = SyncRepository(db, settings.repository, ledger, { _, _ -> client },
             clock = { 1000L }, today = { LocalDate.of(2025, 1, 1) }, onOutboxEnqueued = { scheduled++ })
-        repository = NeverlessRepository(db, settings.repository, sync) { 1000L }
+        repository = NeverlessRepository(db, settings.repository, sync, now = now)
     }
 
     @After fun close() {
         db.close()
-        queries.shutdownNow()
-        transactions.shutdownNow()
     }
 
     private suspend fun preview(text: String) =
@@ -102,6 +91,8 @@ class NeverlessRepositoryTest {
             else -> error(table)
         }
         if (request.method == "POST") {
+            if (rows === remote) movementPosts++
+            if (rows === balances) balanceRejection?.let { return it }
             val row = JSONObject(requireNotNull(request.body))
             val id = row.getString("id")
             if (rows === balances && balances.any { (key, other) ->
@@ -118,7 +109,8 @@ class NeverlessRepositoryTest {
         val params = path.substringAfter('?').split('&').map {
             URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
         }
-        if (failLookup && rows === remote) return SyncHttpResponse(503, "{}")
+        if (rows === remote) movementResponse?.let { return it }
+        if (rows === balances && request.method == "GET") onBalanceGet?.invoke()
         var result = rows.values.toList()
         for ((key, filter) in params) {
             when (key) {
@@ -177,6 +169,20 @@ class NeverlessRepositoryTest {
         val restored = repository.confirm(preview(csv))
         assertEquals(1, restored.operations.size)
         assertEquals(row.getString("id"), db.syncDao().allMovimientos().single().id)
+    }
+
+    @Test fun `tras perder la respuesta reenvia la compra propia aunque tambien exista otra en la web`() = runBlocking {
+        repository.confirm(preview(csv))
+        sendUntilMovement()
+        interrupted = true
+        assertEquals(OutboxResult.RETRY, sync.processNextOutbox())
+        interrupted = false
+        val ownId = remote.keys.single()
+        remote["web"] = webMovement("web")
+        assertEquals(OutboxResult.SENT, sync.processNextOutbox())
+        assertEquals(2, movementPosts)
+        assertEquals(ownId, db.syncDao().allMovimientos().single().id)
+        assertTrue(db.syncDao().outboxFor("movimientos").isEmpty())
     }
 
     @Test fun `edicion antes del primer envio conserva extra al compactar la cola`() = runBlocking {
@@ -243,6 +249,18 @@ class NeverlessRepositoryTest {
         assertEquals(1, balances.size)
     }
 
+    @Test fun `el 409 por clave ajena bloquea el saldo pendiente y registra el error`() = runBlocking {
+        repository.confirm(preview(csv))
+        assertEquals(OutboxResult.SENT, sync.processNextOutbox())
+        balanceRejection = SyncHttpResponse(409, """{"code":"23503"}""")
+        assertEquals(OutboxResult.BLOCKED, sync.processNextOutbox())
+        val pending = db.syncDao().outboxFor("saldos_cuenta").single()
+        assertEquals(1, pending.intentos)
+        assertTrue(pending.ultimoError.orEmpty().contains("409"))
+        assertTrue(pending.ultimoError.orEmpty().contains("23503"))
+        assertTrue(remote.isEmpty())
+    }
+
     @Test fun `la descarga sustituye el saldo pendiente antes del envio`() = runBlocking {
         repository.confirm(preview(csv))
         balances["web"] = closing("web")
@@ -251,13 +269,37 @@ class NeverlessRepositoryTest {
         assertEquals(7200L, db.accountBalanceDao().getAllForBackup().single().balanceMinor)
     }
 
-    @Test fun `sin consulta no envia y al reintentar prevalece la compra web`() = runBlocking {
+    @Test fun `sin red la consulta previa se reintenta sin gastar intentos`() = runBlocking {
         repository.confirm(preview(csv))
         sendUntilMovement()
-        failLookup = true
+        online = false
         assertEquals(OutboxResult.RETRY, sync.processNextOutbox())
-        assertTrue(remote.isEmpty())
-        failLookup = false
+        assertEquals(0, db.syncDao().outboxFor("movimientos").single().intentos)
+        assertEquals(0, movementPosts)
+    }
+
+    @Test fun `consulta previa con 400 bloquea la compra`() = runBlocking {
+        checkFailedLookup(SyncHttpResponse(400, "{}"), OutboxResult.BLOCKED)
+    }
+
+    @Test fun `consulta previa ilegible bloquea la compra`() = runBlocking {
+        checkFailedLookup(SyncHttpResponse(200, "["), OutboxResult.BLOCKED)
+    }
+
+    private suspend fun checkFailedLookup(response: SyncHttpResponse, expected: OutboxResult) {
+        repository.confirm(preview(csv))
+        sendUntilMovement()
+        movementResponse = response
+        assertEquals(expected, sync.processNextOutbox())
+        val pending = db.syncDao().outboxFor("movimientos").single()
+        assertEquals(1, pending.intentos)
+        assertFalse(pending.ultimoError.isNullOrBlank())
+        assertEquals(0, movementPosts)
+    }
+
+    @Test fun `consulta previa con 500 registra el error y al reintentar prevalece la compra web`() = runBlocking {
+        checkFailedLookup(SyncHttpResponse(500, "{}"), OutboxResult.RETRY)
+        movementResponse = null
         remote["a"] = webMovement("a").put("perfil_id", "otro")
         remote["b"] = webMovement("b").put("tipo", "dividendo")
         remote["c"] = webMovement("c").put("deleted_at", "2024-01-05T00:00:00Z")
@@ -309,14 +351,14 @@ class NeverlessRepositoryTest {
 
     @Test fun `cambiar el perfil al entrar en la transaccion impide guardar`() = runBlocking {
         val approved = preview(csv)
-        beforeTransaction = { runBlocking { settings.repository.setSyncProfile("otro") } }
+        onBalanceGet = { settings.repository.setSyncProfile("otro") }
         assertEquals(NeverlessError.CHANGED, failure { repository.confirm(approved) })
         assertNull(db.syncDao().firstOutbox())
     }
 
     @Test fun `cerrar sesion al entrar en la transaccion impide guardar`() = runBlocking {
         val approved = preview(csv)
-        beforeTransaction = { runBlocking { client.signOut() } }
+        onBalanceGet = { client.signOut() }
         assertEquals(NeverlessError.CHANGED, failure { repository.confirm(approved) })
         assertNull(db.syncDao().firstOutbox())
     }
@@ -352,12 +394,26 @@ class NeverlessRepositoryTest {
         assertEquals(4200L, dao.allMovimientos().single().importeMinor)
     }
 
+    @Test fun `un solo hoy para pedir cambios y descartar intereses futuros`() = runBlocking {
+        var reads = 0
+        val market = MarketHttp { throw AssertionError("Interés futuro") }
+        repository = NeverlessRepository(db, settings.repository, sync, market) {
+            reads++
+            LocalDate.of(2024, 1, 2).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+        val text = csv.lines().first() + "\ni,2024-01-03,Deposit,BTC,0.01,,,,,prime interest,1000"
+        val plan = preview(text).plan
+        assertEquals(1, reads)
+        assertEquals(NeverlessIssue.INVALID_DATE, plan.warnings.single().kind)
+        assertTrue(plan.operations.isEmpty())
+    }
+
     @Test fun `interes con cambio del dia aunque exista el anterior`() = runBlocking {
         val market = MarketHttp {
             val time = LocalDate.of(2024, 1, 3).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
             """{"chart":{"result":[{"timestamp":[$time],"indicators":{"quote":[{"close":[0.95]}]}}]}}"""
         }
-        repository = NeverlessRepository(db, settings.repository, sync, market) { 1000L }
+        repository = NeverlessRepository(db, settings.repository, sync, market, now)
         val text = csv.lines().first() + "\ni,2024-01-03,Deposit,BTC,0.01,,,,,prime interest,1000"
         val plan = repository.confirm(preview(text))
         assertEquals(listOf(950L, 950L), plan.operations.map { it.amountMinor })
@@ -366,12 +422,21 @@ class NeverlessRepositoryTest {
         assertEquals(2, preview(text).plan.duplicates)
     }
 
-    @Test fun `varias cuentas activas o un importe ilegible impiden la importacion`() = runBlocking {
+    @Test fun `varias cuentas activas impiden la importacion`() = runBlocking {
         accounts["otra"] = JSONObject(accounts.getValue(account).toString()).put("id", "otra")
         assertEquals(NeverlessError.MULTIPLE_ACCOUNTS, failure { preview(csv) })
         accounts.getValue("otra").put("archivada", true)
+        assertEquals(1, preview(csv).plan.operations.size)
+    }
+
+    @Test fun `importe fecha o JSON ilegibles en la nube dan INVALID`() = runBlocking {
         remote["web"] = webMovement("web").put("importe", "ilegible")
-        assertEquals(NeverlessError.CONNECTION, failure { preview(csv) })
+        assertEquals(NeverlessError.INVALID, failure { preview(csv) })
+        remote["web"] = webMovement("web").put("fecha", "2024-02-31")
+        assertEquals(NeverlessError.INVALID, failure { preview(csv) })
+        remote.clear()
+        movementResponse = SyncHttpResponse(200, "[")
+        assertEquals(NeverlessError.INVALID, failure { preview(csv) })
         assertNull(db.syncDao().firstOutbox())
     }
 

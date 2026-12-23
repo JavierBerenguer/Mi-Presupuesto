@@ -27,6 +27,8 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.UUID
 
+internal const val NEVERLESS_ID = "neverlessId"
+
 enum class OutboxResult { EMPTY, SENT, RETRY, BLOCKED }
 
 class SyncRepository(
@@ -530,16 +532,20 @@ class SyncRepository(
         } catch (_: SyncConnectionException) { return OutboxResult.RETRY }
         return when {
             response.status in 200..299 -> { dao.deleteOutbox(row.id); OutboxResult.SENT }
-            response.status == 409 && row.tabla == "saldos_cuenta" -> resolveBalanceConflict(row, client)
-            response.status in 400..499 -> {
-                dao.markOutboxFailed(row.id, "El servidor rechazó los datos (${response.status}): " + response.body.take(300))
-                OutboxResult.BLOCKED
-            }
+            response.status == 409 && row.tabla == "saldos_cuenta" -> resolveBalanceConflict(row, client, response)
+            response.status in 400..499 -> failedResponse(row, response)
             else -> { dao.markOutboxFailed(row.id, row.ultimoError); OutboxResult.RETRY }
         }
     }
 
-    private suspend fun resolveBalanceConflict(row: SyncOutboxEntity, client: SyncAuthClient): OutboxResult {
+    private suspend fun failedResponse(row: SyncOutboxEntity, response: SyncHttpResponse): OutboxResult {
+        dao.markOutboxFailed(row.id, "El servidor rechazó los datos (${response.status}): " + response.body.take(300))
+        return if (response.status in 400..499) OutboxResult.BLOCKED else OutboxResult.RETRY
+    }
+
+    private suspend fun resolveBalanceConflict(
+        row: SyncOutboxEntity, client: SyncAuthClient, response: SyncHttpResponse,
+    ): OutboxResult {
         // El cierre que impide el alta puede ser anterior al cursor actual.
         dao.deleteCursor(row.tabla)
         try {
@@ -547,36 +553,36 @@ class SyncRepository(
         } catch (_: SyncConnectionException) {
             return OutboxResult.RETRY
         }
-        if (dao.pendingCount(row.tabla, row.filaId) > 0) return OutboxResult.RETRY
+        if (dao.pendingCount(row.tabla, row.filaId) > 0) return failedResponse(row, response)
         publishAccounts()
         return OutboxResult.SENT
     }
 
     private suspend fun resolveImportedMovement(row: SyncOutboxEntity, client: SyncAuthClient): OutboxResult? {
         val payload = JSONObject(row.json)
-        val externalId = payload.optJSONObject("extra")?.presentText("neverlessId") ?: return null
+        val externalId = payload.optJSONObject("extra")?.presentText(NEVERLESS_ID) ?: return null
         val profile = payload.getString("perfil_id")
         val type = payload.getString("tipo")
         val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}" +
-            "&tipo=eq.${encodePathSegment(type)}&${encodePathSegment("extra->>neverlessId")}=eq.${encodePathSegment(externalId)}" +
-            "&deleted_at=is.null&id=neq.${encodePathSegment(row.filaId)}&limit=1"
+            "&tipo=eq.${encodePathSegment(type)}&${encodePathSegment("extra->>$NEVERLESS_ID")}=eq.${encodePathSegment(externalId)}" +
+            "&deleted_at=is.null"
         val response = client.authorized(SyncHttpRequest("GET", path))
-        if (response.status !in 200..299) return OutboxResult.RETRY
-        try {
+        if (response.status !in 200..299) return failedResponse(row, response)
+        val existing = try {
             val matches = JSONArray(response.body)
             if (matches.length() == 0) return null
-            val existing = matches.getJSONObject(0)
-            if (existing.getString("id") == row.filaId || existing.getString("perfil_id") != profile ||
-                existing.getString("tipo") != type || !existing.isNull("deleted_at") ||
-                existing.optJSONObject("extra")?.presentText("neverlessId") != externalId
-            ) return OutboxResult.RETRY
-            db.withTransaction {
-                upsertDownloaded(row.tabla, existing)
-                dao.deletePendingFor(row.tabla, row.filaId)
-                dao.deleteMovement(row.filaId)
+            for (index in 0 until matches.length()) {
+                if (matches.getJSONObject(index).getString("id") == row.filaId) return null
             }
-        } catch (_: org.json.JSONException) {
-            return OutboxResult.RETRY
+            matches.getJSONObject(0).toSyncMovement()
+        } catch (_: Exception) {
+            dao.markOutboxFailed(row.id, "No se pudo leer la operación de la nube.")
+            return OutboxResult.BLOCKED
+        }
+        db.withTransaction {
+            applyRemoteMovement(existing)
+            dao.deletePendingFor(row.tabla, row.filaId)
+            dao.deleteMovement(row.filaId)
         }
         publishAccounts()
         return OutboxResult.SENT
@@ -615,6 +621,7 @@ class SyncRepository(
         if (value.retencionMinor != null) {
             json.put("retencion", MoneyMath.toDecimal(value.retencionMinor, "EUR"))
         } else if (sendNullWithholding || metadata != null) {
+            // Al recuperar una operación borrada, omitir el campo conservaría la retención anterior.
             json.put("retencion", JSONObject.NULL)
         }
         dao.upsertOutbox(SyncOutboxEntity(tabla = "movimientos", filaId = value.id, json = json.toString(), creadoAt = clock()))
@@ -632,22 +639,7 @@ class SyncRepository(
                     row.nullableString("identificador"), deleted, updated, row.nullableString("fuente"),
                 ),
             )
-            "movimientos" -> {
-                if (dao.pendingCount(table, row.getString("id")) > 0) return
-                dao.upsertMovimiento(
-                    SyncMovimientoEntity(
-                        row.getString("id"), row.getString("perfil_id"), row.getString("producto_id"),
-                        LocalDate.parse(row.getString("fecha")).toEpochDay(), row.getString("tipo"),
-                        BigDecimal(row.get("unidades").toString()).toPlainString(),
-                        MoneyMath.toMinor(BigDecimal(row.get("importe").toString()), "EUR"),
-                        row.nullableDecimal("comision")?.let { MoneyMath.toMinor(it, "EUR") },
-                        row.nullableString("cuenta_id"), row.getString("origen"), row.nullableString("nota"),
-                        deleted, updated, row.nullableString("destino_id"),
-                        row.nullableDecimal("unidades_destino")?.toPlainString(),
-                        row.nullableDecimal("retencion")?.let { MoneyMath.toMinor(it, "EUR") },
-                    ),
-                )
-            }
+            "movimientos" -> applyRemoteMovement(row.toSyncMovement(updated))
             "resumen_cartera" -> dao.upsertResumen(SyncResumenEntity(row.getString("perfil_id"), row.optJSONObject("datos")?.toString() ?: "{}", row.nullableString("generado_at").orEmpty(), updated))
             "cuentas_app" -> applyRemoteAccount(row, deleted, updated)
             "saldos_cuenta" -> applyRemoteBalance(row, deleted, updated)
@@ -732,6 +724,10 @@ class SyncRepository(
         dao.deleteCursor("saldos_cuenta")
     }
 
+    private suspend fun applyRemoteMovement(movement: SyncMovimientoEntity) {
+        if (dao.pendingCount("movimientos", movement.id) == 0) dao.upsertMovimiento(movement)
+    }
+
     private suspend fun applyRemoteBalance(row: JSONObject, deleted: String?, updated: String) {
         val id = row.getString("id")
         val local = db.accountBalanceDao().getById(id)
@@ -746,6 +742,7 @@ class SyncRepository(
         val account = db.accountDao().getById(localAccountId) ?: return
         val day = LocalDate.parse(row.getString("fecha")).toEpochDay()
         if (deleted == null) {
+            // Incluso un cierre ya descargado puede chocar con otro creado después en el móvil.
             dao.conflictingBalances(localAccountId, day, id).forEach { conflict ->
                 dao.deletePendingFor("saldos_cuenta", conflict)
                 dao.deleteFingerprint("balance:$conflict")
@@ -798,7 +795,19 @@ class SyncRepository(
     }
 }
 
-private fun JSONObject.nullableString(name: String): String? = if (!has(name) || isNull(name)) null else getString(name)
+internal fun JSONObject.toSyncMovement(updatedAt: String = getString("updated_at")) = SyncMovimientoEntity(
+    getString("id"), getString("perfil_id"), getString("producto_id"),
+    LocalDate.parse(getString("fecha")).toEpochDay(), getString("tipo"),
+    BigDecimal(get("unidades").toString()).toPlainString(),
+    MoneyMath.toMinor(BigDecimal(get("importe").toString()), "EUR"),
+    nullableDecimal("comision")?.let { MoneyMath.toMinor(it, "EUR") },
+    nullableString("cuenta_id"), getString("origen"), nullableString("nota"),
+    nullableString("deleted_at"), updatedAt, nullableString("destino_id"),
+    nullableDecimal("unidades_destino")?.toPlainString(),
+    nullableDecimal("retencion")?.let { MoneyMath.toMinor(it, "EUR") },
+)
+
+internal fun JSONObject.nullableString(name: String): String? = if (!has(name) || isNull(name)) null else getString(name)
 /** Texto con contenido; un JSON `null` o un texto vacío cuentan como «no viene» (`optString` devolvería "null"). */
 private fun JSONObject.presentText(name: String): String? = nullableString(name)?.takeIf(String::isNotBlank)
 private fun JSONObject.nullableDecimal(name: String): BigDecimal? = if (!has(name) || isNull(name)) null else BigDecimal(get(name).toString())

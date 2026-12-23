@@ -53,6 +53,7 @@
     <string name="neverless_changed">Los datos han cambiado desde la vista previa. Vuelve a elegir el CSV para revisarlos.</string>
     <string name="neverless_error_size">El archivo supera el límite de 2 MB.</string>
     <string name="neverless_error_utf8">El archivo no es texto UTF-8 válido.</string>
+    <string name="neverless_error_cloud_data">No se han podido leer los datos de la nube.</string>
     <string name="neverless_error_format">Este archivo no parece un extracto de Neverless.</string>
     <string name="neverless_error_no_data">El extracto no contiene ninguna fila de datos.</string>
     <string name="neverless_error_read">No se pudo leer el archivo seleccionado.</string>

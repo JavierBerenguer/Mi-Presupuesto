@@ -56,7 +56,7 @@ class NeverlessPlanTest {
             assertEquals(0, row.getString("unidades").toBigDecimal().compareTo(op.units))
             assertEquals(row.minor("importe"), op.amountMinor)
             assertEquals(if (row.has("comision")) row.minor("comision") else null, op.feeMinor)
-            assertEquals(row.optString("nota"), op.note.orEmpty())
+            assertEquals(if (row.isNull("nota")) null else row.getString("nota"), op.note)
         }
         assertEquals(expected.getInt("repetidos"), result.duplicates)
         assertEquals(expected.getInt("cambiados"), result.changed)
@@ -81,8 +81,11 @@ class NeverlessPlanTest {
         assertEquals(BigDecimal("-1130.75"), notices.last().amount)
     }
 
+    private fun JSONObject.remoteRow() = put("perfil_id", "perfil").put("origen", "importacion")
+        .put("updated_at", "2024-03-01T10:00:00Z")
+
     private fun webRows() = expected.rows("operations").map {
-        it.put("id", it.getString("neverlessId") + it.getString("tipo")).put("producto_id", it.getString("producto"))
+        it.remoteRow().put("id", it.getString("neverlessId") + it.getString("tipo")).put("producto_id", it.getString("producto"))
             .put("extra", JSONObject().put("neverlessId", it.getString("neverlessId")).put("origen", "neverless"))
     }
 
@@ -95,6 +98,8 @@ class NeverlessPlanTest {
         assertTrue(repeat.balances.isEmpty())
         assertEquals(rows.size, repeat.duplicates)
         assertEquals(0, repeat.changed)
+        rows.first { it.getString("neverlessId") == "c" }.put("comision", 0).put("nota", "")
+        assertEquals(0, plan(rows).changed)
         assertEquals(initial.operations.drop(5), plan(rows.take(5)).operations)
         rows.first().put("nota", "Corregida")
         assertEquals(1, plan(rows).changed)
@@ -123,9 +128,34 @@ class NeverlessPlanTest {
         val result = plan(source = repeated)
         assertEquals(plan().operations, result.operations)
         assertEquals(0, result.duplicates)
-        assertEquals(plan().units, result.units)
+        assertEquals(plan().units.getValue("ETH") + BigDecimal("0.02"), result.units.getValue("ETH"))
         assertEquals(15, result.warnings.single { it.kind == NeverlessIssue.REPEATED_ROW }.line)
         assertEquals(0, result.changed)
+    }
+
+    @Test
+    fun repeatedPurchaseStillCountsTowardsStatementTotalsAndLastDate() {
+        val result = plan(source = statement(
+            "d,2024-01-01,Deposit,EUR,100",
+            "x,2024-01-02,Trade,BTC,2,EUR,40",
+            "x,2024-01-03,Trade,BTC,1,EUR,30",
+        ))
+        assertEquals(4000L, result.operations.single().amountMinor)
+        assertEquals(NeverlessIssue.REPEATED_ROW, result.warnings.single().kind)
+        assertEquals(mapOf(LocalDate.of(2024, 1, 3) to 3000L), result.balances)
+        assertEquals(BigDecimal("3"), result.units.getValue("BTC"))
+    }
+
+    @Test
+    fun interestWithAnEarlierPurchaseIdAddsNeitherPurchaseNorDividend() {
+        val result = plan(source = statement(
+            "d,2024-02-01,Deposit,EUR,100",
+            "x,2024-02-01,Trade,ETH,2,EUR,40",
+            "x,2024-02-01,Deposit,ETH,1,,,,,prime interest,2",
+        ))
+        assertEquals(4000L, result.operations.single().amountMinor)
+        assertEquals(NeverlessIssue.REPEATED_ROW, result.warnings.single().kind)
+        assertEquals(BigDecimal("3"), result.units.getValue("ETH"))
     }
 
     @Test
@@ -134,7 +164,8 @@ class NeverlessPlanTest {
         val result = plan(source = sale)
         assertTrue(result.operations.isEmpty())
         assertEquals(NeverlessIssue.INSUFFICIENT_UNITS, result.warnings.single().kind)
-        val transfer = JSONObject().put("id", "transfer").put("tipo", "traspaso").put("fecha", "2024-01-31")
+        val transfer = JSONObject().remoteRow().put("id", "transfer").put("tipo", "traspaso").put("fecha", "2024-01-31")
+            .put("producto_id", "eth").put("unidades", "1").put("importe", "100")
             .put("destino_id", "btc").put("unidades_destino", "0.00499")
         assertEquals(BigDecimal("0.00499000"), plan(listOf(transfer), sale).operations.single().units)
     }
@@ -169,17 +200,20 @@ class NeverlessPlanTest {
     }
 
     @Test
-    fun closingAdjustmentSupersedesSameDayPurchaseOnlyAfterSales() {
+    fun saleUsesClosingAdjustmentEvenOnTheSameDay() {
         val source = statement(
             "a,2024-01-01,Trade,BTC,2,EUR,100",
             "b,2024-01-01,Trade,EUR,50,BTC,1",
-            "c,2024-01-02,Trade,EUR,50,BTC,1",
         )
-        val adjustment = JSONObject().put("id", "adj").put("tipo", "ajuste").put("fecha", "2024-01-01")
-            .put("producto_id", "btc").put("unidades", "0")
+        val adjustment = JSONObject().remoteRow().put("id", "adj").put("tipo", "ajuste").put("fecha", "2024-01-01")
+            .put("producto_id", "btc").put("unidades", "0").put("importe", "0")
         val result = plan(listOf(adjustment), source)
-        assertEquals(listOf("a", "b"), result.operations.map { it.neverlessId })
-        assertEquals(4, result.warnings.single { it.kind == NeverlessIssue.INSUFFICIENT_UNITS }.line)
+        assertEquals("a", result.operations.single().neverlessId)
+        assertEquals(3, result.warnings.single { it.kind == NeverlessIssue.INSUFFICIENT_UNITS }.line)
+
+        val sale = statement("c,2024-01-01,Trade,EUR,50,BTC,3")
+        val withUnits = plan(listOf(adjustment.put("unidades", "5")), sale)
+        assertEquals("c", withUnits.operations.single().neverlessId)
     }
 
     @Test

@@ -68,7 +68,7 @@ internal fun NeverlessOperation.toMovement(id: String, profile: String, updatedA
 )
 
 object NeverlessPlanner {
-    fun interestDates(table: CsvTable, today: LocalDate = LocalDate.now()): Set<LocalDate> =
+    fun interestDates(table: CsvTable, today: LocalDate): Set<LocalDate> =
         table.rows.mapNotNullTo(mutableSetOf()) {
             if (it.isInterest() && it["ID"].isNotBlank() && it.asset("received").isCrypto()) it.date(today) else null
         }
@@ -80,7 +80,7 @@ object NeverlessPlanner {
         existing: List<NeverlessMovement>,
         balances: Map<LocalDate, Long>,
         rates: Map<LocalDate, BigDecimal>,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate,
     ): NeverlessPlan {
         val entries = Statement(products, rates, today)
         table.rows.filter { row -> row.values.values.any { it.isNotBlank() } }.forEach(entries::read)
@@ -132,13 +132,6 @@ private class Statement(
         val sell = type == "Trade" && sent.isCrypto() && received.isCash()
         val interest = row.isInterest() && received.isCrypto()
         val asset = if (sell) sent else received
-        val movementType = if (sell) "venta" else "compra"
-        val repeated = (buy || sell || interest) && !seen.add(id to movementType)
-        if (repeated) {
-            warnings += NeverlessWarning(NeverlessIssue.REPEATED_ROW, row.lineNumber, date, asset, movementType)
-            if (!interest || (id to "dividendo") in seen) return
-        }
-        if (interest) seen.add(id to "dividendo")
         val feeAsset = row.asset("of the fee")
         val incoming = row.number("Amount received")
         val outgoing = row.number("Amount sent")
@@ -165,8 +158,13 @@ private class Statement(
                 return
             }
         }
-        if (!repeated) units[asset] = (units[asset] ?: ZERO) + if (sell) -quantity else quantity
+        units[asset] = (units[asset] ?: ZERO) + if (sell) -quantity else quantity
         if (!buy && !sell && !interest) return
+        val movementType = if (sell) "venta" else "compra"
+        if (!seen.add(id to movementType)) {
+            warnings += NeverlessWarning(NeverlessIssue.REPEATED_ROW, row.lineNumber, date, asset, movementType)
+            return
+        }
         val ticker = "$asset-EUR"
         val product = products.firstOrNull {
             it.identifier.equals(ticker, true) || it.code.equals(ticker, true)
@@ -193,7 +191,7 @@ private class Statement(
             quantity.abs(), amount.abs().minor(), cashFee.abs().minor().takeIf { !interest && it != 0L },
             if (interest) "Interés Neverless en $asset" else null, asset,
         )
-        if (!repeated) candidates += operation
+        candidates += operation
         if (interest) candidates += operation.copy(type = "dividendo", units = ZERO)
     }
 
@@ -216,7 +214,7 @@ private class Statement(
             val product = products.first { it.id == op.productId }
             val type = InvestmentMovementType.fromWireName(op.type)
             val available = if (product.quoted && type == InvestmentMovementType.SALE) {
-                InvestmentMovementRules.unitsAt(op.productId, op.date, movements, beforeClosingAdjustment = true)
+                InvestmentMovementRules.unitsAt(op.productId, op.date, movements)
             } else null
             val quantity = available?.let { InvestmentMovementRules.clampSaleUnits(op.units, it) } ?: op.units
             val error = when {
@@ -261,4 +259,5 @@ private class Statement(
 private fun SyncMovimientoEntity.matches(candidate: NeverlessOperation, account: String) =
     productoId == candidate.productId && fecha == candidate.date.toEpochDay() &&
         unidades.toBigDecimal().compareTo(candidate.units) == 0 && importeMinor == candidate.amountMinor &&
-        comisionMinor == candidate.feeMinor && nota == candidate.note && cuentaId == account
+        (comisionMinor ?: 0L) == (candidate.feeMinor ?: 0L) && nota.orEmpty() == candidate.note.orEmpty() &&
+        cuentaId == account

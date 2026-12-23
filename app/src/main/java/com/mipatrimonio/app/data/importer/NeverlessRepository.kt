@@ -5,19 +5,23 @@ import com.mipatrimonio.app.data.db.AccountBalanceEntity
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.prices.MarketHttp
 import com.mipatrimonio.app.data.prices.RestrictedMarketHttp
-import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.NEVERLESS_ID
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.SyncSessionExpiredException
 import com.mipatrimonio.app.data.sync.encodePathSegment
+import com.mipatrimonio.app.data.sync.nullableString
+import com.mipatrimonio.app.data.sync.toSyncMovement
 import com.mipatrimonio.app.domain.model.MoneyMath
+import java.io.IOException
 import java.math.BigDecimal
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +48,11 @@ internal suspend fun neverlessPages(client: SyncAuthClient, path: String): List<
     val result = mutableListOf<JSONObject>()
     val limit = 1000
     do {
-        val response = client.authorized(SyncHttpRequest("GET", "$path&limit=$limit&offset=${result.size}"))
+        val response = try {
+            client.authorized(SyncHttpRequest("GET", "$path&limit=$limit&offset=${result.size}"))
+        } catch (_: IOException) {
+            throw NeverlessException(NeverlessError.CONNECTION)
+        }
         if (response.status == 401) throw NeverlessException(NeverlessError.SESSION)
         if (response.status !in 200..299) throw NeverlessException(NeverlessError.CONNECTION)
         val rows = JSONArray(response.body)
@@ -64,23 +72,19 @@ private fun stableId(key: String) = UUID.nameUUIDFromBytes(key.toByteArray()).to
 internal fun JSONObject.neverlessProduct(): NeverlessProduct? {
     if (!isNull("deleted_at")) return null
     return NeverlessProduct(
-        getString("id"), optString("codigo"), optString("identificador"), getString("tipo"), optString("fuente") != "manual",
+        getString("id"), nullableString("codigo").orEmpty(), nullableString("identificador").orEmpty(),
+        getString("tipo"), nullableString("fuente") != "manual",
     )
 }
 
 internal fun JSONObject.neverlessMovement(): NeverlessMovement? {
     if (!isNull("deleted_at")) return null
-    fun decimal(key: String) = if (isNull(key)) null else get(key).toString().toBigDecimal()
-    val extra = optJSONObject("extra")
-    val row = SyncMovimientoEntity(
-        getString("id"), optString("perfil_id"), optString("producto_id"), LocalDate.parse(getString("fecha")).toEpochDay(),
-        getString("tipo"), (decimal("unidades") ?: BigDecimal.ZERO).toPlainString(), MoneyMath.toMinor(decimal("importe") ?: BigDecimal.ZERO, "EUR"),
-        decimal("comision")?.let { MoneyMath.toMinor(it, "EUR") }?.takeUnless { it == 0L }, optString("cuenta_id"), optString("origen"),
-        if (isNull("nota")) null else getString("nota").ifEmpty { null }, null, optString("updated_at"),
-        optString("destino_id"), decimal("unidades_destino")?.toPlainString(),
-    )
-    val key = extra?.takeUnless { it.isNull("neverlessId") }?.getString("neverlessId")?.takeIf { it.isNotBlank() }
-    return NeverlessMovement(row, key)
+    return liveMovement(getString("updated_at"))
+}
+
+private fun JSONObject.liveMovement(updatedAt: String): NeverlessMovement {
+    val extra = if (isNull("extra")) null else getJSONObject("extra")
+    return NeverlessMovement(toSyncMovement(updatedAt), extra?.nullableString(NEVERLESS_ID)?.takeIf(String::isNotBlank))
 }
 
 private fun mergedMovements(
@@ -91,11 +95,11 @@ private fun mergedMovements(
     val rows = remote.associateByTo(linkedMapOf()) { it.row.id }
     for (item in pending.sortedBy { it.id }) {
         val row = JSONObject(item.json)
-        if (row.optString("perfil_id") != profile) continue
+        if (row.getString("perfil_id") != profile) continue
         if (!row.isNull("deleted_at")) {
             rows.remove(item.filaId)
         } else {
-            val movement = row.neverlessMovement() ?: continue
+            val movement = row.liveMovement(updatedAt = "")
             rows[item.filaId] = if (row.has("extra")) movement else {
                 movement.copy(neverlessId = rows[item.filaId]?.neverlessId)
             }
@@ -162,14 +166,16 @@ class NeverlessRepository(
         val filter = "perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null&order=id.asc"
         // Una fila puede salir de la cola mientras se leen las páginas.
         val before = dao.outboxFor("movimientos")
-        safely(NeverlessError.CONNECTION) {
+        val today = Instant.ofEpochMilli(now()).atZone(ZoneId.systemDefault()).toLocalDate()
+        safely(NeverlessError.INVALID) {
             val accounts = neverlessPages(client, "/rest/v1/cuentas_app?select=id,nombre&moneda=eq.EUR&archivada=eq.false&$filter")
                 .filter { matchesName(it.getString("nombre")) }
             if (accounts.size > 1) throw NeverlessException(NeverlessError.MULTIPLE_ACCOUNTS)
             if (accounts.singleOrNull()?.getString("id") != remoteId) throw NeverlessException(NeverlessError.NO_ACCOUNT)
             val products = neverlessPages(client, "/rest/v1/productos?select=*&$filter")
             val movements = neverlessPages(client, "/rest/v1/movimientos?select=id,perfil_id,producto_id,fecha,tipo," +
-                "unidades::text,importe::text,comision::text,nota,cuenta_id,extra,destino_id,unidades_destino::text&$filter")
+                "unidades::text,importe::text,comision::text,nota,cuenta_id,extra,destino_id,unidades_destino::text," +
+                "origen,updated_at,deleted_at,retencion::text&$filter")
             val balances = neverlessPages(client, "/rest/v1/saldos_cuenta?select=id,fecha,saldo::text&cuenta_id=eq.$remoteId" +
                 "&deleted_at=is.null&order=id.asc").map {
                 Balance(it.getString("id"), LocalDate.parse(it.getString("fecha")),
@@ -177,7 +183,7 @@ class NeverlessRepository(
             }
             Source(client, profile, account.id, account.name, remoteId, before, products,
                 products.mapNotNull { it.neverlessProduct() }, movements.mapNotNull { it.neverlessMovement() },
-                balances, neverlessRates(client, NeverlessPlanner.interestDates(table), market))
+                balances, neverlessRates(client, NeverlessPlanner.interestDates(table, today), market), today)
         }
     }
 
@@ -191,7 +197,7 @@ class NeverlessRepository(
             .filter { it.accountId == source.account && it.deletedAt == null }
             .associate { LocalDate.ofEpochDay(it.epochDay) to it.balanceMinor } +
             source.balances.associate { it.date to it.minor }
-        return NeverlessPlanner.plan(table, source.remoteId, source.products, existing, balances, source.rates)
+        return NeverlessPlanner.plan(table, source.remoteId, source.products, existing, balances, source.rates, source.today)
     }
 
     private suspend fun save(source: Source, plan: NeverlessPlan) {
@@ -201,7 +207,7 @@ class NeverlessRepository(
         plan.operations.forEach { op ->
             val id = stableId("neverless:${source.profile}:${op.type}:${op.neverlessId}")
             val row = op.toMovement(id, source.profile, Instant.ofEpochMilli(timestamp).toString())
-            val extra = JSONObject().put("origen", "neverless").put("neverlessId", op.neverlessId)
+            val extra = JSONObject().put("origen", "neverless").put(NEVERLESS_ID, op.neverlessId)
             sync.enqueueImportedMovement(row, extra)
         }
         val occupied = source.balances.mapTo(mutableSetOf()) { it.id }
@@ -230,6 +236,7 @@ class NeverlessRepository(
         val movements: List<NeverlessMovement>,
         val balances: List<Balance>,
         val rates: Map<LocalDate, BigDecimal>,
+        val today: LocalDate,
     )
 
     private suspend fun <T> safely(error: NeverlessError, block: suspend () -> T): T = try {

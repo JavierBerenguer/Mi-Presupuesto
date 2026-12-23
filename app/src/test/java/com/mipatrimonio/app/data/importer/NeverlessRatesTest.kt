@@ -34,9 +34,36 @@ class NeverlessRatesTest {
             """[{"fecha":"2026-12-14","tipo":"0.918765432109876543"},{"fecha":"2026-12-21","tipo":"0.93"}]"""
         }
         val dates = listOf(date, date.plusDays(6), date.plusDays(7))
-        val rates = neverlessRates(auth, dates, MarketHttp { throw AssertionError() })
+        val rates = neverlessRates(auth, dates, MarketHttp { throw IOException() })
         assertEquals(BigDecimal("0.918765432109876543"), rates.neverlessRateOn(date.plusDays(6)))
         assertEquals(BigDecimal("0.93"), rates.neverlessRateOn(date.plusDays(7)))
+    }
+
+    @Test fun `el fin de semana descarga el viernes si solo hay un cambio mas antiguo`() = runTest {
+        val auth = client { """[{"fecha":"2026-12-17","tipo":"0.92"}]""" }
+        val friday = date.plusDays(4)
+        val time = friday.atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond()
+        for (day in listOf(friday.plusDays(1), friday.plusDays(2))) {
+            val rates = neverlessRates(auth, listOf(day), MarketHttp {
+                """{"chart":{"result":[{"timestamp":[$time],"indicators":{"quote":[{"close":[0.95]}]}}]}}"""
+            })
+            assertEquals(BigDecimal("0.95"), rates.neverlessRateOn(day))
+        }
+    }
+
+    @Test fun `el fin de semana basta el cambio del dia o del viernes`() = runTest {
+        val saturday = date.plusDays(5)
+        val sunday = date.plusDays(6)
+        val noDownload = MarketHttp { throw AssertionError() }
+        val friday = client { """[{"fecha":"2026-12-18","tipo":"0.93"}]""" }
+        val rates = neverlessRates(friday, listOf(saturday, sunday), noDownload)
+        assertEquals(BigDecimal("0.93"), rates.neverlessRateOn(saturday))
+        assertEquals(BigDecimal("0.93"), rates.neverlessRateOn(sunday))
+        val withSaturday = rates + (saturday to BigDecimal("0.96"))
+        assertEquals(BigDecimal("0.96"), withSaturday.neverlessRateOn(saturday))
+        assertEquals(BigDecimal("0.93"), withSaturday.neverlessRateOn(sunday))
+        val exact = client { """[{"fecha":"2026-12-20","tipo":"0.94"}]""" }
+        assertEquals(BigDecimal("0.94"), neverlessRates(exact, listOf(sunday), noDownload).neverlessRateOn(sunday))
     }
 
     @Test fun `agrupa huecos contiguos y limita la descarga al periodo necesario`() = runTest {

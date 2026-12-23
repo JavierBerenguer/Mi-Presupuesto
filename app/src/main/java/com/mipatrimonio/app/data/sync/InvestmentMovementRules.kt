@@ -96,12 +96,10 @@ object InvestmentMovementRules {
         date: LocalDate,
         movements: List<SyncMovimientoEntity>,
         excludingId: String? = null,
-        beforeClosingAdjustment: Boolean = false,
     ): BigDecimal {
         var total = BigDecimal.ZERO
         movements.asSequence()
             .filter { it.id != excludingId && it.deletedAt == null && it.fecha <= date.toEpochDay() }
-            .filterNot { beforeClosingAdjustment && it.fecha == date.toEpochDay() && it.tipo == "ajuste" }
             .filter { it.productoId == productId || it.destinoId == productId }
             .sortedWith(compareBy<SyncMovimientoEntity>({ it.fecha }, { typeOrder[it.tipo] ?: 5 }, { it.id }))
             .forEach { movement ->
