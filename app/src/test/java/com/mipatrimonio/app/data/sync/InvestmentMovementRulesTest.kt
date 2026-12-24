@@ -22,6 +22,16 @@ class InvestmentMovementRulesTest {
         validate(InvestmentMovementType.PURCHASE, manual, units = null)
     }
 
+    @Test fun `private equity exige unidades en compras y ventas aunque sea manual`() {
+        val fund = product(tipo = "private_equity")
+        listOf(InvestmentMovementType.PURCHASE, InvestmentMovementType.SALE).forEach { type ->
+            assertFails { validate(type, fund, units = null) }
+            assertFails { validate(type, fund, units = BigDecimal.ZERO) }
+        }
+        validate(InvestmentMovementType.PURCHASE, fund, units = BigDecimal("0.5"))
+        validate(InvestmentMovementType.DIVIDEND, fund, units = null)
+    }
+
     @Test fun `producto es obligatorio no borrado y fecha no futura`() {
         assertFails {
             InvestmentMovementRules.validate(
