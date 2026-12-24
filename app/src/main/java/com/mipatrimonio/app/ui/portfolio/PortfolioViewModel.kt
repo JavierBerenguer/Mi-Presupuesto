@@ -8,6 +8,7 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
+import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.data.sync.PortfolioSummary
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -80,6 +82,7 @@ data class PortfolioUiState(
     /** Nombre de la cartera elegida; nulo es «Todas». */
     val portfolio: String? = null,
     val comparisonReturns: List<ComparisonReturn> = emptyList(),
+    val hideAmounts: Boolean = false,
 ) {
     /** Lo que se enseña: la cartera elegida o, si no hay o ya no existe, el total. */
     val shown: PortfolioSummary? get() = summary?.portfolio(portfolio)
@@ -144,6 +147,7 @@ fun validatePurchase(
 class PortfolioViewModel(
     private val gateway: PortfolioGateway,
     ledger: LedgerRepository,
+    settings: SettingsRepository,
     private val today: () -> LocalDate = LocalDate::now,
     notifications: NotificationRepository? = null,
     private val files: CsvExportFileAccess? = null,
@@ -161,6 +165,7 @@ class PortfolioViewModel(
             PortfolioLocalState(busy, error, result, selectedPeriod, selectedPortfolio)
         },
         notifications?.records(NotificationRecordStatus.AUTOMATIZADA) ?: kotlinx.coroutines.flow.flowOf(emptyList<com.mipatrimonio.app.domain.notifications.NotificationRecord>()),
+        settings.settings.map { it.hideAmounts },
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val products = values[1] as List<SyncProductoEntity>
@@ -193,6 +198,7 @@ class PortfolioViewModel(
             period = local.period,
             evolution = buildPortfolioEvolution(summary?.portfolio(selectedPortfolio)?.history, local.period, date),
             portfolio = selectedPortfolio,
+            hideAmounts = values[7] as Boolean,
             comparisonReturns = summary?.comparison?.takeIf { selectedPortfolio == null }
                 ?.let { buildPortfolioComparison(it, local.period, date) }.orEmpty(),
             originalNotifications = notificationRecords.mapNotNull { record ->
