@@ -482,7 +482,7 @@ private val EntryKind.transactionType: TransactionType?
 
 private fun Transaction.toFormValues() = EntryFormValues(
     kind = if (type == TransactionType.GASTO) EntryKind.EXPENSE else EntryKind.INCOME,
-    amount = MoneyMath.toDecimal(amountMinor, currency).stripTrailingZeros().toPlainString().replace('.', ','),
+    amount = MoneyMath.toInput(amountMinor, currency),
     accountId = accountId,
     categoryId = categoryId,
     date = date,
@@ -493,10 +493,8 @@ private fun Transaction.toFormValues() = EntryFormValues(
 
 private fun Transfer.toFormValues(accounts: List<Account>) = EntryFormValues(
     kind = EntryKind.TRANSFER,
-    amount = MoneyMath.toDecimal(fromAmountMinor, accounts.currencyOf(fromAccountId).orEmpty())
-        .stripTrailingZeros().toPlainString().replace('.', ','),
-    destinationAmount = MoneyMath.toDecimal(toAmountMinor, accounts.currencyOf(toAccountId).orEmpty())
-        .stripTrailingZeros().toPlainString().replace('.', ','),
+    amount = MoneyMath.toInput(fromAmountMinor, accounts.currencyOf(fromAccountId).orEmpty()),
+    destinationAmount = MoneyMath.toInput(toAmountMinor, accounts.currencyOf(toAccountId).orEmpty()),
     accountId = fromAccountId,
     destinationAccountId = toAccountId,
     categoryId = categoryId,

@@ -135,7 +135,7 @@ class InvestmentMovementFormViewModel(
     fun setWithholding(value: String) = change { it.copy(withholding = value) }
     fun setAccount(id: String?) = change { it.copy(accountId = id) }
     fun setNote(value: String) = change { it.copy(note = value) }
-    fun useAllUnits() = change { it.copy(units = MoneyMath.formatQuantity(uiState.value.availableUnits)) }
+    fun useAllUnits() = change { it.copy(units = MoneyMath.toInput(uiState.value.availableUnits)) }
 
     fun save() {
         val state = uiState.value

@@ -3,7 +3,8 @@ package com.mipatrimonio.app.domain.model
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
-import java.text.NumberFormat
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.util.Currency
 import java.util.Locale
 
@@ -56,6 +57,9 @@ object Currencies {
 
 private val LOCALE_ES = Locale.forLanguageTag("es-ES")
 
+/** Espacio fino que no parte la línea: agrupa los miles en pantalla. */
+private const val GROUPING = '\u202F'
+
 object MoneyMath {
     val CONTEXT: MathContext = MathContext.DECIMAL128
 
@@ -76,11 +80,12 @@ object MoneyMath {
     }
 
     /**
-     * Interpreta un importe escrito por el usuario. Acepta "1234,56", "1.234,56", "1,234.56" y "1234.56".
+     * Interpreta un importe escrito por el usuario. Un solo punto o una sola coma separan los decimales:
+     * "1.234" son 1,234. También acepta miles agrupados: "1 234.56", "1.234,56" y "1,234.56".
      * Devuelve null si no es un número válido.
      */
     fun parse(text: String): BigDecimal? {
-        val t = text.trim().replace(" ", "").replace(" ", "")
+        val t = text.filterNot(Char::isWhitespace)
         if (t.isEmpty()) return null
         val lastComma = t.lastIndexOf(',')
         val lastDot = t.lastIndexOf('.')
@@ -96,22 +101,32 @@ object MoneyMath {
 
     fun format(minor: Long, currency: String): String {
         val digits = Currencies.decimals(currency)
-        val nf = NumberFormat.getNumberInstance(LOCALE_ES).apply {
-            minimumFractionDigits = digits
-            maximumFractionDigits = digits
-        }
-        val number = nf.format(toDecimal(minor, currency))
+        val number = formatNumber(toDecimal(minor, currency), digits, digits)
         return "$number ${Currencies.symbol(currency)}"
     }
 
     fun format(money: Money): String = format(money.minor, money.currency)
 
     /** Formato de cantidades de activos (hasta 8 decimales, sin ceros sobrantes). */
-    fun formatQuantity(quantity: BigDecimal): String {
-        val nf = NumberFormat.getNumberInstance(LOCALE_ES).apply {
-            minimumFractionDigits = 0
-            maximumFractionDigits = 8
-        }
-        return nf.format(quantity)
+    fun formatQuantity(quantity: BigDecimal): String = formatNumber(quantity, 0, 8)
+
+    /** Número en pantalla: punto decimal y miles agrupados con un espacio fino, `1 234.56`. */
+    fun formatNumber(
+        value: BigDecimal, minDecimals: Int, maxDecimals: Int, rounding: RoundingMode = RoundingMode.HALF_EVEN,
+    ): String = DecimalFormat("#,##0", SYMBOLS).apply {
+        minimumFractionDigits = minDecimals
+        maximumFractionDigits = maxDecimals
+        roundingMode = rounding
+    }.format(value)
+
+    /** Número para rellenar un campo: punto decimal, sin agrupar ni ceros sobrantes. */
+    fun toInput(value: BigDecimal): String = value.stripTrailingZeros().toPlainString()
+
+    fun toInput(minor: Long, currency: String): String = toInput(toDecimal(minor, currency))
+
+    private val SYMBOLS = DecimalFormatSymbols(Locale.ROOT).apply {
+        decimalSeparator = '.'
+        groupingSeparator = GROUPING
+        minusSign = '-'
     }
 }

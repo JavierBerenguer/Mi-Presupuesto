@@ -1118,9 +1118,7 @@ private fun MovementItem.id() = when (this) {
 
 private val EDITABLE_INVESTMENT_TYPES = setOf("compra", "venta", "dividendo", "comision")
 
-private fun Long?.toInputAmount(currency: String) = this?.let {
-    MoneyMath.toDecimal(it, currency).stripTrailingZeros().toPlainString()
-}.orEmpty()
+private fun Long?.toInputAmount(currency: String) = this?.let { MoneyMath.toInput(it, currency) }.orEmpty()
 
 private fun String.parseFilterAmount(currency: String): Long? {
     if (isBlank()) return null
