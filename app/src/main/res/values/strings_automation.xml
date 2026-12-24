@@ -136,5 +136,6 @@
     <string name="auto_product_type_cash">Efectivo</string>
     <string name="auto_product_type_real_estate">Inmuebles</string>
     <string name="auto_product_type_p2p">P2P</string>
+    <string name="auto_product_type_private_equity">Private equity</string>
     <string name="auto_product_type_other">Otros</string>
 </resources>

@@ -214,7 +214,8 @@ class PriceRefreshRepository(
             "fondo" to "Fondos", "etf" to "Renta variable", "accion" to "Renta variable",
             "cripto" to "Criptoactivos", "commodity" to "Materias primas", "bono" to "Renta fija",
             "pension" to "Jubilación", "efectivo" to "Efectivo", "inmueble" to "Inmuebles",
-            "deuda" to "Deudas", "p2p" to "P2P y crowdfunding", "otro" to "Otros",
+            "deuda" to "Deudas", "p2p" to "P2P y crowdfunding",
+            "private_equity" to "Private equity", "otro" to "Otros",
         )
         const val PAGE_SIZE = 200
         const val DOWNLOAD_DAYS = 30L
