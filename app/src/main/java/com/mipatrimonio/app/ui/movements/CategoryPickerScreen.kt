@@ -67,10 +67,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.Category
+import com.mipatrimonio.app.domain.model.categorySiblingOrder
 import com.mipatrimonio.app.ui.common.CategoryIconBadge
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
+import com.mipatrimonio.app.ui.settings.buildTree
 
-private enum class CategoryTab { FREQUENT, TREE, ALPHABETICAL }
+private enum class CategoryTab { FREQUENT, TREE, LIST }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,9 +126,9 @@ internal fun CategoryPickerBody(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val tabs = if (frequentCategories.isEmpty()) {
-        listOf(CategoryTab.TREE, CategoryTab.ALPHABETICAL)
+        listOf(CategoryTab.TREE, CategoryTab.LIST)
     } else {
-        listOf(CategoryTab.FREQUENT, CategoryTab.TREE, CategoryTab.ALPHABETICAL)
+        listOf(CategoryTab.FREQUENT, CategoryTab.TREE, CategoryTab.LIST)
     }
     var selectedTab by rememberSaveable(tabs) { mutableStateOf(tabs.first()) }
     var expanded by rememberSaveable { mutableStateOf(emptySet<String>()) }
@@ -178,7 +180,7 @@ internal fun CategoryPickerBody(
                         when (tab) {
                             CategoryTab.FREQUENT -> R.string.mov_categories_frequent
                             CategoryTab.TREE -> R.string.mov_categories_tree
-                            CategoryTab.ALPHABETICAL -> R.string.mov_categories_alphabetical
+                            CategoryTab.LIST -> R.string.mov_categories_list
                         },
                     )
                 },
@@ -212,8 +214,8 @@ internal fun CategoryPickerBody(
                         toggleState = toggleState,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    selectedTab == CategoryTab.ALPHABETICAL -> CategoryList(
-                        categories = categories.sortedBy { categoryPath(it, allCategories).lowercase() },
+                    selectedTab == CategoryTab.LIST -> CategoryList(
+                        categories = orderedPickerCategories(categories),
                         allCategories = allCategories,
                         selectedId = selectedId,
                         onCategoryClick = onCategoryClick,
@@ -250,7 +252,7 @@ private fun CategoryList(
             CategoryRow(
                 category = category,
                 allCategories = allCategories,
-                title = alphabeticalCategoryName(category, allCategories),
+                title = categoryListName(category, allCategories),
                 selected = category.id == selectedId,
                 onClick = { onCategoryClick(category) },
                 toggleState = toggleState?.invoke(category),
@@ -273,16 +275,16 @@ private fun CategoryTree(
     val ids = categories.mapTo(mutableSetOf(), Category::id)
     // Una hija marcada cuya principal no se ofrece tiene que verse para poder quitarla.
     val roots = categories.filter { it.parentId == null || (toggleState != null && it.parentId !in ids) }
-        .sortedBy { it.name.lowercase() }
+        .sortedWith(categorySiblingOrder)
     val children = categories.filter { it.parentId != null }.groupBy(Category::parentId)
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = 24.dp)) {
         roots.forEach { parent ->
-            val subcategories = children[parent.id].orEmpty().sortedBy { it.name.lowercase() }
+            val subcategories = children[parent.id].orEmpty().sortedWith(categorySiblingOrder)
             item(key = parent.id) {
                 CategoryRow(
                     category = parent,
                     allCategories = allCategories,
-                    title = if (parent.parentId == null) parent.name else alphabeticalCategoryName(parent, allCategories),
+                    title = if (parent.parentId == null) parent.name else categoryListName(parent, allCategories),
                     selected = parent.id == selectedId,
                     onClick = { onCategoryClick(parent) },
                     toggleState = toggleState?.invoke(parent),
@@ -531,7 +533,10 @@ internal fun categoryPath(category: Category, categories: List<Category>): Strin
     return if (parent == null) category.name else "${parent.name} › ${category.name}"
 }
 
-private fun alphabeticalCategoryName(category: Category, categories: List<Category>): String {
+internal fun orderedPickerCategories(categories: List<Category>): List<Category> =
+    buildTree(categories).flatMap { node -> listOf(node.category) + node.children }
+
+private fun categoryListName(category: Category, categories: List<Category>): String {
     val parent = category.parentId?.let { id -> categories.find { it.id == id } }
     return if (parent == null) category.name else "${category.name} (${parent.name})"
 }

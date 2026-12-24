@@ -10,8 +10,10 @@ import com.mipatrimonio.app.data.db.BudgetEntity
 import com.mipatrimonio.app.data.db.CategoryEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
+import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,6 +37,23 @@ class BackupBorradosTest {
     }
 
     @After fun tearDown() = db.close()
+
+    @Test fun `una copia exportada y restaurada conserva el orden guardado`() = runTest {
+        db.categoryDao().upsertAll(listOf(
+            CategoryEntity("a", "Comida", "GASTO", null, 1, false, 0),
+            CategoryEntity("b", "Ocio", "GASTO", null, 1, false, 0),
+        ))
+        val ledger = LedgerRepository(db) { 55L }
+        val repository = BackupRepository(db, settingsRule.repository, "test", clock = { 60L })
+        val json = BackupJson()
+
+        ledger.saveCategoryOrder(null, listOf("b", "a"))
+        val saved = json.encode(repository.export())
+        ledger.saveCategoryOrder(null, listOf("a", "b"))
+        repository.restore(json.decode(saved))
+
+        assertEquals(mapOf("a" to 2, "b" to 1), db.categoryDao().getAllLive().associate { it.id to it.sortOrder })
+    }
 
     @Test fun `ida y vuelta conserva las marcas y las horas de edicion`() = runBlocking {
         db.accountDao().insertAllForRestore(

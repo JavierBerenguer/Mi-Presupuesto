@@ -324,6 +324,7 @@ private fun warningText(warning: NeverlessWarning, hideAmounts: Boolean): String
     val asset = warning.asset.ifBlank { stringResource(R.string.neverless_no_asset) }
     val message = when (warning.kind) {
         NeverlessIssue.INVALID_ROW -> stringResource(R.string.neverless_invalid_row)
+        NeverlessIssue.INVALID_NUMBER -> stringResource(R.string.neverless_invalid_number)
         NeverlessIssue.INVALID_DATE -> stringResource(R.string.neverless_invalid_date)
         NeverlessIssue.INVALID_PRODUCT -> stringResource(R.string.neverless_invalid_product, asset)
         NeverlessIssue.REPEATED_ROW -> stringResource(R.string.neverless_repeated_row)

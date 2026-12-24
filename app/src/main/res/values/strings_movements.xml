@@ -107,7 +107,7 @@
     <string name="mov_clear_search">Borrar búsqueda</string>
     <string name="mov_categories_frequent">Frecuentes</string>
     <string name="mov_categories_tree">Categorías</string>
-    <string name="mov_categories_alphabetical">A–Z</string>
+    <string name="mov_categories_list">Lista</string>
     <string name="mov_no_categories_found">No hay categorías que coincidan con la búsqueda.</string>
     <string name="mov_expand_category">Mostrar subcategorías</string>
     <string name="mov_collapse_category">Ocultar subcategorías</string>
