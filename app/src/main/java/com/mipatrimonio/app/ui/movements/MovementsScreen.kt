@@ -57,7 +57,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +110,6 @@ fun MovementsScreen(
     onEditEntry: (String) -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenInvestment: (String) -> Unit,
-    initialSource: SourceFilter? = null,
     viewModel: MovementsViewModel = appViewModel { c ->
         MovementsViewModel(c.ledger, c.settings, sync = c.sync)
     },
@@ -124,7 +122,6 @@ fun MovementsScreen(
     var pendingDelete by remember { mutableStateOf<MovementItem?>(null) }
     var pendingUngroup by remember { mutableStateOf<String?>(null) }
     var showGroupDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(initialSource) { initialSource?.let(viewModel::setSource) }
     BackHandler(enabled = state.selectedIds.isNotEmpty(), onBack = viewModel::clearSelection)
 
     if (state.isLoading) { LoadingBox(); return }
@@ -1121,9 +1118,7 @@ private fun MovementItem.id() = when (this) {
 
 private val EDITABLE_INVESTMENT_TYPES = setOf("compra", "venta", "dividendo", "comision")
 
-private fun Long?.toInputAmount(currency: String) = this?.let {
-    MoneyMath.toDecimal(it, currency).stripTrailingZeros().toPlainString()
-}.orEmpty()
+private fun Long?.toInputAmount(currency: String) = this?.let { MoneyMath.toInput(it, currency) }.orEmpty()
 
 private fun String.parseFilterAmount(currency: String): Long? {
     if (isBlank()) return null

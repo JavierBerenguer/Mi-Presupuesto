@@ -37,12 +37,16 @@
     <string name="ini_period_3m">3M</string>
     <string name="ini_period_6m">6M</string>
     <string name="ini_period_1y">1A</string>
-    <plurals name="ini_automatic_count">
-        <item quantity="one">%1$d apunte creado desde notificaciones</item>
-        <item quantity="other">%1$d apuntes creados desde notificaciones</item>
+    <plurals name="ini_undefined_notifications">
+        <item quantity="one">%1$d notificación sin estructura</item>
+        <item quantity="other">%1$d notificaciones sin estructura</item>
     </plurals>
-    <string name="ini_automatic_help">Revísalos o corrígelos cuando quieras</string>
-    <string name="ini_open_automatic">Abrir apuntes automáticos</string>
+    <plurals name="ini_undefined_merchants">
+        <item quantity="one">%1$d comercio sin definir</item>
+        <item quantity="other">%1$d comercios sin definir</item>
+    </plurals>
+    <string name="ini_undefined_help">Defínelos para que la app los apunte como quieres</string>
+    <string name="ini_open_undefined">Abrir Automatización</string>
     <string name="ini_saving">Ahorro</string>
     <string name="ini_invested_this_month">Invertido</string>
     <string name="ini_withdrawn_this_month">Retirado</string>

@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.ui.navigation
 
+import com.mipatrimonio.app.MainActivity
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -34,7 +35,6 @@ import com.mipatrimonio.app.ui.portfolio.ProductDetailScreen
 import com.mipatrimonio.app.ui.portfolio.RumboPanelScreen
 import com.mipatrimonio.app.ui.movements.EntryFormScreen
 import com.mipatrimonio.app.ui.movements.MovementsScreen
-import com.mipatrimonio.app.ui.movements.SourceFilter
 import com.mipatrimonio.app.ui.more.MoreScreen
 import com.mipatrimonio.app.ui.accounts.AccountsScreen
 import com.mipatrimonio.app.ui.settings.CategoriesScreen
@@ -157,16 +157,14 @@ private fun AppNavHost(
                     }
                 },
                 onOpenSync = { navController.navigate(Rutas.SINCRONIZACION) },
-                onOpenAutomaticMovements = {
-                    navController.navigate(Destino.Movimientos.ruta) { launchSingleTop = true }
-                    navController.currentBackStackEntry?.savedStateHandle?.set(
-                        Rutas.MOVEMENT_SOURCE_KEY,
-                        SourceFilter.AUTOMATICOS.name,
-                    )
+                onOpenAutomation = { undefined ->
+                    navController.navigate(Rutas.automatizacionNotificaciones(
+                        if (undefined.mostlyNewMerchants) MainActivity.TAB_NEW_MERCHANTS else MainActivity.TAB_PENDING,
+                    )) { launchSingleTop = true }
                 },
             )
         }
-        composable(Destino.Movimientos.ruta) { entry ->
+        composable(Destino.Movimientos.ruta) {
             MovementsScreen(
                 onNewEntry = { navController.navigate(Rutas.apunte(null)) },
                 onEditEntry = { navController.navigate(Rutas.apunte(it)) },
@@ -178,8 +176,6 @@ private fun AppNavHost(
                         navController.navigate(Rutas.apunte("investment:$target"))
                     }
                 },
-                initialSource = entry.savedStateHandle.remove<String>(Rutas.MOVEMENT_SOURCE_KEY)
-                    ?.let(SourceFilter::valueOf),
             )
         }
         composable(Destino.Presupuesto.ruta) { BudgetsScreen() }

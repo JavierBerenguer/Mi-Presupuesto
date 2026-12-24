@@ -134,6 +134,9 @@ object InvestmentMovementRules {
         }
     }
 
+    /** Su valor sale de unidades por precio, aunque el precio lo anotes tú. */
+    fun isPrivateEquity(product: SyncProductoEntity?): Boolean = product?.tipo == "private_equity"
+
     private fun validateUnits(
         type: InvestmentMovementType,
         product: SyncProductoEntity,
@@ -141,8 +144,12 @@ object InvestmentMovementRules {
         allowMissingPurchaseUnits: Boolean,
     ) {
         val quoted = product.fuente != "manual"
-        if (quoted && !(allowMissingPurchaseUnits && type == InvestmentMovementType.PURCHASE)) {
+        val privateEquity = isPrivateEquity(product)
+        if ((quoted || privateEquity) && !(allowMissingPurchaseUnits && type == InvestmentMovementType.PURCHASE)) {
             require(units != null) { "Indica las unidades" }
+            require(!privateEquity || units.signum() > 0 || allowMissingPurchaseUnits) {
+                "Las unidades deben ser mayores que cero"
+            }
         }
         if (units != null) {
             if (type == InvestmentMovementType.PURCHASE && quoted) {

@@ -66,7 +66,7 @@ internal fun filterProducts(
 
 internal val productTypeOrder = listOf(
     "fondo", "etf", "accion", "cripto", "commodity", "bono", "pension", "efectivo",
-    "inmueble", "p2p", "otro",
+    "inmueble", "p2p", "private_equity", "otro",
 )
 
 internal fun productsByType(products: List<SyncProductoEntity>): Map<String, List<SyncProductoEntity>> =

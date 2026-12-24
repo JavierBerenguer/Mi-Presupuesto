@@ -33,6 +33,7 @@ import com.mipatrimonio.app.ui.common.DateField
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.portfolio.unitsLabel
 import com.mipatrimonio.app.ui.components.SegmentedControl
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -134,7 +135,7 @@ class InvestmentMovementFormViewModel(
     fun setWithholding(value: String) = change { it.copy(withholding = value) }
     fun setAccount(id: String?) = change { it.copy(accountId = id) }
     fun setNote(value: String) = change { it.copy(note = value) }
-    fun useAllUnits() = change { it.copy(units = MoneyMath.formatQuantity(uiState.value.availableUnits)) }
+    fun useAllUnits() = change { it.copy(units = MoneyMath.toInput(uiState.value.availableUnits)) }
 
     fun save() {
         val state = uiState.value
@@ -236,7 +237,7 @@ fun InvestmentMovementFields(state: InvestmentMovementFormState, viewModel: Inve
         DateField(stringResource(R.string.cartera_date), state.values.date, viewModel::setDate)
         AmountField(stringResource(R.string.cartera_amount), state.values.amount, viewModel::setAmount, suffix = "EUR")
         if (state.values.type == InvestmentMovementType.PURCHASE || state.values.type == InvestmentMovementType.SALE) {
-            AmountField(stringResource(R.string.cartera_units_optional), state.values.units, viewModel::setUnits)
+            AmountField(stringResource(unitsLabel(state.product)), state.values.units, viewModel::setUnits)
             if (state.values.type == InvestmentMovementType.SALE) {
                 TextButton(onClick = viewModel::useAllUnits) {
                     Text(stringResource(R.string.mov_investment_all, MoneyMath.formatQuantity(state.availableUnits)))

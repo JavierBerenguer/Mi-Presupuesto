@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.calc.RecurringGenerator
 import com.mipatrimonio.app.domain.model.Account
@@ -237,11 +238,13 @@ class RecurringFormViewModel(
         } else null
         val units = if (form.kind == RecurringKind.COMPRA || form.kind == RecurringKind.VENTA) {
             form.units.takeIf(String::isNotBlank)?.let { value ->
-                runCatching { BigDecimal(value.replace(',', '.')) }.getOrNull()
+                MoneyMath.parse(value)
                     ?: return fail(RecurringFormError.UNITS)
             }
         } else null
-        if (form.kind == RecurringKind.VENTA && product?.fuente != "manual" && units == null) {
+        val unitsMissing = if (InvestmentMovementRules.isPrivateEquity(product)) (units?.signum() ?: 0) <= 0
+            else product?.fuente != "manual" && units == null
+        if (form.kind == RecurringKind.VENTA && unitsMissing) {
             return fail(RecurringFormError.UNITS)
         }
         val commissionMinor = if (form.kind == RecurringKind.COMPRA || form.kind == RecurringKind.VENTA) {
@@ -316,7 +319,7 @@ class RecurringFormViewModel(
 
 private fun RecurringRule.toFormValues() = RecurringFormValues(
     kind = kind,
-    amount = MoneyMath.toDecimal(amountMinor, currency).stripTrailingZeros().toPlainString().replace('.', ','),
+    amount = MoneyMath.toInput(amountMinor, currency),
     accountId = accountId,
     destinationAccountId = destinationAccountId,
     categoryId = categoryId,
@@ -330,7 +333,7 @@ private fun RecurringRule.toFormValues() = RecurringFormValues(
     reminder = reminder,
     reminderCustomDays = (reminderCustomDays ?: 0).toString(),
     productId = productId,
-    units = units?.stripTrailingZeros()?.toPlainString().orEmpty(),
-    commission = commissionMinor?.let { MoneyMath.toDecimal(it, currency).stripTrailingZeros().toPlainString() }.orEmpty(),
-    withholding = withholdingMinor?.let { MoneyMath.toDecimal(it, currency).stripTrailingZeros().toPlainString() }.orEmpty(),
+    units = units?.let(MoneyMath::toInput).orEmpty(),
+    commission = commissionMinor?.let { MoneyMath.toInput(it, currency) }.orEmpty(),
+    withholding = withholdingMinor?.let { MoneyMath.toInput(it, currency) }.orEmpty(),
 )

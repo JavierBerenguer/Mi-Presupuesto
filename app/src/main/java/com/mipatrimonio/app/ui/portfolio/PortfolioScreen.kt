@@ -3,6 +3,7 @@ package com.mipatrimonio.app.ui.portfolio
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.domain.model.Account
@@ -472,6 +474,10 @@ private fun SecondaryText(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
+@StringRes
+internal fun unitsLabel(product: SyncProductoEntity?): Int =
+    if (InvestmentMovementRules.isPrivateEquity(product)) R.string.cartera_units else R.string.cartera_units_optional
+
 @Composable
 fun PurchaseDialog(
     products: List<SyncProductoEntity>, accounts: List<Account>, error: String?,
@@ -498,7 +504,7 @@ fun PurchaseDialog(
                 }
                 DateField(stringResource(R.string.cartera_date), date, { date = it })
                 AmountField(stringResource(R.string.cartera_amount), amount, { amount = it }, suffix = "EUR")
-                AmountField(stringResource(R.string.cartera_units_optional), units, { units = it })
+                AmountField(stringResource(unitsLabel(product)), units, { units = it })
                 AmountField(stringResource(R.string.cartera_commission_optional), commission, { commission = it }, suffix = "EUR")
                 DropdownField(
                     stringResource(R.string.cartera_liquidity_account), accounts.filter { it.currency == "EUR" && !it.archived }, account,
