@@ -57,8 +57,8 @@ object Currencies {
 
 private val LOCALE_ES = Locale.forLanguageTag("es-ES")
 
-/** Espacio fino que no parte la línea: agrupa los miles en pantalla. */
-private const val GROUPING = '\u202F'
+/** Espacio que no parte la línea: agrupa los miles en pantalla. */
+private const val GROUPING = '\u00A0'
 
 object MoneyMath {
     val CONTEXT: MathContext = MathContext.DECIMAL128
@@ -110,7 +110,7 @@ object MoneyMath {
     /** Formato de cantidades de activos (hasta 8 decimales, sin ceros sobrantes). */
     fun formatQuantity(quantity: BigDecimal): String = formatNumber(quantity, 0, 8)
 
-    /** Número en pantalla: punto decimal y miles agrupados con un espacio fino, `1 234.56`. */
+    /** Número en pantalla: punto decimal y miles agrupados con un espacio, `1 234.56`. */
     fun formatNumber(
         value: BigDecimal, minDecimals: Int, maxDecimals: Int, rounding: RoundingMode = RoundingMode.HALF_EVEN,
     ): String = DecimalFormat("#,##0", SYMBOLS).apply {

@@ -57,16 +57,16 @@ class MoneyTest {
         assertEquals(BigDecimal("1.234"), MoneyMath.parse("1.234"))
         assertEquals(BigDecimal("1.234"), MoneyMath.parse("1,234"))
         assertEquals(BigDecimal("1234.56"), MoneyMath.parse("1 234.56"))
-        assertEquals(BigDecimal("1234.56"), MoneyMath.parse("1\u202F234.56"))
+        assertEquals(BigDecimal("1234.56"), MoneyMath.parse("1\u00A0234.56"))
         assertNull(MoneyMath.parse(""))
         assertNull(MoneyMath.parse("abc"))
     }
 
     @Test
-    fun `en pantalla hay punto decimal y los miles van separados por un espacio fino`() {
-        assertEquals("1\u202F234.56 €", MoneyMath.format(123_456, "EUR"))
+    fun `en pantalla hay punto decimal y los miles van separados por un espacio`() {
+        assertEquals("1\u00A0234.56 €", MoneyMath.format(123_456, "EUR"))
         assertEquals("-5.00 €", MoneyMath.format(-500, "EUR"))
-        assertEquals("1\u202F234\u202F567.00000001", MoneyMath.formatQuantity(BigDecimal("1234567.00000001")))
+        assertEquals("1\u00A0234\u00A0567.00000001", MoneyMath.formatQuantity(BigDecimal("1234567.00000001")))
     }
 
     @Test
