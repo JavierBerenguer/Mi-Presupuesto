@@ -48,12 +48,12 @@ class AutomationFiltersTest {
     @Test fun `agrupa por orden de tipo y ordena productos por nombre`() {
         val products = listOf(
             product("z", "Zeta", type = "accion"), product("b", "Beta", type = "fondo"),
-            product("a", "Álgebra", type = "fondo"), product("x", "Extra", type = "desconocido"),
+            product("a", "Álgebra", type = "fondo"), product("x", "Extra", type = "desconocido"), product("p", "Apollo", type = "private_equity"),
         )
 
         val grouped = productsByType(products)
 
-        assertEquals(listOf("fondo", "accion", "otro"), grouped.keys.toList())
+        assertEquals(listOf("fondo", "accion", "private_equity", "otro"), grouped.keys.toList())
         assertEquals(listOf("a", "b"), grouped.getValue("fondo").map { it.id })
     }
 

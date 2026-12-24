@@ -208,14 +208,12 @@ class HomeAggregatorTest {
     }
 
     @Test
-    fun `cuenta automaticos de siete dias y calcula porcentaje gastado`() {
+    fun `calcula porcentaje gastado sin contar lo futuro`() {
         val income = tx(INGRESO, 1_000_00, date = today)
         val expense = tx(GASTO, 255_00, date = today.minusDays(2)).copy(source = TransactionSource.NOTIFICACION)
-        val old = tx(GASTO, 1_00, date = today.minusDays(7)).copy(source = TransactionSource.NOTIFICACION)
         val future = tx(GASTO, 1_00, date = today.plusDays(1)).copy(source = TransactionSource.NOTIFICACION)
-        val s = state(listOf(income, expense, old, future))
+        val s = state(listOf(income, expense, future))
 
-        assertEquals(1, s.automaticTransactionsCount)
         assertEquals(26, s.spentIncomePercent)
     }
 

@@ -16,6 +16,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
+/** [mostlyNewMerchants]: lo que falta por definir está sobre todo entre los comercios que usan la regla general. */
+data class UndefinedAutomation(val notifications: Int = 0, val merchants: Int = 0, val mostlyNewMerchants: Boolean = false) {
+    val isEmpty: Boolean get() = notifications == 0 && merchants == 0
+}
+
 class NotificationRepository(
     private val db: AppDatabase,
     @Suppress("UNUSED_PARAMETER") engine: NotificationEngine,
@@ -68,6 +73,20 @@ class NotificationRepository(
                     currency = requireNotNull(latest.currency),
                 )
             }.sortedByDescending(MerchantUsingStructureDefaults::latestPostedAt)
+    }
+    /** Lo que la app no sabe clasificar sola y espera a que la persona lo defina. */
+    val undefinedAutomation: Flow<UndefinedAutomation> = combine(
+        dao.observeRecordsByStatus(NotificationRecordStatus.PENDIENTE_ESTRUCTURA.name),
+        dao.observeRecordsByStatus(NotificationRecordStatus.PENDIENTE_REGLA.name),
+        merchantsUsingStructureDefaults,
+    ) { withoutStructure, withoutRule, usingDefaults ->
+        val pendingMerchants = withoutRule.map { it.structureId to it.variableText?.let(::normalizeVariable) }.toSet()
+        val newMerchants = usingDefaults.map { it.structureId to it.variableKey }.toSet()
+        UndefinedAutomation(
+            notifications = withoutStructure.size,
+            merchants = (pendingMerchants + newMerchants).size,
+            mostlyNewMerchants = withoutStructure.isEmpty() && (newMerchants - pendingMerchants).size > pendingMerchants.size,
+        )
     }
     val diagnosticTextEnabled: Flow<Boolean> = diagnosticTextState
 

@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.ui.home
 
+import com.mipatrimonio.app.data.repository.UndefinedAutomation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,16 +81,19 @@ fun HomeScreen(
     onOpenAccounts: () -> Unit,
     onOpenPortfolio: () -> Unit,
     onOpenSync: () -> Unit,
-    onOpenAutomaticMovements: () -> Unit = {},
-    viewModel: HomeViewModel = appViewModel { c -> HomeViewModel(c.ledger, c.settings, c.sync) },
+    onOpenAutomation: (UndefinedAutomation) -> Unit = {},
+    viewModel: HomeViewModel = appViewModel { c ->
+        HomeViewModel(c.ledger, c.settings, c.sync, c.notifications.undefinedAutomation)
+    },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val automation by viewModel.automation.collectAsStateWithLifecycle()
     val s = state ?: run { LoadingBox(); return }
     val refreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh) {
-        HomeContent(s, categories, onOpenAccounts, onOpenPortfolio, onOpenSync, onOpenAutomaticMovements,
-            viewModel::setHideAmounts, viewModel::selectPeriod, viewModel::selectEvolutionSeries)
+        HomeContent(s, categories, onOpenAccounts, onOpenPortfolio, onOpenSync, { onOpenAutomation(automation) },
+            viewModel::setHideAmounts, viewModel::selectPeriod, viewModel::selectEvolutionSeries, automation)
     }
 }
 
@@ -100,10 +104,11 @@ internal fun HomeContent(
     onOpenAccounts: () -> Unit = {},
     onOpenPortfolio: () -> Unit = {},
     onOpenSync: () -> Unit = {},
-    onOpenAutomaticMovements: () -> Unit = {},
+    onOpenAutomation: () -> Unit = {},
     onHideChange: (Boolean) -> Unit = {},
     onSelectPeriod: (Period) -> Unit = {},
     onSelectSeries: (EvolutionSeries) -> Unit = {},
+    automation: UndefinedAutomation = UndefinedAutomation(),
 ) {
     val s = state
     if (!s.hasFinancialData) {
@@ -128,9 +133,7 @@ internal fun HomeContent(
         EvolutionCard(s, format, onSelectSeries, onSelectPeriod)
         SummaryCards(s, format, onOpenAccounts, onOpenPortfolio, onOpenSync)
         if (s.netWorth.excludedCurrencies.isNotEmpty()) NetWorthNotices(s.netWorth)
-        if (s.automaticTransactionsCount > 0) {
-            AutomaticMovementsCard(s.automaticTransactionsCount, onOpenAutomaticMovements)
-        }
+        if (!automation.isEmpty) UndefinedAutomationCard(automation, onOpenAutomation)
         MonthCard(s, format, hiddenAmount)
         s.liquidityCushion?.let { LiquidityCushionCard(it, format) }
         s.investments?.let { InvestmentsCard(it, format, onOpenPortfolio) }
@@ -313,18 +316,25 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
 }
 
 @Composable
-private fun AutomaticMovementsCard(count: Int, onClick: () -> Unit) {
+private fun UndefinedAutomationCard(automation: UndefinedAutomation, onClick: () -> Unit) {
     SectionCard(Modifier.clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(pluralStringResource(R.plurals.ini_automatic_count, count, count), style = MaterialTheme.typography.titleMedium)
+                if (automation.notifications > 0) Text(
+                    pluralStringResource(R.plurals.ini_undefined_notifications, automation.notifications, automation.notifications),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (automation.merchants > 0) Text(
+                    pluralStringResource(R.plurals.ini_undefined_merchants, automation.merchants, automation.merchants),
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 Text(
-                    stringResource(R.string.ini_automatic_help),
+                    stringResource(R.string.ini_undefined_help),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(Icons.Outlined.ChevronRight, stringResource(R.string.ini_open_automatic))
+            Icon(Icons.Outlined.ChevronRight, stringResource(R.string.ini_open_undefined))
         }
     }
 }

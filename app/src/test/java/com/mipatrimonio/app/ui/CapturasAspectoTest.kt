@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.ui
 
+import com.mipatrimonio.app.data.repository.UndefinedAutomation
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -286,6 +287,10 @@ class CapturasAspectoTest {
         }
     }
 
+    @Test fun inicioPorDefinir() {
+        captureHome("Inicio_por_definir", automation = UndefinedAutomation(notifications = 2, merchants = 1))
+    }
+
     private fun captureHome(
         name: String,
         dark: Boolean = true,
@@ -293,6 +298,7 @@ class CapturasAspectoTest {
         hidden: Boolean = false,
         loss: Boolean = false,
         withInvestments: Boolean = true,
+        automation: UndefinedAutomation = UndefinedAutomation(),
     ) {
         val state = buildHomeState(
             baseCurrency = "EUR",
@@ -309,7 +315,7 @@ class CapturasAspectoTest {
             hideAmounts = hidden,
             portfolioSummary = if (withInvestments) summary(loss) else null,
         )
-        capture(name, dark, fontScale, Destino.Inicio) { HomeContent(state, emptyList()) }
+        capture(name, dark, fontScale, Destino.Inicio) { HomeContent(state, emptyList(), automation = automation) }
     }
 
     private fun capturePortfolio(

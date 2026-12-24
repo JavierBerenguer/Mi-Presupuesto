@@ -204,5 +204,6 @@ private fun productTypeLabel(type: String): String = stringResource(when (type) 
     "efectivo" -> R.string.auto_product_type_cash
     "inmueble" -> R.string.auto_product_type_real_estate
     "p2p" -> R.string.auto_product_type_p2p
+    "private_equity" -> R.string.auto_product_type_private_equity
     else -> R.string.auto_product_type_other
 })

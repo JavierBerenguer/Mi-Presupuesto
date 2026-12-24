@@ -1,5 +1,8 @@
 package com.mipatrimonio.app.ui.home
 
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.Flow
+import com.mipatrimonio.app.data.repository.UndefinedAutomation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.repository.LedgerRepository
@@ -29,6 +32,7 @@ class HomeViewModel(
     ledger: LedgerRepository,
     private val settings: SettingsRepository,
     private val sync: SyncRepository? = null,
+    undefinedAutomation: Flow<UndefinedAutomation> = flowOf(UndefinedAutomation()),
 ) : ViewModel() {
     private data class LedgerData(
         val accounts: List<Account>,
@@ -90,6 +94,10 @@ class HomeViewModel(
             roundUpStructures = l.roundUpStructures,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Notificaciones y comercios por definir, para avisar en Inicio. */
+    val automation: StateFlow<UndefinedAutomation> = undefinedAutomation
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UndefinedAutomation())
 
     /** Categorías para nombrar y colorear la distribución de gastos. */
     val categories: StateFlow<List<Category>> = ledger.categories
