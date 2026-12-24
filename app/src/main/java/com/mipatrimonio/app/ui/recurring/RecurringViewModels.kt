@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.calc.RecurringGenerator
 import com.mipatrimonio.app.domain.model.Account
@@ -241,7 +242,9 @@ class RecurringFormViewModel(
                     ?: return fail(RecurringFormError.UNITS)
             }
         } else null
-        if (form.kind == RecurringKind.VENTA && product?.fuente != "manual" && units == null) {
+        val unitsMissing = if (InvestmentMovementRules.isPrivateEquity(product)) (units?.signum() ?: 0) <= 0
+            else product?.fuente != "manual" && units == null
+        if (form.kind == RecurringKind.VENTA && unitsMissing) {
             return fail(RecurringFormError.UNITS)
         }
         val commissionMinor = if (form.kind == RecurringKind.COMPRA || form.kind == RecurringKind.VENTA) {
