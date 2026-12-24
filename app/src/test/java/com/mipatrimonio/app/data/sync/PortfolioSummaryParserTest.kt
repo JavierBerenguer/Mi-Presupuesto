@@ -1,11 +1,21 @@
 package com.mipatrimonio.app.data.sync
 
+import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.domain.usecase.Period
+import com.mipatrimonio.app.ui.portfolio.ExposureAxis
+import com.mipatrimonio.app.ui.portfolio.aggregateExposure
+import com.mipatrimonio.app.ui.portfolio.buildPortfolioComparison
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.math.BigDecimal
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -69,9 +79,142 @@ class PortfolioSummaryParserTest {
         }
     }
 
+    @Test fun `resumen antiguo conserva productos y serie sin reparto ni comparacion`() {
+        val summary = parsed(PORTFOLIOS)
+        assertNull(summary.comparison)
+        assertNull(summary.products.single().exposure)
+        assertEquals(2, summary.history?.size)
+    }
+
+    @Test fun `reparto del catalogo usa el valor de cada cartera y comparacion solo en el total`() {
+        val root = enrichedSummary()
+        val summary = parse(root)
+        val first = summary.portfolios[0].summary
+        val second = summary.portfolios[1].summary
+        assertEquals(10_000L, aggregateExposure(first, ExposureAxis.REGION).single().valueMinor)
+        assertEquals(2_345L, aggregateExposure(second, ExposureAxis.REGION).single().valueMinor)
+        assertEquals("Europa", aggregateExposure(first, ExposureAxis.REGION).single().name)
+        assertEquals("MSCI World", summary.comparison?.name)
+        assertEquals(listOf(null, "125.5"), summary.comparison?.points?.map { it.portfolioIndex?.toPlainString() })
+        assertEquals(listOf(null, "100"), summary.comparison?.points?.map { it.referenceIndex?.toPlainString() })
+        assertNull(first.comparison)
+        assertNull(second.comparison)
+    }
+
+    @Test fun `fechas desordenadas conservan su correspondencia con los indices`() {
+        val root = enrichedSummary()
+        root.getJSONObject("serie").put("fechas", JSONArray("""["2026-01-02","2026-01-01"]"""))
+        val points = requireNotNull(parse(root).comparison).points
+        assertEquals(listOf(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2)), points.map { it.date })
+        assertEquals(listOf("125.5", null), points.map { it.portfolioIndex?.toPlainString() })
+    }
+
+    @Test fun `reparto mal formado se omite y deja visible el resto del resumen`() {
+        for (invalid in listOf(
+            "[]", "{}", EXPOSURE.replace("[[\"España\",1]]", "[[\"España\",0.9]]"),
+            EXPOSURE.replace("[[\"España\",1]]", "[[\"España\",-0.1],[\"Italia\",1.1]]"),
+            EXPOSURE.replace("[[\"España\",1]]", "[[\"España\",\"1\"]]"),
+        )) {
+            val root = enrichedSummary()
+            val product = root.getJSONArray("productos").getJSONObject(0)
+            product.put("reparto", JSONObject("""{"reparto":$invalid}""").get("reparto"))
+            val summary = parse(root)
+            assertNull(invalid, summary.products.single().exposure)
+            assertEquals(12_345L, summary.total.valueMinor)
+            assertEquals(2, summary.portfolios.size)
+            assertEquals("MSCI World", summary.comparison?.name)
+        }
+    }
+
+    @Test fun `comparacion mal formada se omite y deja visibles el historico y el reparto`() {
+        for (invalid in listOf(
+            "[]", "{}", """{"nombre":"MSCI World","tuya":[100],"referencia":[null,100]}""",
+            """{"nombre":"MSCI World","tuya":[null,"error"],"referencia":[null,100]}""",
+            """{"nombre":4,"tuya":[null,100],"referencia":[null,100]}""",
+        )) {
+            val root = enrichedSummary()
+            root.put("comparacion", JSONObject("""{"comparacion":$invalid}""").get("comparacion"))
+            val summary = parse(root)
+            assertNull(invalid, summary.comparison)
+            assertEquals(2, summary.history?.size)
+            assertEquals("Europa", aggregateExposure(summary, ExposureAxis.REGION).single().name)
+        }
+        val root = enrichedSummary()
+        root.getJSONObject("serie").put("fechas", JSONArray("""["2026-01-02","2026-01-02"]"""))
+        assertNull(parse(root).comparison)
+    }
+
+    @Test fun `los repartos publicados coinciden con los casos comunes de la web`() {
+        val fixture = exposureFixture()
+        val cases = fixture.getJSONArray("casos")
+        val products = JSONArray()
+        val axes = ExposureAxis.entries.zip(listOf("regiones", "paises", "sectores"))
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val source = case.getJSONObject("producto")
+            val product = JSONObject(JSON).getJSONArray("productos").getJSONObject(0)
+                .put("id", source.getString("id"))
+                .put("tipo", source.getString("tipoClave"))
+                .put("valor", source.get("valor"))
+                .put("reparto", case.get("reparto"))
+            products.put(product)
+            val individual = parse(JSONObject(JSON).put("productos", JSONArray().put(product)))
+            for ((axis, key) in axes) {
+                val fractions = case.optJSONObject("reparto")?.getJSONArray(key) ?: JSONArray()
+                val expected = (0 until fractions.length()).associate { index ->
+                    val row = fractions.getJSONArray(index)
+                    row.getString(0) to MoneyMath.toMinor(
+                        source.get("valor").toString().toBigDecimal() * row.get(1).toString().toBigDecimal(), "EUR",
+                    )
+                }
+                assertAmounts(expected, individual, axis)
+            }
+        }
+        val summary = parse(JSONObject(JSON).put("productos", products))
+        for ((axis, key) in axes) {
+            val totals = fixture.getJSONObject("total").getJSONObject(key)
+            val expected = totals.keys().asSequence().associateWith { MoneyMath.toMinor(totals.get(it).toString().toBigDecimal(), "EUR") }
+            assertAmounts(expected, summary, axis)
+        }
+    }
+
+    @Test fun `la referencia del caso comun conserva el tramo nulo y la rentabilidad final`() {
+        val reference = exposureFixture().getJSONObject("comparacion").getJSONArray("referencia")
+        val dates = JSONArray((1..6).map { "2026-01-0$it" })
+        val root = JSONObject(JSON)
+            .put("serie", JSONObject().put("fechas", dates).put("inversion", JSONArray("[0,1000,1100,1650,1400,1490]")))
+            .put("comparacion", JSONObject().put("nombre", "MSCI World")
+                .put("tuya", JSONArray("[null,100,120,130,120,141]")).put("referencia", reference))
+        val comparison = requireNotNull(parse(root).comparison)
+        assertNull(comparison.points.first().referenceIndex)
+        val returns = buildPortfolioComparison(comparison, Period.MES, LocalDate.parse("2026-01-06"))
+        assertEquals(5, returns.size)
+        assertEquals(LocalDate.parse("2026-01-02"), returns.first().date)
+        assertEquals(BigDecimal("0.41"), returns.last().portfolio)
+        assertEquals(BigDecimal("0.261"), returns.last().reference)
+    }
+
+    private fun exposureFixture() =
+        JSONObject(requireNotNull(javaClass.getResource("/casos_exposicion.json")).readText(Charsets.UTF_8))
+
+    private fun assertAmounts(expected: Map<String, Long>, summary: PortfolioSummary, axis: ExposureAxis) {
+        val actual = aggregateExposure(summary, axis).associate { it.name to it.valueMinor }
+        assertEquals(expected.keys, actual.keys)
+        expected.forEach { (name, minor) -> assertTrue(name, kotlin.math.abs(minor - actual.getValue(name)) <= 1L) }
+    }
+
+    private fun enrichedSummary(): JSONObject {
+        val root = JSONObject(JSON.dropLast(1) + PORTFOLIOS + "}")
+        root.getJSONArray("productos").getJSONObject(0).put("reparto", JSONObject(EXPOSURE))
+        return root.put("comparacion", JSONObject("""{"nombre":"MSCI World","tuya":[null,125.5],"referencia":[null,100]}"""))
+    }
+
+    private fun parse(root: JSONObject) = (PortfolioSummaryParser.parse(root.toString()) as PortfolioSummaryResult.Success).summary
+
     private fun parsed(extra: String) = (PortfolioSummaryParser.parse(JSON.dropLast(1) + extra + "}") as PortfolioSummaryResult.Success).summary
 
     private companion object {
+        const val EXPOSURE = """{"regiones":[["Europa",1]],"paises":[["España",1]],"sectores":[["Salud",1]]}"""
         const val PORTFOLIOS = """,
             "serie":{"fechas":["2026-01-01","2026-01-02"],"inversion":[90,123.45]},
             "carteras":[

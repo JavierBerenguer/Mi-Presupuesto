@@ -1,0 +1,62 @@
+{
+  "casos": [
+    {
+      "producto": {"id": "mixto", "tipoClave": "fondo", "valor": 1000, "exposicion": {"rv": 0.6, "paises": [["Estados Unidos", 60], ["España", 30], ["Resto", 5], ["País inventado", 5]], "sectores": [["Tecnología", 75], ["Salud", 15]]}},
+      "reparto": {
+        "regiones": [["Sin clasificar", 0.4], ["Norteamérica", 0.36], ["Europa", 0.18], ["Otros", 0.06]],
+        "paises": [["Sin clasificar", 0.4], ["Estados Unidos", 0.36], ["España", 0.18], ["Otros", 0.03], ["País inventado", 0.03]],
+        "sectores": [["Sin clasificar", 0.46], ["Tecnología", 0.45], ["Salud", 0.09]]
+      }
+    },
+    {
+      "producto": {"id": "manual", "tipoClave": "etf", "valor": 500, "expoManual": {"rv": 0.3, "paises": [["Europa", 100]]}, "exposicion": {"paises": [["Japón", 100]], "sectores": [["Energía", 100]]}},
+      "reparto": {
+        "regiones": [["Europa", 1]], "paises": [["Europa (sin detallar)", 1]], "sectores": [["Sin clasificar", 1]]
+      }
+    },
+    {
+      "producto": {"id": "exceso", "tipoClave": "fondo", "valor": 100, "exposicion": {"paises": [["Estados Unidos", 60.004], ["España", 40]]}},
+      "reparto": {
+        "regiones": [["Norteamérica", 0.6000159993600256], ["Europa", 0.3999840006399744]],
+        "paises": [["Estados Unidos", 0.6000159993600256], ["España", 0.3999840006399744]],
+        "sectores": [["Sin clasificar", 1]]
+      }
+    },
+    {
+      "producto": {"id": "sector", "tipoClave": "accion", "valor": 200, "exposicion": {"sectores": [["Salud", 100]]}},
+      "reparto": {
+        "regiones": [["Sin clasificar", 1]], "paises": [["Sin clasificar", 1]], "sectores": [["Salud", 1]]
+      }
+    },
+    {
+      "producto": {"id": "cripto", "tipoClave": "cripto", "valor": 300},
+      "reparto": {
+        "regiones": [["Global", 1]], "paises": [["Global", 1]], "sectores": [["Criptoactivos", 1]]
+      }
+    },
+    {
+      "producto": {"id": "materias", "tipoClave": "etf", "tipoDetalle": "Materias primas", "valor": 400},
+      "reparto": {
+        "regiones": [["Global", 1]], "paises": [["Global", 1]], "sectores": [["Materias primas", 1]]
+      }
+    },
+    {
+      "producto": {"id": "privado", "tipoClave": "private_equity", "valor": 600},
+      "reparto": {
+        "regiones": [["Sin clasificar", 1]], "paises": [["Sin clasificar", 1]], "sectores": [["Sin clasificar", 1]]
+      }
+    },
+    {"producto": {"id": "caja", "tipoClave": "efectivo", "valor": 700}, "reparto": null},
+    {"producto": {"id": "deuda", "tipoClave": "deuda", "valor": -800}, "reparto": null}
+  ],
+  "total": {
+    "regiones": {"Europa": 720, "Norteamérica": 420, "Otros": 60, "Global": 700, "Sin clasificar": 1200},
+    "paises": {"Estados Unidos": 420, "España": 220, "Otros": 30, "País inventado": 30, "Europa (sin detallar)": 500, "Global": 700, "Sin clasificar": 1200},
+    "sectores": {"Tecnología": 450, "Salud": 290, "Criptoactivos": 300, "Materias primas": 400, "Sin clasificar": 1660}
+  },
+  "comparacion": {
+    "serie": [null, 1000, 1100, 1650, 1400, 1490],
+    "aportado": [null, 1000, 1000, 1500, 1200, 1200],
+    "referencia": [null, 100, 110, 115, 118.48, 126.1]
+  }
+}

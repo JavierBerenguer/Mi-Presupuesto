@@ -226,13 +226,7 @@ internal fun PortfolioContent(
                         }
                         item {
                             SectionCard {
-                                LineChart(
-                                    points = state.evolution.map { ChartPoint(pointLabel(it.date, state.period), it.totalMinor) },
-                                    formatValue = { MoneyMath.format(it, summary.currency) },
-                                    description = stringResource(R.string.cartera_evolution_description),
-                                    emptyText = stringResource(R.string.ini_no_data_period),
-                                    formatAxis = { compactAmount(it, summary.currency) },
-                                )
+                                PortfolioCurve(state, summary)
                                 SegmentedControl(
                                     options = listOf(
                                         stringResource(R.string.ini_period_1m),
@@ -303,6 +297,7 @@ private class PortfolioColors(whole: PortfolioSummary, private val palette: List
     private val classes = whole.classes.map { it.name }
     fun product(id: String) = color(products.indexOf(id))
     fun type(name: String) = color(classes.indexOf(name))
+    fun exposure(index: Int) = color(index)
     private fun color(index: Int) = palette[index.coerceAtLeast(0) % palette.size]
 }
 
@@ -371,19 +366,67 @@ private fun PositionsHeader(count: Int, onImportTradeRepublic: () -> Unit, onImp
 }
 
 @Composable
+private fun PortfolioCurve(state: PortfolioUiState, summary: PortfolioSummary) {
+    val comparison = summary.comparison?.takeIf { state.portfolio == null }
+    var showComparison by rememberSaveable { mutableStateOf(false) }
+    if (comparison != null) {
+        SegmentedControl(
+            options = listOf(stringResource(R.string.cartera_value_curve), comparison.name),
+            selectedIndex = if (showComparison) 1 else 0,
+            onSelected = { showComparison = it == 1 },
+        )
+    }
+    if (comparison != null && showComparison) {
+        PortfolioComparisonChart(comparison.name, state.comparisonReturns)
+    } else {
+        LineChart(
+            points = state.evolution.map { ChartPoint(pointLabel(it.date, state.period), it.totalMinor) },
+            formatValue = { MoneyMath.format(it, summary.currency) },
+            description = stringResource(R.string.cartera_evolution_description),
+            emptyText = stringResource(R.string.ini_no_data_period),
+            formatAxis = { compactAmount(it, summary.currency) },
+        )
+    }
+}
+
+private enum class CompositionMode(
+    @StringRes val label: Int,
+    @StringRes val description: Int,
+    val axis: ExposureAxis? = null,
+) {
+    PRODUCTS(R.string.cartera_products, R.string.cartera_composition_description),
+    TYPES(R.string.cartera_types, R.string.cartera_distribution_description),
+    REGION(R.string.cartera_region, R.string.cartera_region_description, ExposureAxis.REGION),
+    COUNTRY(R.string.cartera_country, R.string.cartera_country_description, ExposureAxis.COUNTRY),
+    SECTOR(R.string.cartera_sector, R.string.cartera_sector_description, ExposureAxis.SECTOR),
+}
+
+@Composable
 private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors) {
     var asRing by rememberSaveable { mutableStateOf(false) }
-    var byType by rememberSaveable { mutableStateOf(false) }
-    val slices = if (byType) {
-        summary.classes.map { DonutSlice(it.name, it.valueMinor, colors.type(it.name)) }
-    } else {
-        summary.productsByValue().map { DonutSlice(it.name, it.valueMinor, colors.product(it.id)) }
+    var requested by rememberSaveable { mutableStateOf(CompositionMode.PRODUCTS) }
+    val exposures = remember(summary) {
+        ExposureAxis.entries.associateWith { aggregateExposure(summary, it) }
+    }
+    val modes = CompositionMode.entries.filter { it.axis == null || exposures[it.axis].orEmpty().isNotEmpty() }
+    val mode = requested.takeIf { it in modes } ?: CompositionMode.PRODUCTS
+    val slices = when (mode) {
+        CompositionMode.PRODUCTS -> summary.productsByValue().map { DonutSlice(it.name, it.valueMinor, colors.product(it.id)) }
+        CompositionMode.TYPES -> summary.classes.map { DonutSlice(it.name, it.valueMinor, colors.type(it.name)) }
+        else -> mode.axis?.let { exposures[it] }.orEmpty().mapIndexed { index, group ->
+            val label = when (group.name) {
+                OTHER_EXPOSURE -> stringResource(R.string.cartera_exposure_other)
+                GLOBAL_EXPOSURE -> stringResource(R.string.cartera_exposure_global)
+                UNCLASSIFIED_EXPOSURE -> stringResource(R.string.cartera_exposure_unclassified)
+                else -> group.name
+            }
+            DonutSlice(label, group.valueMinor, colors.exposure(index))
+        }
     }
     val formatValue: (Long) -> String = { MoneyMath.format(it, summary.currency) }
-    val description = stringResource(
-        if (byType) R.string.cartera_distribution_description else R.string.cartera_composition_description,
-    )
+    val description = stringResource(mode.description)
     val emptyText = stringResource(R.string.cartera_no_products)
+    val centerValue = if (mode.axis == null) summary.total.valueMinor else slices.sumOf { it.valueMinor }
     SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.cartera_composition), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
@@ -395,11 +438,11 @@ private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors) 
             }
         }
         SegmentedControl(
-            options = listOf(stringResource(R.string.cartera_products), stringResource(R.string.cartera_types)),
-            selectedIndex = if (byType) 1 else 0,
-            onSelected = { byType = it == 1 },
+            options = modes.map { stringResource(it.label) },
+            selectedIndex = modes.indexOf(mode),
+            onSelected = { requested = modes[it] },
         )
-        if (asRing) DonutChart(slices, formatValue(summary.total.valueMinor), formatValue, description, emptyText, exactShares = true)
+        if (asRing) DonutChart(slices, formatValue(centerValue), formatValue, description, emptyText, exactShares = true)
         else TreemapChart(slices, formatValue, description, emptyText)
     }
 }

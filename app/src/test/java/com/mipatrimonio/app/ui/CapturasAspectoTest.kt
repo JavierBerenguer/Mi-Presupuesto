@@ -29,6 +29,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import com.mipatrimonio.app.data.importer.ImportExecutionReport
+import com.mipatrimonio.app.data.sync.ExposureFraction
+import com.mipatrimonio.app.data.sync.PortfolioComparison
+import com.mipatrimonio.app.data.sync.PortfolioComparisonPoint
+import com.mipatrimonio.app.data.sync.PortfolioExposure
 import com.mipatrimonio.app.data.sync.Portfolio
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
@@ -76,6 +80,7 @@ import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.portfolio.PortfolioContent
 import com.mipatrimonio.app.ui.portfolio.PortfolioStatus
 import com.mipatrimonio.app.ui.portfolio.PortfolioUiState
+import com.mipatrimonio.app.ui.portfolio.buildPortfolioComparison
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioEvolution
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import java.io.File
@@ -157,6 +162,19 @@ class CapturasAspectoTest {
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesAnillo() = capturePortfolio("Inversiones_anillo") {
         compose.onNodeWithContentDescription("Ver en anillo").performClick()
+    }
+
+    @Test fun inversionesReparto() = capturePortfolio("Inversiones_reparto", exposure = true) {
+        compose.onNodeWithText("País").performScrollTo().performClick()
+        compose.onNodeWithText("MSCI World").performScrollTo().performClick()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h2600dp-mdpi")
+    fun inversionesRepartoLetraGrande() = capturePortfolio("Inversiones_reparto_letra_grande", dark = false, fontScale = 1.3f, exposure = true) {
+        compose.onNodeWithContentDescription("Ver en anillo").performClick()
+        compose.onNodeWithText("Sector").performScrollTo().performClick()
+        compose.onNodeWithText("MSCI World").performScrollTo().performClick()
     }
 
     @Test fun presupuestosOscuro() = captureBudgets("Presupuestos_oscuro")
@@ -325,23 +343,47 @@ class CapturasAspectoTest {
         loss: Boolean = false,
         withInvestments: Boolean = true,
         portfolio: String? = null,
+        exposure: Boolean = false,
         onSelectPortfolio: (String?) -> Unit = {},
         onImportTradeRepublic: () -> Unit = {},
         onImportNeverless: () -> Unit = {},
         onExport: () -> Unit = {},
         before: () -> Unit = {},
     ) {
-        val summary = if (withInvestments) summary(loss).withPortfolios() else null
+        val summary = if (withInvestments) summary(loss).withPortfolios().let { if (exposure) it.withExposure() else it } else null
         val state = PortfolioUiState(
             loading = false,
             status = if (summary == null) PortfolioStatus.NO_SUMMARY else PortfolioStatus.READY,
             summary = summary,
             period = Period.ANIO,
             portfolio = portfolio,
-        ).let { it.copy(evolution = buildPortfolioEvolution(it.shown?.history, Period.ANIO, today)) }
+        ).let {
+            it.copy(
+                evolution = buildPortfolioEvolution(it.shown?.history, Period.ANIO, today),
+                comparisonReturns = summary?.comparison?.let { c -> buildPortfolioComparison(c, Period.ANIO, today) }.orEmpty(),
+            )
+        }
         capture(name, dark, fontScale, Destino.Cartera, before) {
             PortfolioContent(state, {}, {}, {}, {}, {}, {}, onSelectPortfolio, onImportTradeRepublic, onImportNeverless, onExport)
         }
+    }
+
+    private fun PortfolioSummary.withExposure(): PortfolioSummary {
+        fun parts(vararg rows: Pair<String, String>) = rows.map { ExposureFraction(it.first, BigDecimal(it.second)) }
+        val world = PortfolioExposure(
+            parts("Norteamérica" to "0.7", "Europa" to "0.2", "Asia" to "0.1"),
+            parts("Estados Unidos" to "0.66", "Reino Unido" to "0.12", "Japón" to "0.1", "Francia" to "0.08", "Canadá" to "0.04"),
+            parts("Tecnología" to "0.4", "Finanzas" to "0.25", "Salud" to "0.2", "Consumo discrecional" to "0.15"),
+        )
+        val unknown = parts("Sin clasificar" to "1").let { PortfolioExposure(it, it, it) }
+        return copy(
+            products = products.map { it.copy(exposure = if (it.type == "Fondo") world else unknown) },
+            comparison = PortfolioComparison("MSCI World", (0L..11L).map { month ->
+                PortfolioComparisonPoint(
+                    today.minusMonths(11 - month), BigDecimal(100 + month * 2 - month % 3 * 4), BigDecimal(100 + month + month % 2 * 2),
+                )
+            }),
+        )
     }
 
     private fun capture(

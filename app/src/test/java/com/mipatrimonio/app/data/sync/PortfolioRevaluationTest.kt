@@ -2,6 +2,9 @@ package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.ui.portfolio.ExposureAxis
+import com.mipatrimonio.app.ui.portfolio.ExposureGroup
+import com.mipatrimonio.app.ui.portfolio.aggregateExposure
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -83,6 +86,25 @@ class PortfolioRevaluationTest {
         assertEquals(13_10L, result.total.valueMinor)
         assertEquals(13_10.0, result.portfolios.sumOf { it.summary.total.valueMinor }.toDouble(), 1.0)
         assertEquals("6.55", result.portfolios[0].summary.products.single().price?.toPlainString())
+    }
+
+    @Test fun `reparto recoge precios moviles en el total y en la cartera concreta`() {
+        val fractions = listOf(ExposureFraction("Europa", BigDecimal("0.75")), ExposureFraction("Asia", BigDecimal("0.25")))
+        val product = summary.products.single().copy(exposure = PortfolioExposure(fractions, fractions, fractions))
+        val part = summary.copy(
+            total = summary.total.copy(valueMinor = 5_00),
+            products = listOf(product.copy(units = BigDecimal.ONE, valueMinor = 5_00)),
+        )
+        val comparison = PortfolioComparison("MSCI World", listOf(
+            PortfolioComparisonPoint(LocalDate.of(2026, 12, 21), BigDecimal(105), BigDecimal(106)),
+        ))
+        val base = summary.copy(products = listOf(product), portfolios = listOf(Portfolio("A", part)), comparison = comparison)
+        val updated = revalue(base, listOf(price()), zone)
+        assertEquals(listOf(ExposureGroup("Europa", 9_00), ExposureGroup("Asia", 3_00)),
+            aggregateExposure(updated, ExposureAxis.REGION))
+        assertEquals(listOf(ExposureGroup("Europa", 4_50), ExposureGroup("Asia", 1_50)),
+            aggregateExposure(updated.portfolios.single().summary, ExposureAxis.REGION))
+        assertSame(comparison, updated.comparison)
     }
 
     @Test fun `historico ausente sigue ausente tras revalorizar`() {
