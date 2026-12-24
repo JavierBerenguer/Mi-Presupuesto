@@ -220,7 +220,7 @@ class NotificationRepositoryTest {
         repository.createStructureFromRecord(seed, "Pago", 0..3, 14..16, NotificationDirection.GASTO)
         repository.ingest(notification("Pago 2 EUR en Dos", 500_000))
         val undefined = repository.undefinedAutomation.first { it.notifications == 0 && it.merchants > 0 }
-        assertTrue(undefined.onlyNewMerchants)
+        assertTrue(undefined.mostlyNewMerchants)
 
         repository.merchantsUsingStructureDefaults.first().forEach {
             repository.createRuleForRecord(it.recordId, NotificationRuleValues())

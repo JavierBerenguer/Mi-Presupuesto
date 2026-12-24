@@ -159,7 +159,7 @@ private fun AppNavHost(
                 onOpenSync = { navController.navigate(Rutas.SINCRONIZACION) },
                 onOpenAutomation = { undefined ->
                     navController.navigate(Rutas.automatizacionNotificaciones(
-                        if (undefined.onlyNewMerchants) MainActivity.TAB_NEW_MERCHANTS else MainActivity.TAB_PENDING,
+                        if (undefined.mostlyNewMerchants) MainActivity.TAB_NEW_MERCHANTS else MainActivity.TAB_PENDING,
                     )) { launchSingleTop = true }
                 },
             )

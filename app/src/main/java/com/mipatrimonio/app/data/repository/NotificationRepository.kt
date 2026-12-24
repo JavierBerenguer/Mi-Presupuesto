@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
-/** [onlyNewMerchants]: no hay nada pendiente, solo comercios que usan la regla general. */
-data class UndefinedAutomation(val notifications: Int = 0, val merchants: Int = 0, val onlyNewMerchants: Boolean = false) {
+/** [mostlyNewMerchants]: lo que falta por definir está sobre todo entre los comercios que usan la regla general. */
+data class UndefinedAutomation(val notifications: Int = 0, val merchants: Int = 0, val mostlyNewMerchants: Boolean = false) {
     val isEmpty: Boolean get() = notifications == 0 && merchants == 0
 }
 
@@ -85,7 +85,7 @@ class NotificationRepository(
         UndefinedAutomation(
             notifications = withoutStructure.size,
             merchants = (pendingMerchants + newMerchants).size,
-            onlyNewMerchants = withoutStructure.isEmpty() && pendingMerchants.isEmpty(),
+            mostlyNewMerchants = withoutStructure.isEmpty() && (newMerchants - pendingMerchants).size > pendingMerchants.size,
         )
     }
     val diagnosticTextEnabled: Flow<Boolean> = diagnosticTextState
