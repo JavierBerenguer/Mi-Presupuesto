@@ -22,6 +22,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 1.7. La ganancia de Inversiones «desde el inicio» es la misma que la de Inicio y la de la web.
 - [ ] 1.8. Con el ojo activado, Rentabilidad enseña solo porcentajes.
 - [ ] 1.9. Con la letra del teléfono en grande, ninguna cifra ni pestaña sale cortada.
+- [ ] 1.13. **Periodos** (en la próxima versión, no en la 1.24.0): Inversiones tiene 1S, 1M, 3M, 6M, Año, 1A y Máx, en Valor y en Rentabilidad.
 
 **Presupuestos** (AF, AH)
 - [ ] 1.10. Un presupuesto con un gasto y un ingreso en el mes (por ejemplo, estudios): lo gastado es la diferencia, y es la misma cifra en la lista, en el detalle y en la web.
@@ -65,6 +66,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 4.3. **Cartera › Comparar:** marca varios índices a la vez, en Todas y en cada cartera. Compara porcentajes y no contradice a la cabecera.
 - [ ] 4.4. **Cartera › Posiciones:** ordena, busca, exporta y abre el archivo en Excel. Abre un producto y pulsa **atrás**: vuelves a la lista como estaba.
 - [ ] 4.5. Abre la web en el móvil: nada se sale de la pantalla.
+- [ ] 4.23. **Rendimiento:** «¿Y si lo hubieras metido todo en un indexado?» compara porcentajes. Con el mismo periodo, son los de Cartera › Comparar en Todas.
 
 **Ventana propia** (nuevo)
 - [ ] 4.6. Abre la web con el icono del Escritorio: sale en su ventana, sin terminal. La primera vez, Brave enseña un aviso suyo: ciérralo como prefieras.
