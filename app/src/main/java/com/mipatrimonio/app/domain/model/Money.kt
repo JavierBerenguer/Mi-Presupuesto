@@ -63,6 +63,9 @@ private const val GROUPING = '\u00A0'
 object MoneyMath {
     val CONTEXT: MathContext = MathContext.DECIMAL128
 
+    /** Miles agrupados de tres en tres. «12..50» o «1.234.56» son erratas, no miles. */
+    private val GROUPED = Regex("""[+-]?[0-9]{1,3}([.,])[0-9]{3}(?:(?:\1[0-9]{3})+(?:(?!\1)[.,][0-9]*)?|(?!\1)[.,][0-9]*)""")
+
     fun toMinor(amount: BigDecimal, currency: String): Long {
         val scaled = amount.movePointRight(Currencies.decimals(currency)).setScale(0, RoundingMode.HALF_EVEN)
         return scaled.longValueExact()
@@ -87,16 +90,8 @@ object MoneyMath {
     fun parse(text: String): BigDecimal? {
         val t = text.filterNot(Char::isWhitespace)
         if (t.isEmpty()) return null
-        val lastComma = t.lastIndexOf(',')
-        val lastDot = t.lastIndexOf('.')
-        val normalized = when {
-            lastComma >= 0 && lastDot >= 0 ->
-                if (lastComma > lastDot) t.replace(".", "").replace(',', '.') else t.replace(",", "")
-            lastComma >= 0 -> if (t.count { it == ',' } > 1) t.replace(",", "") else t.replace(',', '.')
-            lastDot >= 0 && t.count { it == '.' } > 1 -> t.replace(".", "")
-            else -> t
-        }
-        return normalized.toBigDecimalOrNull()
+        val grouping = GROUPED.matchEntire(t)?.groupValues?.get(1)
+        return (if (grouping != null) t.replace(grouping, "") else t).replace(',', '.').toBigDecimalOrNull()
     }
 
     fun format(minor: Long, currency: String): String {

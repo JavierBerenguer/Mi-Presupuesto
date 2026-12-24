@@ -60,6 +60,7 @@ class MoneyTest {
         assertEquals(BigDecimal("1234.56"), MoneyMath.parse("1\u00A0234.56"))
         assertNull(MoneyMath.parse(""))
         assertNull(MoneyMath.parse("abc"))
+        listOf("12..50", "1.234.56", "1,5,0", "1.23,4").forEach { assertNull(it, MoneyMath.parse(it)) }
     }
 
     @Test
