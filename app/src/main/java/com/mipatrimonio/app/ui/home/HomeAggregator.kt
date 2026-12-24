@@ -87,7 +87,6 @@ data class HomeState(
     val monthlySeries: List<MonthTotals>,
     val expenseByCategory: List<CategorySpend>,
     val hideAmounts: Boolean,
-    val automaticTransactionsCount: Int,
     val spentIncomePercent: Int?,
     val displayedNetWorthMinor: Long,
     val displayedVariationMinor: Long,
@@ -238,11 +237,6 @@ fun buildHomeState(
             statisticsTransactions, categories, baseCurrency, period.range(today, firstActivity), today,
         ),
         hideAmounts = hideAmounts,
-        automaticTransactionsCount = transactions.count {
-            it.source == TransactionSource.NOTIFICACION &&
-                !it.date.isBefore(today.minusDays(6)) &&
-                movementStatus(it.date, today) == MovementStatus.EJECUTADO
-        },
         spentIncomePercent = percentage(monthTotals.expenseMinor, monthTotals.incomeMinor),
         displayedNetWorthMinor = Math.addExact(displayedCash, investments?.valueMinor ?: 0L),
         displayedVariationMinor = if (displayedSeries.size < 2) 0L else

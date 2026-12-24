@@ -67,9 +67,7 @@ class HomeViewModelTest {
         ledger.saveTransaction(transaction("auto", TransactionType.GASTO, 250_00, today, TransactionSource.NOTIFICACION))
 
         val firstViewModel = HomeViewModel(ledger, settings)
-        val initial = firstViewModel.state.first { it?.automaticTransactionsCount == 1 }!!
-        assertEquals(25, initial.spentIncomePercent)
-        assertEquals(1, initial.automaticTransactionsCount)
+        val initial = firstViewModel.state.first { it?.spentIncomePercent == 25 }!!
         assertEquals(EvolutionSeries.TOTAL, initial.selectedEvolutionSeries)
 
         firstViewModel.selectEvolutionSeries(EvolutionSeries.LIQUIDITY)

@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data
 
+import com.mipatrimonio.app.data.repository.UndefinedAutomation
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -208,6 +209,23 @@ class NotificationRepositoryTest {
         repository.createRuleForRecord(latestCafe, NotificationRuleValues())
         val afterRule = repository.merchantsUsingStructureDefaults.first { it.size == 2 }
         assertFalse(afterRule.any { it.structureName == "Pago" && it.variableKey == normalizeVariable("café") })
+    }
+
+    @Test fun `por definir avisa de notificaciones y comercios y calla cuando todo esta definido`() = runTest {
+        authorizeWithAccount()
+        assertTrue(repository.undefinedAutomation.first().isEmpty)
+        val seed = (repository.ingest(notification("Pago 1 EUR en Uno")) as NotificationOutcome.Registrada).recordId
+        assertEquals(UndefinedAutomation(notifications = 1), repository.undefinedAutomation.first { !it.isEmpty })
+
+        repository.createStructureFromRecord(seed, "Pago", 0..3, 14..16, NotificationDirection.GASTO)
+        repository.ingest(notification("Pago 2 EUR en Dos", 500_000))
+        val undefined = repository.undefinedAutomation.first { it.notifications == 0 && it.merchants > 0 }
+        assertTrue(undefined.onlyNewMerchants)
+
+        repository.merchantsUsingStructureDefaults.first().forEach {
+            repository.createRuleForRecord(it.recordId, NotificationRuleValues())
+        }
+        assertTrue(repository.undefinedAutomation.first { it.merchants == 0 }.isEmpty)
     }
 
     @Test fun `general cuyo apunte se borra no se lista ni se reprocesa`() = runTest {
