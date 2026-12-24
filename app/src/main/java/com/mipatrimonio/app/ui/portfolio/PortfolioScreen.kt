@@ -76,6 +76,7 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSummary
+import com.mipatrimonio.app.domain.calc.PortfolioReturn
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.usecase.Period
@@ -200,6 +201,7 @@ internal fun PortfolioContent(
             PortfolioStatus.READY -> state.shown?.let { summary ->
                 val colors = rememberPortfolioColors(state.summary ?: summary)
                 val formatValue: (Long) -> String = { hiddenAmount ?: MoneyMath.format(it, summary.currency) }
+                val fullReturn = remember(summary) { buildPortfolioComparison(summary, Period.TODO) }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
@@ -210,10 +212,9 @@ internal fun PortfolioContent(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(stringResource(R.string.cartera_title), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     MainAmount(formatValue(summary.total.valueMinor))
-                                    if (state.portfolio == null || summary.total.contributedMinor > 0L) VariationBadge(
-                                        summary.total.gainMinor,
-                                        stringResource(R.string.cartera_gain_pair, formatValue(summary.total.gainMinor), signedPercent(summary.total.returnRate)),
-                                    )
+                                    if (fullReturn != null || state.portfolio == null || summary.total.contributedMinor > 0L) {
+                                        PortfolioGain(summary, fullReturn, state.hideAmounts, formatValue)
+                                    }
                                 }
                                 RoundHeaderButton(onClick = onRefresh) {
                                     Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now))
@@ -228,7 +229,7 @@ internal fun PortfolioContent(
                         }
                         item {
                             SectionCard {
-                                PortfolioCurve(state, summary, hiddenAmount, formatValue)
+                                PortfolioCurve(state, summary, fullReturn, hiddenAmount, formatValue)
                                 SegmentedControl(
                                     options = listOf(
                                         stringResource(R.string.ini_period_1m),
@@ -381,23 +382,46 @@ private fun PositionsHeader(count: Int, onImportTradeRepublic: () -> Unit, onImp
 }
 
 @Composable
+private fun PortfolioGain(
+    summary: PortfolioSummary,
+    fullReturn: PortfolioReturn?,
+    hideAmounts: Boolean,
+    formatValue: (Long) -> String,
+) {
+    val gain = fullReturn?.let { MoneyMath.toMinor(it.gain, summary.currency) } ?: summary.total.gainMinor
+    val rate = fullReturn?.rates?.lastOrNull()
+    val label = when {
+        hideAmounts && rate != null -> signedPercent(rate)
+        rate != null -> stringResource(R.string.cartera_gain_pair, formatValue(gain), signedPercent(rate))
+        else -> formatValue(gain)
+    }
+    VariationBadge(gain, if (fullReturn == null) label else stringResource(R.string.cartera_gain_since_start, label))
+}
+
+@Composable
 private fun PortfolioCurve(
     state: PortfolioUiState,
     summary: PortfolioSummary,
+    fullReturn: PortfolioReturn?,
     hiddenAmount: String?,
     formatValue: (Long) -> String,
 ) {
-    val comparison = summary.comparison?.takeIf { state.portfolio == null }
     var showComparison by rememberSaveable { mutableStateOf(false) }
-    if (comparison != null) {
+    var selectedIndices by rememberSaveable { mutableStateOf(arrayListOf("mundo")) }
+    if (fullReturn != null) {
         SegmentedControl(
-            options = listOf(stringResource(R.string.cartera_value_curve), comparison.name),
+            options = listOf(stringResource(R.string.cartera_value_curve), stringResource(R.string.cartera_return_curve)),
             selectedIndex = if (showComparison) 1 else 0,
             onSelected = { showComparison = it == 1 },
         )
     }
-    if (comparison != null && showComparison) {
-        PortfolioComparisonChart(comparison.name, state.comparisonReturns)
+    if (fullReturn != null && showComparison) {
+        val returns = remember(summary, state.period, fullReturn) {
+            if (state.period == Period.TODO) fullReturn else buildPortfolioComparison(summary, state.period)
+        }
+        PortfolioComparisonChart(summary.comparison?.indices.orEmpty(), returns, selectedIndices) { id ->
+            selectedIndices = ArrayList(if (id in selectedIndices) selectedIndices - id else selectedIndices + id)
+        }
     } else {
         LineChart(
             points = state.evolution.map { ChartPoint(pointLabel(it.date, state.period), it.totalMinor) },

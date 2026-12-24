@@ -95,9 +95,10 @@ class PortfolioRevaluationTest {
             total = summary.total.copy(valueMinor = 5_00),
             products = listOf(product.copy(units = BigDecimal.ONE, valueMinor = 5_00)),
         )
-        val comparison = PortfolioComparison("MSCI World", listOf(
-            PortfolioComparisonPoint(LocalDate.of(2026, 12, 21), BigDecimal(105), BigDecimal(106)),
-        ))
+        val comparison = PortfolioComparison(
+            listOf(LocalDate.of(2026, 12, 21)), listOf(BigDecimal(10)),
+            listOf(BigDecimal(8)), emptyList(), emptyList(),
+        )
         val base = summary.copy(products = listOf(product), portfolios = listOf(Portfolio("A", part)), comparison = comparison)
         val updated = revalue(base, listOf(price()), zone)
         assertEquals(listOf(ExposureGroup("Europa", 9_00), ExposureGroup("Asia", 3_00)),

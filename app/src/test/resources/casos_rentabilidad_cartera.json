@@ -1,0 +1,103 @@
+{
+  "casos": [
+    {
+      "nombre": "Una compra",
+      "fechas": ["2026-01-01", "2026-01-02", "2026-01-03"],
+      "serieComparable": [0, 100, 120],
+      "flujos": [["2026-01-02", -100]],
+      "desde": 0,
+      "indice": [100, 100, 110],
+      "inicio": 1,
+      "tuya": [0, 0.20],
+      "referencia": [0, 0.10]
+    },
+    {
+      "nombre": "Compras escalonadas con comisión el mismo día",
+      "fechas": ["2026-01-01", "2026-01-02", "2026-01-03"],
+      "serieComparable": [100, 170, 200],
+      "flujos": [["2026-01-01", -100], ["2026-01-02", -58], ["2026-01-02", -2]],
+      "desde": 0,
+      "indice": [100, 120, 140],
+      "inicio": 0,
+      "tuya": [0, 0.0625, 0.25],
+      "referencia": [0, 0.125, 0.3125]
+    },
+    {
+      "nombre": "Venta parcial",
+      "fechas": ["2026-01-01", "2026-01-02", "2026-01-03"],
+      "serieComparable": [100, 60, 70],
+      "flujos": [["2026-01-01", -100], ["2026-01-02", 60]],
+      "desde": 0,
+      "indice": [100, 120, 140],
+      "inicio": 0,
+      "tuya": [0, 0.20, 0.30],
+      "referencia": [0, 0.20, 0.30]
+    },
+    {
+      "nombre": "Venta total y vuelta a comprar",
+      "fechas": ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"],
+      "serieComparable": [100, 0, 100, 130],
+      "flujos": [["2026-01-01", -100], ["2026-01-02", 120], ["2026-01-03", -100]],
+      "desde": 0,
+      "indice": [100, 120, 100, 120],
+      "inicio": 0,
+      "tuya": [0, 0.20, 0.20, 0.50],
+      "referencia": [0, 0.20, 0.20, 0.40]
+    },
+    {
+      "nombre": "Dividendo",
+      "fechas": ["2026-01-01", "2026-01-02", "2026-01-03"],
+      "serieComparable": [100, 100, 100],
+      "flujos": [["2026-01-01", -100], ["2026-01-02", 10]],
+      "desde": 0,
+      "indice": [100, 100, 110],
+      "inicio": 0,
+      "tuya": [0, 0.10, 0.10],
+      "referencia": [0, 0, 0.09]
+    },
+    {
+      "nombre": "Periodo a medias con compra el primer día del periodo",
+      "fechas": ["2026-01-01", "2026-01-02", "2026-01-03"],
+      "serieComparable": [100, 180, 260],
+      "flujos": [["2026-01-01", -100], ["2026-01-02", -60], ["2026-01-03", -50]],
+      "desde": 1,
+      "indice": [100, 120, 150],
+      "inicio": 1,
+      "tuya": [0, 0.13043478260869565],
+      "referencia": [0, 0.1956521739130435]
+    },
+    {
+      "nombre": "Inmueble de 100 euros con 4.64 euros de alquiler",
+      "fechas": ["2026-01-01", "2026-01-02"],
+      "serieComparable": [100, 100],
+      "flujos": [["2026-01-01", -100], ["2026-01-02", 4.64]],
+      "desde": 0,
+      "indice": [100, 100],
+      "inicio": 0,
+      "tuya": [0, 0.0464],
+      "referencia": [0, 0]
+    },
+    {
+      "nombre": "Periodo sin capital tras haber vendido todo",
+      "fechas": ["2026-01-01", "2026-01-02", "2026-01-03"],
+      "serieComparable": [100, 0, 0],
+      "flujos": [["2026-01-01", -100], ["2026-01-02", 100]],
+      "desde": 1,
+      "indice": [100, 100, 105],
+      "inicio": 1,
+      "tuya": [null, null],
+      "referencia": [null, null]
+    },
+    {
+      "nombre": "Compra posterior al último precio",
+      "fechas": ["2026-01-01", "2026-01-02"],
+      "serieComparable": [100, 300],
+      "flujos": [["2026-01-01", -100], ["2026-01-03", -150]],
+      "desde": 0,
+      "indice": [100, 110],
+      "inicio": 0,
+      "tuya": [0, 0.20],
+      "referencia": [0, 0.04]
+    }
+  ]
+}

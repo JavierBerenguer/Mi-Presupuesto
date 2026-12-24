@@ -81,7 +81,6 @@ data class PortfolioUiState(
     val evolution: List<NetWorthPoint> = emptyList(),
     /** Nombre de la cartera elegida; nulo es «Todas». */
     val portfolio: String? = null,
-    val comparisonReturns: List<ComparisonReturn> = emptyList(),
     val hideAmounts: Boolean = false,
 ) {
     /** Lo que se enseña: la cartera elegida o, si no hay o ya no existe, el total. */
@@ -199,8 +198,6 @@ class PortfolioViewModel(
             evolution = buildPortfolioEvolution(summary?.portfolio(selectedPortfolio)?.history, local.period, date),
             portfolio = selectedPortfolio,
             hideAmounts = values[7] as Boolean,
-            comparisonReturns = summary?.comparison?.takeIf { selectedPortfolio == null }
-                ?.let { buildPortfolioComparison(it, local.period, date) }.orEmpty(),
             originalNotifications = notificationRecords.mapNotNull { record ->
                 record.syncMovementId?.let { it to record.text }
             }.toMap(),

@@ -6,6 +6,7 @@ import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.LiquidityMovement
+import com.mipatrimonio.app.domain.calc.RoundUpCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -346,6 +347,9 @@ class SyncRepository(
         val transfers = ledger.transfers.first()
         val balanceRecords = ledger.accountBalances.first()
         val liquidityMovements = mapLiquidityMovements(movimientos.first(), accounts).entries
+        val roundUpPending = RoundUpCalculator.pendingByAccount(
+            accounts, transactions, ledger.roundUpRecords.first(), ledger.roundUpStructures.first(),
+        )
         var enqueued = false
         accounts.forEach { account ->
             val remoteId = accountIdToRemoteId(account.id)
@@ -357,6 +361,7 @@ class SyncRepository(
                 .put("saldo", MoneyMath.toDecimal(BalanceCalculator.balance(
                     account, transactions, transfers, today(), liquidityMovements, balanceRecords,
                 ), account.currency))
+                .put("redondeo_pendiente", MoneyMath.toDecimal(roundUpPending[account.id] ?: 0L, account.currency))
                 .put("saldo_fecha", nowIso()).put("archivada", account.archived)
                 .put("deleted_at", JSONObject.NULL)
             if (config.syncAccountHistorySupported) {

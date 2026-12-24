@@ -177,6 +177,7 @@
     <string name="mov_investment_purchase">Compra</string>
     <string name="mov_investment_sale">Venta</string>
     <string name="mov_investment_dividend">Dividendo</string>
+    <string name="mov_investment_rent">Alquiler</string>
     <string name="mov_investment_fee">Comisión</string>
     <string name="mov_investment_all">Todas (%1$s)</string>
     <string name="mov_investment_account_required">Selecciona una cuenta</string>

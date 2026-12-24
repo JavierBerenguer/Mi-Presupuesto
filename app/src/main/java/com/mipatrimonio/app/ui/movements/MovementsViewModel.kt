@@ -111,10 +111,12 @@ class MovementsViewModel(
             items = attachTransactionGroups(ledgerData.transactions) + ledgerData.transfers.map(MovementItem::Move) +
                 mapLiquidityMovements(remoteMovements, ledgerData.accounts).entries.mapNotNull { entry ->
                     val movement = remoteMovements.firstOrNull { it.id == entry.id } ?: return@mapNotNull null
+                    val product = remoteProducts.firstOrNull { it.id == movement.productoId }
                     MovementItem.Liquidity(
-                        movement, remoteProducts.firstOrNull { it.id == movement.productoId }?.nombre.orEmpty(),
+                        movement, product?.nombre.orEmpty(),
                         entry.accountId, entry.effectMinor,
                         InvestmentKind.fromMovementType(movement.tipo)?.let(investmentCategories::get),
+                        productType = product?.tipo,
                     )
                 },
             baseCurrency = currentSettings.baseCurrency,

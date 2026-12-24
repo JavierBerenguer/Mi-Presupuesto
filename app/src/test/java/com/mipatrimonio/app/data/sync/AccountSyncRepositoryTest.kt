@@ -4,20 +4,29 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.NotificationRecordEntity
+import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.model.Transfer
+import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
+import com.mipatrimonio.app.domain.notifications.NotificationTemplate
+import com.mipatrimonio.app.domain.notifications.NotificationTemplateJson
+import com.mipatrimonio.app.domain.notifications.TemplateSegment
 import com.mipatrimonio.app.testutil.SettingsStoreRule
+import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,11 +83,68 @@ class AccountSyncRepositoryTest {
         assertFalse(rawAccount, rawAccount.contains("\"saldo_inicial\":\"") || rawAccount.contains("\"saldo\":\""))
         assertEquals(5.0, accountJson.getDouble("saldo_inicial"), 0.0)
         assertEquals(9.0, accountJson.getDouble("saldo"), 0.0)
+        assertEquals(0L, MoneyMath.toMinor(BigDecimal(accountJson.getString("redondeo_pendiente")), "EUR"))
         assertEquals("saldos_cuenta", rows.first { it.filaId == "balance" }.tabla)
         assertFalse(accountJson.has("historial"))
         assertFalse(accountJson.has("roundUpMultiplier"))
         assertFalse(accountJson.has("roundUpSettledAt"))
         assertEquals(5.0, accountJson.getDouble("saldo_inicial"), 0.0)
+    }
+
+    @Test fun `redondeo pendiente local se publica al cambiar sin descontarlo del saldo`() = runTest {
+        settingsRule.repository.setSyncProfile("profile")
+        val id = "11111111-1111-1111-1111-111111111111"
+        ledger.saveAccount(Account(id, "Cuenta", AccountType.OTRA, "EUR", 100_00, false, 1, roundUpMultiplier = 10))
+        val template = NotificationTemplate(
+            listOf(TemplateSegment.Literal("Pago "), TemplateSegment.Amount, TemplateSegment.Variable),
+        )
+        db.notificationDao().upsertStructure(
+            NotificationStructureEntity(
+                "payment", "bank", "Pago", NotificationTemplateJson.encode(template),
+                "GASTO", null, null, null, true, 1, 1, generatesRoundUp = true,
+            ),
+        )
+        for ((paymentId, postedAt) in listOf("one" to 2_000L, "two" to 2_001L)) {
+            ledger.saveTransaction(Transaction(
+                paymentId, TransactionType.GASTO, 17_68, "EUR", LocalDate.of(2026, 1, 1), id,
+                null, "Pago", "", "", TransactionSource.NOTIFICACION, postedAt, postedAt,
+            ))
+            db.notificationDao().upsertRecord(NotificationRecordEntity(
+                "record-$paymentId", "bank", postedAt, "", 17_68, "EUR", "payment", null,
+                null, NotificationRecordStatus.AUTOMATIZADA.name, paymentId, postedAt,
+            ))
+        }
+
+        val client = SyncAuthClient(SyncTransport { request ->
+            if (request.pathAndQuery.startsWith("/auth/v1/token")) {
+                SyncHttpResponse(200, """{"access_token":"a","refresh_token":"r","expires_in":3600}""")
+            } else {
+                SyncHttpResponse(200, """
+                    [{"id":"$id","nombre":"Cuenta remota","redondeo_pendiente":99.99,"updated_at":"2026-01-01T00:00:00Z"}]
+                """.trimIndent())
+            }
+        }, MemorySessionStore(), now = { 0L })
+        client.signIn("a@b.es", "secret")
+        sync.pullTable("cuentas_app", client)
+        val account = ledger.accounts.first().single()
+        assertEquals("Cuenta remota", account.name)
+
+        suspend fun assertPublication(expectedPending: Long) {
+            sync.publishAccounts()
+            val row = db.syncDao().outboxFor("cuentas_app").single()
+            val payload = JSONObject(row.json)
+            assertTrue(payload.get("redondeo_pendiente") is Number)
+            assertEquals(expectedPending, MoneyMath.toMinor(BigDecimal(payload.getString("redondeo_pendiente")), "EUR"))
+            assertEquals(6_464L, MoneyMath.toMinor(BigDecimal(payload.getString("saldo")), "EUR"))
+
+            db.syncDao().deleteOutbox(row.id)
+            sync.publishAccounts()
+            assertTrue(db.syncDao().outboxFor("cuentas_app").isEmpty())
+        }
+
+        assertPublication(640L)
+        ledger.saveAccount(account.copy(roundUpSettledAt = 2_001L))
+        assertPublication(0L)
     }
 
     @Test fun `publica liquidez posterior al saldo anotado de cuenta sin uso`() = runBlocking {

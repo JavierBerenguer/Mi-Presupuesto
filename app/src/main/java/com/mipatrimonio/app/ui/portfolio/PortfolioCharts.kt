@@ -1,14 +1,14 @@
 package com.mipatrimonio.app.ui.portfolio
 
 import com.mipatrimonio.app.data.sync.ExposureFraction
-import com.mipatrimonio.app.data.sync.PortfolioComparison
 import com.mipatrimonio.app.data.sync.PortfolioExposure
 import com.mipatrimonio.app.data.sync.PortfolioSummary
+import com.mipatrimonio.app.domain.calc.PortfolioReturn
+import com.mipatrimonio.app.domain.calc.portfolioReturn
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.usecase.Period
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.time.LocalDate
 
 internal const val OTHER_EXPOSURE = "Otros"
 internal const val GLOBAL_EXPOSURE = "Global"
@@ -60,8 +60,6 @@ internal fun aggregateExposure(summary: PortfolioSummary, axis: ExposureAxis): L
     }
 }
 
-data class ComparisonReturn(val date: LocalDate, val portfolio: BigDecimal, val reference: BigDecimal)
-
 /** Días contados desde el último dato, como en la web: las dos dan el mismo porcentaje. */
 private val Period.comparisonDays: Long?
     get() = when (this) {
@@ -73,24 +71,19 @@ private val Period.comparisonDays: Long?
     }
 
 internal fun buildPortfolioComparison(
-    comparison: PortfolioComparison,
+    summary: PortfolioSummary,
     period: Period,
-    today: LocalDate,
-): List<ComparisonReturn> {
-    val published = comparison.points.filter { it.date <= today }
-    val start = period.comparisonDays?.let { days -> published.lastOrNull()?.date?.minusDays(days) } ?: LocalDate.MIN
-    val common = published.mapNotNull { point ->
-        val portfolio = point.portfolioIndex ?: return@mapNotNull null
-        val reference = point.referenceIndex ?: return@mapNotNull null
-        if (point.date >= start) ComparisonReturn(point.date, portfolio, reference) else null
-    }
-    if (common.size < 2) return emptyList()
-    val base = common.first()
-    if (base.portfolio.signum() == 0 || base.reference.signum() == 0) return emptyList()
-    return common.map {
-        ComparisonReturn(it.date, rebasedRate(it.portfolio, base.portfolio), rebasedRate(it.reference, base.reference))
-    }
+): PortfolioReturn? {
+    val comparison = summary.comparison ?: return null
+    val lastDate = comparison.dates.lastOrNull() ?: return null
+    val start = period.comparisonDays?.let { days ->
+        comparison.dates.indexOfFirst { it >= lastDate.minusDays(days) }
+    } ?: 0
+    val values = comparison.comparableValues.toMutableList()
+    // El historial de Valor puede haber cambiado al revalorizar; aquí se usa el cierre publicado.
+    values[values.lastIndex] += MoneyMath.toDecimal(summary.total.valueMinor, summary.currency) - comparison.investments.last()
+    return portfolioReturn(
+        comparison.dates, values, comparison.flows, start,
+        comparison.indices.associate { it.id to it.levels },
+    )
 }
-
-private fun rebasedRate(value: BigDecimal, base: BigDecimal): BigDecimal =
-    (value - base).divide(base, MoneyMath.CONTEXT)

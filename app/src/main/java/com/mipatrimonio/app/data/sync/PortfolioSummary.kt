@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.sync
 
+import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import com.mipatrimonio.app.domain.model.MoneyMath
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,8 +27,14 @@ data class PortfolioExposure(
     val countries: List<ExposureFraction>,
     val sectors: List<ExposureFraction>,
 )
-data class PortfolioComparisonPoint(val date: LocalDate, val portfolioIndex: BigDecimal?, val referenceIndex: BigDecimal?)
-data class PortfolioComparison(val name: String, val points: List<PortfolioComparisonPoint>)
+data class PortfolioIndex(val id: String, val name: String, val levels: List<BigDecimal>)
+data class PortfolioComparison(
+    val dates: List<LocalDate>,
+    val investments: List<BigDecimal>,
+    val comparableValues: List<BigDecimal>,
+    val flows: List<PortfolioFlow>,
+    val indices: List<PortfolioIndex>,
+)
 data class PortfolioHistoryPoint(val date: LocalDate, val investmentMinor: Long)
 data class PortfolioSummary(
     val generated: String, val currency: String, val total: PortfolioTotal,
@@ -103,7 +110,7 @@ object PortfolioSummaryParser {
             buildList { if (warnings != null) repeat(warnings.length()) { add(warnings.getString(it)) } },
             history,
             root.optString("preciosActualizados").takeIf { it.isNotBlank() && it != "null" },
-            comparison = root.optJSONObject("comparacion")?.validComparison(series?.optJSONArray("fechas")),
+            comparison = root.getJSONObject("total").validComparison(series, series?.optJSONArray("fechas"), root),
         )
         // Las carteras son un añadido: si vienen mal, el total se sigue viendo.
         summary.copy(portfolios = runCatching { root.portfolios(summary, series) }.getOrDefault(emptyList()))
@@ -137,6 +144,7 @@ object PortfolioSummaryParser {
                 PortfolioClass(part.getString("clase"), classValue, weight(classValue, value))
             }.filter { it.valueMinor != 0L }.sortedByDescending(PortfolioClass::valueMinor)
             val series = item.optJSONObject("serie")
+            val dates = series?.optJSONArray("fechas") ?: wholeSeries?.optJSONArray("fechas")
             Portfolio(
                 item.getString("nombre"),
                 whole.copy(
@@ -146,8 +154,8 @@ object PortfolioSummaryParser {
                         item.moneyMinor("realizado"),
                     ),
                     classes = classes, products = products,
-                    comparison = null,
-                    history = series?.validHistory(series.optJSONArray("fechas") ?: wholeSeries?.optJSONArray("fechas"))
+                    comparison = item.validComparison(series, dates, this),
+                    history = series?.validHistory(dates)
                         ?.dropWhile { it.investmentMinor == 0L }, // Antes de la primera compra no hay curva.
                 ),
             )
@@ -181,25 +189,45 @@ object PortfolioSummaryParser {
         return fractions
     }
 
-    private fun JSONObject.validComparison(dates: JSONArray?): PortfolioComparison? = runCatching {
-        require(dates != null && dates.length() > 0)
-        val name = get("nombre") as String
-        val portfolio = getJSONArray("tuya")
-        val reference = getJSONArray("referencia")
-        require(name.isNotBlank() && portfolio.length() == dates.length() && reference.length() == dates.length())
-        val points = List(dates.length()) { index ->
-            PortfolioComparisonPoint(
-                LocalDate.parse(dates.get(index) as String),
-                portfolio.indexAt(index),
-                reference.indexAt(index),
-            )
-        }.sortedBy { it.date }
-        require(points.zipWithNext().none { (first, second) -> first.date == second.date })
-        PortfolioComparison(name, points)
+    /** Los flujos y la serie propia van en el total o en cada cartera; los índices, una sola vez en la raíz. */
+    private fun JSONObject.validComparison(series: JSONObject?, dates: JSONArray?, root: JSONObject): PortfolioComparison? = runCatching {
+        require(series != null && dates != null && dates.length() > 0)
+        val flowRows = getJSONArray("flujos")
+        val flows = List(flowRows.length()) { index ->
+            val row = flowRows.getJSONArray(index)
+            PortfolioFlow(LocalDate.parse(row.getString(0)), row.decimalAt(1))
+        }
+        require(flows.isNotEmpty())
+        val dateList = List(dates.length()) { LocalDate.parse(dates.getString(it)) }
+        val order = dateList.indices.sortedBy(dateList::get)
+        val sortedDates = order.map(dateList::get)
+        require(sortedDates.distinct().size == sortedDates.size)
+        val investments = series.getJSONArray("inversion").orderedDecimals(order)
+        PortfolioComparison(
+            sortedDates, investments, optJSONArray("serieComparable")?.orderedDecimals(order) ?: investments, flows,
+            root.optJSONObject("comparacion")?.validIndices(order).orEmpty(),
+        )
     }.getOrNull()
 
-    private fun JSONArray.indexAt(index: Int): BigDecimal? =
-        if (isNull(index)) null else BigDecimal((get(index) as Number).toString())
+    private fun JSONObject.validIndices(order: List<Int>): List<PortfolioIndex> {
+        if (optInt("version") != 2) return emptyList()
+        val array = optJSONArray("referencias") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val item = array.getJSONObject(index)
+                val levels = item.getJSONArray("indice").orderedDecimals(order)
+                require(levels.all { it.signum() > 0 })
+                PortfolioIndex(item.getString("id"), item.getString("nombre"), levels)
+            }.getOrNull()
+        }
+    }
+
+    private fun JSONArray.orderedDecimals(order: List<Int>): List<BigDecimal> {
+        require(length() == order.size)
+        return order.map { decimalAt(it) }
+    }
+
+    private fun JSONArray.decimalAt(index: Int): BigDecimal = get(index).toString().toBigDecimal()
 
     private fun JSONObject.validHistory(dates: JSONArray? = optJSONArray("fechas")): List<PortfolioHistoryPoint>? {
         if (dates == null) return null
