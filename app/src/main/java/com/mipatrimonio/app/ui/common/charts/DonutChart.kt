@@ -44,6 +44,7 @@ fun DonutChart(
     emptyText: String,
     modifier: Modifier = Modifier,
     showLegend: Boolean = true,
+    exactShares: Boolean = false,
 ) {
     val positiveSlices = remember(slices) { slices.filter { it.valueMinor > 0L } }
     val semanticModifier = modifier.semantics(mergeDescendants = true) {
@@ -66,6 +67,9 @@ fun DonutChart(
             minimumFractionDigits = 0
             maximumFractionDigits = 0
         }
+    }
+    val shares = remember(positiveSlices, exactShares) {
+        if (exactShares) shareTexts(positiveSlices.map(DonutSlice::valueMinor)) else percentages.map { formatPercentage(it, percentageFormat) }
     }
     var selectedIndex by remember(positiveSlices) { mutableStateOf<Int?>(null) }
 
@@ -92,6 +96,7 @@ fun DonutChart(
                 var startAngle = START_ANGLE
                 positiveSlices.forEachIndexed { index, slice ->
                     val selected = selectedIndex == index
+                    val width = strokeWidth + if (selected) selectedExtra else 0f
                     drawArc(
                         color = slice.color,
                         startAngle = startAngle,
@@ -99,7 +104,7 @@ fun DonutChart(
                         useCenter = false,
                         topLeft = arcTopLeft,
                         size = arcSize,
-                        style = Stroke(width = strokeWidth + if (selected) selectedExtra else 0f),
+                        style = Stroke(width = width),
                     )
                     startAngle += sweeps[index]
                 }
@@ -110,7 +115,7 @@ fun DonutChart(
         selectedIndex?.let { index ->
             DonutSelection(
                 slice = positiveSlices[index.coerceIn(positiveSlices.indices)],
-                percentage = formatPercentage(percentages[index], percentageFormat),
+                percentage = shares[index.coerceIn(positiveSlices.indices)],
                 formatValue = formatValue,
             )
         }
@@ -121,7 +126,7 @@ fun DonutChart(
                     DonutLegendItem(
                         slice = slice,
                         value = formatValue(slice.valueMinor),
-                        percentage = formatPercentage(percentages[index], percentageFormat),
+                        percentage = shares[index],
                     )
                 }
             }
@@ -130,7 +135,7 @@ fun DonutChart(
 }
 
 @Composable
-private fun DonutSelection(slice: DonutSlice, percentage: String, formatValue: (Long) -> String) {
+internal fun DonutSelection(slice: DonutSlice, percentage: String, formatValue: (Long) -> String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceVariant,

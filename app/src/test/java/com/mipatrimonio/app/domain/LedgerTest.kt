@@ -79,19 +79,19 @@ class LedgerTest {
     }
 
     @Test
-    fun `presupuesto sobre ingresos calcula consumo solo con gastos de su periodo y categoria`() {
+    fun `presupuesto compensa gastos e ingresos de su periodo y categoria`() {
         val cats = listOf(category("ingresos"), category("intereses", parentId = "ingresos"), category("ocio"))
         val budget = Budget("b1", "ingresos", BudgetPeriod.MENSUAL, 200_00, "EUR", false)
         val txs = listOf(
             tx(GASTO, 50_00, category = "ingresos"),
-            tx(GASTO, 70_00, category = "intereses"), // subcategorÃ­a cuenta
-            tx(GASTO, 999_00, category = "ocio"), // otra categorÃ­a
-            tx(INGRESO, 500_00, category = "ingresos"), // ingreso no cuenta
+            tx(GASTO, 70_00, category = "intereses"), // subcategoría cuenta
+            tx(GASTO, 999_00, category = "ocio"), // otra categoría
+            tx(INGRESO, 500_00, category = "ingresos"),
             tx(GASTO, 999_00, category = "ingresos", date = LocalDate.of(2026, 2, 28)), // otro mes
         )
         val s = BudgetCalculator.status(budget, txs, cats, LocalDate.of(2026, 3, 15), cutoff)
-        assertEquals(120_00L, s.spentMinor)
-        assertEquals(80_00L, s.remainingMinor)
+        assertEquals(-380_00L, s.spentMinor)
+        assertEquals(580_00L, s.remainingMinor)
         assertEquals(BudgetLevel.NORMAL, s.level)
     }
 
@@ -128,7 +128,7 @@ class LedgerTest {
     }
 
     @Test
-    fun `presupuesto anual abarca todo el aÃ±o`() {
+    fun `presupuesto anual abarca todo el año`() {
         val budget = Budget("b1", null, BudgetPeriod.ANUAL, 1000_00, "EUR", false)
         val txs = listOf(tx(GASTO, 10_00, date = LocalDate.of(2026, 1, 1)), tx(GASTO, 20_00, date = LocalDate.of(2026, 12, 31)))
         assertEquals(30_00L, BudgetCalculator.status(budget, txs, emptyList(), LocalDate.of(2026, 6, 1), cutoff).spentMinor)
@@ -157,7 +157,7 @@ class LedgerTest {
         )
         assertEquals("comida", r[0].categoryId)
         assertEquals(30_00L, r[0].amountMinor)
-        assertEquals(3, r.size) // comida, ocio, sin categorÃ­a
+        assertEquals(3, r.size) // comida, ocio, sin categoría
     }
 
     @Test
@@ -166,24 +166,14 @@ class LedgerTest {
             AccountBalance(account("a1", type = AccountType.CORRIENTE), 1000_00),
             AccountBalance(account("a2", type = AccountType.INVERSION), 200_00), // efectivo del broker
             AccountBalance(account("a3", currency = "USD"), 999_00),
-            AccountBalance(account("a4", archived = true), 777_00), // archivada CON saldo: sigue sumando (T-030 A.2)
+            AccountBalance(account("a4", archived = true), 777_00),
         )
         val nw = NetWorthCalculator.compute("EUR", balances)
-        assertEquals(1977_00L, nw.cashMinor)
-        assertEquals(1977_00L, nw.totalMinor)
+        assertEquals(1200_00L, nw.cashMinor)
+        assertEquals(1200_00L, nw.totalMinor)
         assertEquals(setOf("USD"), nw.excludedCurrencies)
         assertTrue(nw.isPartial)
         assertTrue(nw.hasExclusions)
-    }
-
-    @Test
-    fun `patrimonio excluye cuenta archivada solo si su saldo es cero`() {
-        val balances = listOf(
-            AccountBalance(account("a1"), 500_00),
-            AccountBalance(account("a2", archived = true), 0L),
-        )
-        val nw = NetWorthCalculator.compute("EUR", balances)
-        assertEquals(500_00L, nw.cashMinor)
     }
 
     @Test

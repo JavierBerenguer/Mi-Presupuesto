@@ -52,6 +52,39 @@ class PortfolioRevaluationTest {
         assertEquals(LocalDate.of(2026, 12, 22), result.localMarketDates["p1"])
     }
 
+    @Test fun `un precio nuevo revaloriza solo las carteras que tienen el producto`() {
+        val part = summary.products.single().copy(units = BigDecimal("0.5"), valueMinor = 2_50, contributedMinor = 2_00, gainMinor = 50)
+        val holder = summary.copy(
+            total = summary.total.copy(valueMinor = 2_50, contributedMinor = 2_00, gainMinor = 50),
+            classes = listOf(PortfolioClass("Renta variable", 2_50, BigDecimal.ONE)), products = listOf(part),
+            history = listOf(PortfolioHistoryPoint(LocalDate.of(2026, 12, 21), 2_50)),
+        )
+        val other = holder.copy(products = listOf(part.copy(id = "p2")))
+        val result = revalue(summary.copy(portfolios = listOf(Portfolio("A", holder), Portfolio("B", other))), listOf(price()), zone)
+        assertEquals(12_00L, result.total.valueMinor)
+        val updated = result.portfolios[0].summary
+        assertEquals(3_00L, updated.total.valueMinor)
+        assertEquals(1_00L, updated.total.gainMinor)
+        assertEquals(3_00L, updated.classes.single().valueMinor)
+        assertEquals(3_00L, updated.history?.last()?.investmentMinor)
+        assertSame(other, result.portfolios[1].summary)
+    }
+
+    @Test fun `las partes de un producto siguen sumando el total`() {
+        val product = summary.products.single()
+        val parts = listOf("0.7", "1.3").map { units ->
+            val value = BigDecimal(units).multiply(BigDecimal(5_00)).toLong()
+            Portfolio(units, summary.copy(
+                total = summary.total.copy(valueMinor = value), history = null,
+                products = listOf(product.copy(units = BigDecimal(units), valueMinor = value)),
+            ))
+        }
+        val result = revalue(summary.copy(portfolios = parts), listOf(price(value = "6.55")), zone)
+        assertEquals(13_10L, result.total.valueMinor)
+        assertEquals(13_10.0, result.portfolios.sumOf { it.summary.total.valueMinor }.toDouble(), 1.0)
+        assertEquals("6.55", result.portfolios[0].summary.products.single().price?.toPlainString())
+    }
+
     @Test fun `historico ausente sigue ausente tras revalorizar`() {
         val result = revalue(summary.copy(history = null), listOf(price()), zone)
         assertEquals(12_00L, result.total.valueMinor)
@@ -99,6 +132,8 @@ class PortfolioRevaluationTest {
         assertEquals(other, result.products.first { it.id == "manual" }.copy(weight = other.weight))
         assertEquals(2_00L, result.classes.first { it.name == "Criptoactivos" }.valueMinor)
         assertEquals(Instant.parse("2026-12-22T10:00:01Z"), result.localPricesAt)
+        assertEquals(true, result.products.first { it.id == "p1" }.hasUnknownContributed)
+        assertEquals(2_00L, result.total.gainMinor)
     }
 
     @Test fun `productos clases y total conservan el cuadre`() {

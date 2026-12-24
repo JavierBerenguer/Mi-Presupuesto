@@ -27,6 +27,8 @@ interface SyncDao {
     suspend fun firstOutbox(): SyncOutboxEntity?
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE tabla = :table AND filaId = :rowId")
     suspend fun pendingCount(table: String, rowId: String): Int
+    @Query("SELECT json FROM sync_outbox WHERE tabla = 'movimientos' AND filaId = :id ORDER BY id DESC LIMIT 1")
+    suspend fun latestMovementPayload(id: String): String?
     @Query("SELECT * FROM sync_outbox ORDER BY id") fun observeOutbox(): Flow<List<SyncOutboxEntity>>
     @Query("SELECT * FROM sync_cursor WHERE tabla = :tabla") suspend fun cursor(tabla: String): SyncCursorEntity?
     @Query("SELECT * FROM sync_account_fingerprint WHERE accountId = :id") suspend fun fingerprint(id: String): SyncAccountFingerprintEntity?
@@ -64,6 +66,14 @@ interface SyncDao {
     @Upsert suspend fun upsertFingerprint(value: SyncAccountFingerprintEntity)
     @Upsert suspend fun upsertOutbox(value: SyncOutboxEntity)
     @Query("DELETE FROM sync_outbox WHERE id = :id") suspend fun deleteOutbox(id: Long)
+    @Query("DELETE FROM sync_movimiento WHERE id = :id") suspend fun deleteMovement(id: String)
+    @Query("DELETE FROM account_balance WHERE id = :id") suspend fun deleteBalance(id: String)
+    @Query("""
+        SELECT id FROM account_balance
+        WHERE accountId = :account AND epochDay = :day AND deletedAt IS NULL AND id != :remoteId
+          AND id IN (SELECT filaId FROM sync_outbox WHERE tabla = 'saldos_cuenta')
+    """)
+    suspend fun conflictingBalances(account: String, day: Long, remoteId: String): List<String>
     @Query("DELETE FROM sync_outbox WHERE tabla = :table AND filaId = :rowId") suspend fun deletePendingFor(table: String, rowId: String)
     @Query("SELECT id FROM sync_perfil") suspend fun perfilIds(): List<String>
     @Query("SELECT * FROM sync_outbox WHERE tabla = :table") suspend fun outboxFor(table: String): List<SyncOutboxEntity>

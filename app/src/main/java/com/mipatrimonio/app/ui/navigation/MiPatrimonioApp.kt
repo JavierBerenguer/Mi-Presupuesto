@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -45,7 +46,7 @@ import com.mipatrimonio.app.ui.recurring.RecurringFormScreen
 import com.mipatrimonio.app.ui.recurring.RecurringListScreen
 import com.mipatrimonio.app.ui.backup.BackupScreen
 import com.mipatrimonio.app.ui.importer.TradeRepublicImportScreen
-import com.mipatrimonio.app.ui.importer.NeverlessUploadScreen
+import com.mipatrimonio.app.ui.importer.NeverlessImportScreen
 import com.mipatrimonio.app.ui.automation.AutomationScreen
 import com.mipatrimonio.app.ui.automation.ConfigureRuleScreen
 import com.mipatrimonio.app.ui.automation.TeachStructureScreen
@@ -104,7 +105,7 @@ fun MiPatrimonioApp(
     ) { padding ->
         AppNavHost(
             navController = navController,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             automationPermissionRequested = automationPermissionRequested,
             onAutomationPermissionRequested = { automationPermissionRequested = true },
         )
@@ -125,7 +126,7 @@ private fun titleFor(route: String?, destino: Destino?): Int = when {
     route == Rutas.RECURRENTES -> R.string.recurring_title
     route == Rutas.COPIAS -> R.string.backup_nav_title
     route == Rutas.IMPORTAR_TRADE_REPUBLIC -> R.string.import_tr_nav_title
-    route == Rutas.ENVIAR_NEVERLESS -> R.string.neverless_title
+    route == Rutas.IMPORTAR_NEVERLESS -> R.string.neverless_title
     route == Rutas.RECURRENTE -> R.string.recurring_edit
     route == Rutas.SINCRONIZACION -> R.string.sync_title
     route == Rutas.PRODUCTO_CARTERA -> R.string.cartera_products
@@ -187,6 +188,8 @@ private fun AppNavHost(
                 onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
                 onOpenProduct = { navController.navigate(Rutas.productoCartera(it)) },
                 onOpenRumboPanel = { navController.navigate(Rutas.PANEL_RUMBO) },
+                onImportTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) },
+                onImportNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) },
             )
         }
         composable(Destino.Mas.ruta) {
@@ -240,7 +243,7 @@ private fun AppNavHost(
             BackupScreen(onOpenTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) })
         }
         composable(Rutas.IMPORTAR_TRADE_REPUBLIC) { TradeRepublicImportScreen() }
-        composable(Rutas.ENVIAR_NEVERLESS) { NeverlessUploadScreen() }
+        composable(Rutas.IMPORTAR_NEVERLESS) { NeverlessImportScreen() }
         composable(Rutas.RECURRENTE, idArg) { entry ->
             RecurringFormScreen(ruleId = idOf(entry), onDone = { navController.popBackStack() })
         }

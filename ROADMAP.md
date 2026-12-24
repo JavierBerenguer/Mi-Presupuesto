@@ -12,7 +12,7 @@
 - Cartera compartida con `rumbo-main/`: autenticación de usuario, réplica local, edición offline mediante outbox, sincronización periódica, productos y resúmenes de cartera, panel de Rumbo almacenado para consulta offline.
 - Sincronización de cuentas, saldos e histórico compatible con Supabase, incluido `shareBasisPoints`.
 - Copias locales cifradas, restauración validada, verificación tras escritura y una copia cifrada en Supabase por usuario.
-- Exportación CSV, importación de caja y dividendos desde Trade Republic con vista previa y deduplicación, y envío del extracto de Neverless a Rumbo.
+- Exportación CSV, importación de caja y dividendos desde Trade Republic con vista previa y deduplicación. Importación directa de Neverless: operaciones y saldos, con las mismas reglas que la web.
 - Migraciones explícitas de Room desde v1 hasta v26, pruebas de dominio, repositorios, sincronización, copias, importación y migraciones.
 - APK de distribución firmado y versiones publicadas hasta la 1.17.0.
 
@@ -30,7 +30,7 @@ La memoria del proyecto conserva pruebas manuales pendientes para funciones ya p
 
 - dividendos y reinversión creados desde notificaciones;
 - rediseño de estructuras y selectores de automatización;
-- envío de Neverless y copia cifrada contra Supabase real;
+- importación de Neverless y copia cifrada contra Supabase real;
 - selección multicuenta en notificaciones;
 - porcentaje de patrimonio de cuenta;
 - cuentas visibles y cálculo fijo del saldo en Movimientos.

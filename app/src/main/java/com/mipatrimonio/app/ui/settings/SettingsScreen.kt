@@ -35,7 +35,7 @@ import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.LoadingBox
-import com.mipatrimonio.app.ui.common.SectionCard
+import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.navigation.MenuLocation
 import com.mipatrimonio.app.ui.navigation.SecondaryMenuDestination

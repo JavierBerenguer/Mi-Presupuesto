@@ -32,7 +32,7 @@ ui/             pantallas, ViewModels, navegación, componentes, gráficos y tem
 
 Las pantallas dependen de ViewModels. Los ViewModels usan repositorios y reglas de dominio; no hacen llamadas directas a Supabase ni al sistema de notificaciones.
 
-La navegación principal tiene cinco destinos: Inicio, Movimientos, Presupuestos, Cartera y Más. Las rutas secundarias cubren cuentas, categorías, órdenes permanentes, copias, importación de Trade Republic, envío de Neverless, ajustes, automatización de notificaciones y sincronización.
+La navegación principal tiene cinco destinos: Inicio, Movimientos, Presupuestos, Cartera y Más. Las rutas secundarias cubren cuentas, categorías, órdenes permanentes, copias, importación de Trade Republic, importación de Neverless, ajustes, automatización de notificaciones y sincronización.
 
 ## Dinero y reglas financieras
 
@@ -79,10 +79,9 @@ Los cambios salientes pasan por `sync_outbox`. WorkManager procesa la cola con r
 
 La app conserva en Room los perfiles, productos, movimientos y resúmenes recibidos, por lo que puede mostrar la última cartera sincronizada sin red. Rumbo también publica un panel HTML por perfil; el móvil lo valida, limita a 20 MB y lo guarda en `noBackupFilesDir` para uso offline.
 
-Storage contiene además dos intercambios:
+Storage contiene además una única copia móvil cifrada por usuario, codificada en Base64 y limitada a 2 MB una vez codificada.
 
-- el CSV de Neverless pendiente para que lo consuma Rumbo;
-- una única copia móvil cifrada por usuario, codificada en Base64 y limitada a 2 MB una vez codificada.
+El CSV de Neverless se lee en memoria y no se sube: el móvil calcula las operaciones y los saldos con las mismas reglas que la web y los envía por la cola normal. Cada operación se reconoce por `extra.neverlessId` y su tipo. Los casos comunes a ambas versiones están en `casos_neverless.json`.
 
 ## Copias, exportación e importación
 

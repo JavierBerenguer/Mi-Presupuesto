@@ -72,6 +72,7 @@ data class AccountsUiState(
     val dependencies: Map<String, AccountDependencies> = emptyMap(),
     val balanceRecords: List<AccountBalanceRecord> = emptyList(),
     val hideAmounts: Boolean = false,
+    val baseCurrency: String = "EUR",
     val error: String? = null,
     val errorResource: Int? = null,
 )
@@ -153,6 +154,7 @@ class AccountsViewModel(
             totals = snapshot.totals,
             dependencies = local.first,
             hideAmounts = currentSettings.hideAmounts,
+            baseCurrency = currentSettings.baseCurrency,
             error = local.second,
             errorResource = local.third,
             balanceRecords = snapshot.balanceRecords,

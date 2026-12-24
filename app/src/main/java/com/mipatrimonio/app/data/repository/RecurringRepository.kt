@@ -44,7 +44,7 @@ class RecurringRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val today: () -> LocalDate = LocalDate::now,
     private val createInvestmentMovement: CreateRecurringInvestmentMovement = { _, _, _, _, _, _, _, _, _, _ ->
-        throw IllegalStateException("La creación de movimientos de inversión no está configurada")
+        throw IllegalStateException("La creación de operaciones de inversión no está configurada")
     },
     private val notifyInvestmentFailure: (RecurringRule, LocalDate, String) -> Unit = { _, _, _ -> },
 ) {
@@ -199,7 +199,7 @@ class RecurringRepository(
         val accountEntity = db.accountDao().getById(rule.accountId)
         val type = rule.kind.toInvestmentType()
         if (type == InvestmentMovementType.SALE && rule.units != null) {
-            require(rule.units >= BigDecimal.ZERO) { "Las participaciones no pueden ser negativas" }
+            require(rule.units >= BigDecimal.ZERO) { "Las unidades no pueden ser negativas" }
         }
         InvestmentMovementRules.validate(
             type = type,

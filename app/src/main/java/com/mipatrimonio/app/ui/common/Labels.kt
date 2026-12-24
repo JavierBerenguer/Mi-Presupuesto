@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.model.BudgetPeriod
+import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.usecase.Period
 
@@ -38,5 +39,15 @@ fun Period.label(): String = stringResource(
         Period.SEIS_MESES -> R.string.common_range_6m
         Period.ANIO -> R.string.common_range_anio
         Period.TODO -> R.string.common_range_todo
+    },
+)
+
+@Composable
+fun InvestmentKind.label(): String = stringResource(
+    when (this) {
+        InvestmentKind.COMPRA -> R.string.mov_investment_purchase
+        InvestmentKind.VENTA -> R.string.mov_investment_sale
+        InvestmentKind.DIVIDENDO -> R.string.mov_investment_dividend
+        InvestmentKind.COMISION -> R.string.mov_investment_fee
     },
 )

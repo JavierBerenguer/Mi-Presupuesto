@@ -317,6 +317,21 @@ class MovementsViewModelTest {
         assertFalse(state.visibleAccounts.any { it.id == "unused" })
     }
 
+    @Test fun `seleccion guardada excluye saldo archivado pero conserva sus apuntes`() = runTest {
+        val date = LocalDate.now()
+        ledger.saveAccount(Account("active", "Activa", AccountType.CORRIENTE, "EUR", 1_000, false, 1))
+        ledger.saveAccount(Account("archived", "Archivada", AccountType.CORRIENTE, "EUR", 700, false, 2))
+        ledger.saveTransaction(tx("old", TransactionType.GASTO, 100, date, TransactionSource.MANUAL, "archived"))
+        ledger.setAccountArchived("archived", true)
+        settings.setMovementsAllAccounts(false)
+        settings.setMovementsIncludedAccountIds(setOf("active", "archived"))
+
+        val state = MovementsViewModel(ledger, settings).uiState.first { !it.isLoading }
+        assertEquals(1_000L, state.balanceMinor)
+        assertEquals(setOf("active"), state.includedAccountIds)
+        assertTrue(state.visibleItems.any { it is MovementItem.Tx && it.transaction.accountId == "archived" })
+    }
+
     @Test fun `grupo oculta hijos muestra neto y seleccion permite agrupar y desagrupar`() = runTest {
         val today = LocalDate.now()
         ledger.saveAccount(Account("a", "Cuenta", AccountType.CORRIENTE, "EUR", 0, false, 1))

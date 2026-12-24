@@ -120,6 +120,7 @@ data class Transaction(
     val createdAt: Long,
     val updatedAt: Long,
     val groupParentId: String? = null,
+    val investmentKind: InvestmentKind? = null,
 )
 
 /**

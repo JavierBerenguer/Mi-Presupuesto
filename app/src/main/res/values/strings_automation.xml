@@ -30,8 +30,8 @@
     <string name="auto_always_use_general">Usar siempre la general</string>
     <string name="auto_merchant_structure">%1$s · %2$s</string>
     <plurals name="auto_general_transaction_count">
-        <item quantity="one">%1$d movimiento registrado con la general</item>
-        <item quantity="other">%1$d movimientos registrados con la general</item>
+        <item quantity="one">%1$d apunte registrado con la general</item>
+        <item quantity="other">%1$d apuntes registrados con la general</item>
     </plurals>
     <string name="auto_latest_transaction">Más reciente: %1$s · %2$s</string>
     <string name="auto_discard_title">Descartar notificación</string>
@@ -67,7 +67,7 @@
     <string name="auto_rule_product">Producto para este comercio o activo</string>
     <string name="auto_use_default_product">Usar el producto por defecto</string>
     <string name="auto_purchase_no_session">No hay una sesión de sincronización activa. Ve a Ajustes → Sincronización.</string>
-    <string name="auto_purchase_no_products">No hay productos de inversión disponibles. Sincroniza la cartera desde Ajustes → Sincronización.</string>
+    <string name="auto_purchase_no_products">No hay productos de inversión disponibles. Sincroniza las inversiones desde Ajustes → Sincronización.</string>
     <string name="auto_purchase_choose_product">Elige un producto para registrar la operación.</string>
     <string name="auto_purchase_positive">Una compra no puede tener importe positivo.</string>
     <string name="auto_purchase_preview">Se registrará una compra de %1$s en %2$s</string>

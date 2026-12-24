@@ -3,29 +3,29 @@ package com.mipatrimonio.app.ui.navigation
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ImportExport
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.mipatrimonio.app.R
 
 /** Las cinco secciones de primer nivel del prototipo. */
 enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: ImageVector) {
-    Inicio("inicio", R.string.nav_inicio, Icons.Filled.Home),
+    Inicio("inicio", R.string.nav_inicio, Icons.Outlined.Home),
     Movimientos("movimientos", R.string.nav_movimientos, Icons.Filled.SwapHoriz),
-    Presupuesto("presupuestos", R.string.nav_presupuesto, Icons.Filled.PieChart),
+    Presupuesto("presupuestos", R.string.nav_presupuesto, Icons.Outlined.PieChart),
     Cartera("inversiones", R.string.nav_cartera, Icons.AutoMirrored.Filled.TrendingUp),
-    Mas("mas", R.string.nav_mas, Icons.Filled.MoreHoriz),
+    Mas("mas", R.string.nav_mas, Icons.Outlined.Menu),
     ;
 
     companion object {
@@ -52,7 +52,7 @@ object Rutas {
     const val RECURRENTES = "ordenes-permanentes"
     const val COPIAS = "copias-seguridad"
     const val IMPORTAR_TRADE_REPUBLIC = "importar-trade-republic"
-    const val ENVIAR_NEVERLESS = "enviar-extracto-neverless"
+    const val IMPORTAR_NEVERLESS = "importar-neverless"
     const val RECURRENTE = "orden-permanente/{id}"
     const val APUNTE = "apunte/{id}"
     const val SINCRONIZACION = "sincronizacion-rumbo"
@@ -80,7 +80,7 @@ enum class SecondaryMenuDestination(
     CATEGORIAS(Rutas.CATEGORIAS, R.string.nav_categorias, Icons.Filled.Category, MenuLocation.MAS),
     RECURRENTES(Rutas.RECURRENTES, R.string.recurring_title, Icons.Filled.Schedule, MenuLocation.MAS),
     COPIAS(Rutas.COPIAS, R.string.more_import_export, Icons.Filled.ImportExport, MenuLocation.MAS),
-    ENVIAR_NEVERLESS(Rutas.ENVIAR_NEVERLESS, R.string.neverless_title, Icons.Filled.CloudUpload, MenuLocation.MAS),
+    IMPORTAR_NEVERLESS(Rutas.IMPORTAR_NEVERLESS, R.string.neverless_title, Icons.Filled.FileOpen, MenuLocation.MAS),
     AJUSTES(Rutas.AJUSTES, R.string.nav_ajustes, Icons.Filled.Settings, MenuLocation.MAS),
     NOTIFICACIONES(Rutas.NOTIFICACIONES, R.string.aj_bank_notifications, Icons.Filled.Notifications, MenuLocation.AJUSTES),
     AUTOMATIZACION(Rutas.AUTOMATIZACION_NOTIFICACIONES, R.string.aj_notification_automation, Icons.Filled.Tune, MenuLocation.AJUSTES),

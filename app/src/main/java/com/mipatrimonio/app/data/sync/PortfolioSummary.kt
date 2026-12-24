@@ -14,7 +14,11 @@ data class PortfolioProduct(
     val id: String, val name: String, val type: String, val valueMinor: Long,
     val contributedMinor: Long, val gainMinor: Long, val returnRate: BigDecimal,
     val irr: BigDecimal?, val units: BigDecimal, val priceMinor: Long?, val weight: BigDecimal,
-)
+    /** Precio sin redondear a céntimos, para lo que cotiza muy barato. */
+    val price: BigDecimal? = priceMinor?.let { BigDecimal.valueOf(it, 2) },
+) {
+    val hasUnknownContributed: Boolean get() = valueMinor > 0L && contributedMinor <= 0L
+}
 data class PortfolioHistoryPoint(val date: LocalDate, val investmentMinor: Long)
 data class PortfolioSummary(
     val generated: String, val currency: String, val total: PortfolioTotal,
@@ -23,7 +27,11 @@ data class PortfolioSummary(
     val pricesUpdated: String? = null,
     val localPricesAt: Instant? = null,
     val localMarketDates: Map<String, LocalDate> = emptyMap(),
+    /** Vacío si solo hay una cartera o el ordenador aún no las publica. */
+    val portfolios: List<Portfolio> = emptyList(),
 )
+/** Una cartera es el resumen de lo que hay en un mismo bróker. */
+data class Portfolio(val name: String, val summary: PortfolioSummary)
 
 sealed interface PortfolioSummaryResult {
     data class Success(val summary: PortfolioSummary) : PortfolioSummaryResult
@@ -57,7 +65,7 @@ object PortfolioSummaryParser {
                 value.moneyMinor("aportado"), value.moneyMinor("ganancia"), value.decimal("rentabilidad"),
                 value.nullableDecimal("tir"), value.decimal("unidades"),
                 value.nullableDecimal("precio")?.let { MoneyMath.toMinor(it, "EUR") },
-                weight(productValue, portfolioValue),
+                weight(productValue, portfolioValue), value.nullableDecimal("precio"),
             )
         }
         val excludedByClass = excludedProducts.groupBy { it.getString("tipo") }
@@ -72,8 +80,9 @@ object PortfolioSummaryParser {
             }
         }.sortedByDescending(PortfolioClass::valueMinor)
         val warnings = root.optJSONArray("avisos")
-        val history = root.optJSONObject("serie")?.validHistory()
-        PortfolioSummary(
+        val series = root.optJSONObject("serie")
+        val history = series?.validHistory()
+        val summary = PortfolioSummary(
             root.getString("generado"), root.optString("moneda", "EUR"),
             PortfolioTotal(
                 portfolioValue, totalJson.moneyMinor("aportado"), totalJson.moneyMinor("ganancia"),
@@ -84,10 +93,53 @@ object PortfolioSummaryParser {
             history,
             root.optString("preciosActualizados").takeIf { it.isNotBlank() && it != "null" },
         )
+        // Las carteras son un añadido: si vienen mal, el total se sigue viendo.
+        summary.copy(portfolios = runCatching { root.portfolios(summary, series) }.getOrDefault(emptyList()))
     }.fold(
         onSuccess = { PortfolioSummaryResult.Success(it) },
-        onFailure = { PortfolioSummaryResult.Error(it.message ?: "El resumen de la cartera está incompleto") },
+        onFailure = { PortfolioSummaryResult.Error(it.message ?: "El resumen de las inversiones está incompleto") },
     )
+
+    private fun JSONObject.portfolios(whole: PortfolioSummary, wholeSeries: JSONObject?): List<Portfolio> {
+        val array = optJSONArray("carteras") ?: return emptyList()
+        val catalog = whole.products.associateBy(PortfolioProduct::id)
+        return List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            val value = item.moneyMinor("valor")
+            val productsJson = item.getJSONArray("productos")
+            val products = List(productsJson.length()) { position ->
+                val part = productsJson.getJSONObject(position)
+                val partValue = part.moneyMinor("valor")
+                val contributed = part.nullableMoneyMinor("aportado") ?: 0L
+                val gain = part.nullableMoneyMinor("ganancia") ?: 0L
+                catalog.getValue(part.getString("id")).copy(
+                    valueMinor = partValue, contributedMinor = contributed, gainMinor = gain,
+                    returnRate = if (contributed > 0L) weight(gain, contributed) else BigDecimal.ZERO,
+                    irr = null, units = part.decimal("unidades"), weight = weight(partValue, value),
+                )
+            }
+            val classesJson = item.getJSONArray("porClase")
+            val classes = List(classesJson.length()) { position ->
+                val part = classesJson.getJSONObject(position)
+                val classValue = part.moneyMinor("valor")
+                PortfolioClass(part.getString("clase"), classValue, weight(classValue, value))
+            }.filter { it.valueMinor != 0L }.sortedByDescending(PortfolioClass::valueMinor)
+            val series = item.optJSONObject("serie")
+            Portfolio(
+                item.getString("nombre"),
+                whole.copy(
+                    total = PortfolioTotal(
+                        value, item.nullableMoneyMinor("aportado") ?: 0L, item.nullableMoneyMinor("ganancia") ?: 0L,
+                        item.nullableDecimal("rentabilidad") ?: BigDecimal.ZERO, item.nullableDecimal("tir"),
+                        item.moneyMinor("realizado"),
+                    ),
+                    classes = classes, products = products,
+                    history = series?.validHistory(series.optJSONArray("fechas") ?: wholeSeries?.optJSONArray("fechas"))
+                        ?.dropWhile { it.investmentMinor == 0L }, // Antes de la primera compra no hay curva.
+                ),
+            )
+        }
+    }
 
     internal fun weight(value: Long, total: Long): BigDecimal = if (total == 0L) BigDecimal.ZERO else
         BigDecimal.valueOf(value).divide(BigDecimal.valueOf(total), 10, RoundingMode.HALF_EVEN)
@@ -95,8 +147,10 @@ object PortfolioSummaryParser {
     private fun JSONObject.decimal(name: String) = BigDecimal(get(name).toString())
     private fun JSONObject.nullableDecimal(name: String): BigDecimal? = if (!has(name) || isNull(name)) null else decimal(name)
 
-    private fun JSONObject.validHistory(): List<PortfolioHistoryPoint>? {
-        val dates = optJSONArray("fechas") ?: return null
+    private fun JSONObject.nullableMoneyMinor(name: String): Long? = nullableDecimal(name)?.let { MoneyMath.toMinor(it, "EUR") }
+
+    private fun JSONObject.validHistory(dates: JSONArray? = optJSONArray("fechas")): List<PortfolioHistoryPoint>? {
+        if (dates == null) return null
         val investments = optJSONArray("inversion") ?: return null
         if (dates.length() == 0 || dates.length() != investments.length()) return null
         return runCatching {

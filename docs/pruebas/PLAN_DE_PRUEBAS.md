@@ -3,8 +3,9 @@
 Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo ya probado se quita. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones actuales:**
-- **App:** publicada, v1.17.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.17.0). En GitHub Releases, v1.20.1 como versión de prueba, ya verificada (2026-12-23) y sin fusionar en `main`.
-- **Rumbo:** rama `main` de `JavierBerenguer/Rumbo-Patrimonio`, en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Tras actualizarlo, reinícialo con `Iniciar.bat`.
+- **App:** v1.22.0, versión de prueba (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.22.0), aún sin fusionar en `main`. La última verificada es la v1.20.1.
+- **Web:** `main`, ya puesta en `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Ciérrala y ábrela con `Iniciar.bat`.
+- **Por dónde empezar:** AG, AH y AI (aspecto nuevo de la app) y AE13 a AE19 (aspecto nuevo de la web).
 
 *El 02/11 Claude y Codex pasaron lo que no escribe en la nube (informes T-113 del escritorio y T-114 del móvil) y se quitó lo comprobado. Lo que queda escribe en la nube, necesita notificaciones reales de TR o tus datos reales en el móvil.*
 
@@ -13,8 +14,8 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 ## A. Rumbo en modo nube (escritorio)
 - [ ] A4. *(opcional)* **Sin internet**, Rumbo abre en **solo lectura** con un aviso, y al guardar dice «Sin conexión con la nube». Si Supabase *rechaza* un cambio, el mensaje dice el motivo: «La nube ha rechazado los cambios (…)».
 
-## C. Cartera y liquidez
-- [ ] C4. **Compra desde el móvil:** Cartera › **+**. Elige producto, importe, sin unidades y la cuenta de liquidez.
+## C. Inversiones y liquidez
+- [ ] C4. **Compra desde el móvil:** Inversiones › **+**. Elige producto, importe, sin unidades y la cuenta de liquidez.
   - Aparece en el detalle y como apunte de la cuenta, que baja.
   - En Rumbo aparece con **unidades estimadas**.
 - [ ] C5. Edita y borra esa compra desde el móvil. El saldo vuelve a su valor y en Rumbo desaparece.
@@ -22,7 +23,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 ## D. Compras desde notificaciones (v1.3.0)
 *Requisito:* sesión iniciada en Sincronización y al menos un producto creado en Rumbo.
 - [ ] D1. Cuando llegue una notificación de compra (por ejemplo, de un plan de ahorro de TR), ve a Automatización › Pendientes › **Enseñar**. En **Destino** elige **Compra de inversión** y el **producto**. La vista previa dice «Se registrará una compra de X € en <producto>».
-- [ ] D2. Al guardar se crea la compra en la Cartera y, si la app tiene una cuenta EUR asociada, también el apunte de liquidez.
+- [ ] D2. Al guardar se crea la compra en Inversiones y, si la app tiene una cuenta EUR asociada, también el apunte de liquidez.
 - [ ] D3. La siguiente notificación igual crea la compra sola.
 - [ ] D4. En Rumbo aparece con **unidades estimadas**.
 - [ ] D5. *(caso límite)* Con la sesión cerrada, la notificación queda pendiente. Al volver a entrar y sincronizar, se crea la compra.
@@ -39,7 +40,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
   - **Configuración:** en la cuenta TR, «Redondeo de la tarjeta» = x2. En la estructura de tus pagos con tarjeta de TR, marca «Genera redondeo».
   - **Tras un pago con tarjeta de 17,80 €:**
     - Cuentas muestra «Redondeo pendiente: −0,40 €» y el saldo baja 0,40 €;
-    - también lo reflejan el «Saldo actual» de Movimientos y el Efectivo de Inicio;
+    - también lo reflejan el «Saldo actual» de Apuntes y el Efectivo de Inicio;
     - las estadísticas y los presupuestos no cambian;
     - en el escritorio, el saldo de TR no baja.
   - **Cuando llegue la notificación de TR de la inversión del redondeo:** enséñala con destino «Compra de inversión» y marca «Es la inversión del redondeo».
@@ -50,28 +51,28 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
   - Con los datos actuales, Cuentas y el Efectivo de Inicio muestran «Redondeo pendiente: −8,88 €» (antes −2,88 €), igual que la app de TR.
 
 ## G. Inicio
-- [ ] G3. *(v1.12.3)* **Operativa del mes:** en un mes con más gastos que ingresos, el **Ahorro** sale en negativo (con «−»). Con ingresos y gastos normales, ya se comprobó en el emulador que todo coincide con Movimientos.
+- [ ] G3. *(v1.12.3)* **Operativa del mes:** en un mes con más gastos que ingresos, el **Ahorro** sale en negativo (con «−»). Con ingresos y gastos normales, ya se comprobó en el emulador que todo coincide con Apuntes.
 
-## H. Panel completo de Rumbo en Cartera
+## H. Panel completo de Rumbo en Inversiones
 - [ ] H5. Un enlace externo del panel se abre en el navegador, no dentro de la app.
 
-## L. Movimientos de inversión integrados (v1.11.0, fichas T-097 a T-104)
+## L. Operaciones de inversión integradas (v1.11.0, fichas T-097 a T-104)
 **Categorías (T-097)**
-- [ ] L2. **Movimientos › Filtros › Categoría › Inversiones:** salen los movimientos de inversión (compras, dividendos…) junto a los apuntes de Inversiones. Con «Dividendo», solo los dividendos.
-- [ ] L3. Al buscar «Dividendo» en Movimientos salen los dividendos. Su icono y su color son los de la categoría.
+- [ ] L2. **Apuntes › Filtros › Categoría › Inversiones:** salen las operaciones de inversión (compras, dividendos…) junto a los apuntes de Inversiones. Con «Dividendo», solo los dividendos.
+- [ ] L3. Al buscar «Dividendo» en Apuntes salen los dividendos. Su icono y su color son los de la categoría.
 
 **Totales e Inicio (T-098)**
 - [ ] L6. Un dividendo con cuenta suma en ingresos y una comisión con cuenta, en gastos. Una compra no cambia ni ingresos ni gastos.
-- [ ] L7. La tarjeta del mes en **Inicio** muestra «Invertido este mes» (compras − ventas), o «Desinvertido» si vendiste más. El saldo de la cuenta es el mismo de antes.
+- [ ] L7. La tarjeta del mes en **Inicio** muestra por separado «Invertido» para compras, «Retirado» para ventas y «Rendimientos» para dividendos ejecutados. Omite las líneas con importe cero. El saldo de la cuenta es el mismo de antes.
 - [ ] L8. Un presupuesto de Inversiones › Comisión cuenta las comisiones de inversión.
 
 **Crear y editar desde el móvil (T-099)**
-- [ ] L9. **Movimientos › Nuevo apunte:** hay una cuarta pestaña, **«Inversión»**, y debajo Compra · Venta · Dividendo · Comisión. Sin cuenta de liquidez no deja guardar.
+- [ ] L9. **Apuntes › Nuevo apunte:** hay una cuarta pestaña, **«Inversión»**, y debajo Compra · Venta · Dividendo · Comisión. Sin cuenta de liquidez no deja guardar.
 - [ ] L10. **Equito:** registra en el móvil un dividendo de «Equito (Real Estate)» en «Equito Cash». Comprueba que:
   - sube el saldo de Equito Cash;
   - sale en Movimientos;
   - en el escritorio aparece en **Mis datos › Movimientos** al recargar la página (más de 30 s después).
-- [ ] L11. **Venta:** «Todas» rellena las participaciones que tenías ese día. Si pones más, no deja guardar y explica cuántas tenías.
+- [ ] L11. **Venta:** «Todas» rellena las unidades que tenías ese día. Si pones más, no deja guardar y explica cuántas tenías.
 - [ ] L12. Edita en el móvil un movimiento creado en el escritorio (por ejemplo, la nota): el cambio llega al escritorio y el movimiento sigue siendo «del escritorio».
 - [ ] L13. Borra un movimiento de inversión desde la lista de Movimientos: pide confirmación y desaparece también del escritorio.
 
@@ -134,14 +135,15 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] U1. **Mis datos › Saldos y valores › Apollo › + Anotar:** fecha nueva (p. ej. 01/03/2026), valor y aportado. Se guarda sin el aviso «Las cuentas publicadas por el móvil son de solo lectura…» y aparece en la tabla y en la curva de Apollo.
 - [ ] U2. «Anotar todos de una vez» con dos o más productos manuales también guarda sin el aviso.
 
-## V. Enviar el extracto de Neverless desde el móvil (T-122 escritorio y T-123 app, 13/11)
-*Requisitos:* migración de Storage ya aplicada (13/11); reiniciar el escritorio con `Iniciar.bat`; app **v1.13.0**; sesión de sincronización activa.
-- [ ] V1. **Más › Enviar extracto de Neverless:** la entrada está justo debajo de Importar/Exportar. Al entrar dice «No hay ningún extracto pendiente».
-- [ ] V2. Elige un archivo que no sea de Neverless (p. ej. el CSV de TR): dice «Este archivo no parece un extracto de Neverless» y no sube nada.
-- [ ] V3. Elige el CSV de Neverless: «Extracto enviado…» y el estado pasa a «pendiente de importar, enviado el <fecha y hora>».
-- [ ] V4. Envía otro (o el mismo) con uno pendiente: pide confirmación para sustituirlo. En Supabase › Storage › `importaciones` solo hay un `neverless.csv`.
-- [ ] V5. *(T-124)* Reinicia el escritorio con `Iniciar.bat` (el extracto del 13/11 sigue pendiente): abajo a la derecha aparece unos segundos «Neverless actualizado desde el móvil: 0 nuevos · 154 ya estaban · 0 saldos» y desaparece solo (también se puede cerrar con ×). Al recargar, no se repite y la página carga sin quedarse en blanco.
-- [ ] V6. Vuelve a la pantalla del móvil: «No hay ningún extracto pendiente». En Storage ya no está el archivo.
+## V. Importar Neverless en el móvil (T-158, app v1.22.0)
+*Requisitos:* sesión de sincronización activa y conexión. Sustituye a «Enviar extracto de Neverless».
+- [ ] V1. **Más › Importar Neverless** está donde antes ponía «Enviar extracto de Neverless», que ya no aparece.
+- [ ] V2. Elige un archivo que no sea de Neverless (p. ej. el CSV de TR): dice «Este archivo no parece un extracto de Neverless» y no guarda nada.
+- [ ] V3. Elige el extracto que ya importaste: sale «Operaciones nuevas: 0» y todas como ya registradas.
+- [ ] V4. Elige un extracto más reciente: las operaciones y los saldos nuevos son los que esperas, y las unidades coinciden con la app de Neverless. Confirma.
+- [ ] V5. Vuelve a elegir ese mismo archivo: no hay nada nuevo que guardar.
+- [ ] V6. Sincroniza y abre la web: están las mismas operaciones, una sola vez, y el saldo de Neverless es el mismo. Al importar allí el mismo CSV salen 0 nuevas.
+- [ ] V7. Sin conexión: explica que no se pudo consultar la nube y no guarda nada.
 
 ## W. Multicuenta en notificaciones: cuenta conjunta de Trade Republic (T-126, 09/12)
 *Requisitos:* app **v1.14.0** (Room v25: la actualización conserva los datos); cuenta «Conjunta» creada con «Uso en app».
@@ -182,7 +184,7 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] Z6. En modo avión, entra en Copias: no salta ninguna ventana, solo la línea «Sin conexión…». Al pulsar «Reintentar comprobación» sí sale.
 - [ ] Z7. **Sincronización** en modo avión › Sincronizar: el error sale en una ventana.
 
-## AA. Cuentas visibles en Movimientos (T-131, 19/12)
+## AA. Cuentas visibles en Apuntes (T-131, 19/12)
 *Requisitos:* app **v1.17.0**.
 - [ ] AA1. El botón central de Movimientos (antes una calculadora) abre «Cuentas visibles», con «Todas las cuentas» y tus cuentas. Ya no hay modos de cálculo.
 - [ ] AA2. Desmarca «Todas», marca solo la común: la lista y el «Saldo del día» muestran solo lo suyo, el saldo de la tarjeta verde **no cambia** y el icono sale en color. Marca también Trade Republic: se ven las dos.
@@ -193,6 +195,74 @@ Este documento lo mantiene Claude y solo recoge lo que **queda por probar**: lo 
 - [ ] AA7. En un mes pasado, la tarjeta muestra el saldo al cierre de ese mes, como antes.
 
 ---
+
+## AC. Cuadre de cifras en el móvil (T-145)
+*Requisito:* app **v1.21.0**.
+- [ ] AC1. Archiva una cuenta en euros con saldo: aparece el aviso con el importe y desaparece de patrimonio, Cuentas y saldo de Movimientos. Su apunte histórico sigue en la lista.
+- [ ] AC2. Abre un producto con valor y aportado desconocido: Inversiones y detalle muestran «Sin dato de aportado»; en el detalle, Aportado muestra «Sin dato».
+- [ ] AC3. Registra una compra, una venta y un dividendo ejecutados en el mes. Inicio muestra Invertido, Retirado y Rendimientos por separado. Sin movimientos, no muestra esas líneas.
+- [ ] AC4. En una cuenta con 50 % de patrimonio, comprueba que Rendimientos coincide con el dividendo ponderado que figura en Ingresos.
+
+## AD. Nombres unificados (T-147)
+*Requisito:* app **v1.21.0**.
+- [ ] AD1. Comprobar que la pestaña principal muestra «Apuntes» y la pestaña de productos muestra «Inversiones».
+- [ ] AD2. Comprobar que gastos e ingresos se presentan como apuntes, y compras, ventas, dividendos y comisiones de productos como operaciones; confirmar que los formularios dicen «Nuevo gasto», «Editar gasto», «Nuevo ingreso» y «Editar ingreso».
+- [ ] AD3. Comprobar «Patrimonio total», «Liquidez disponible», «Órdenes permanentes», «Divisa» y «Unidades» en sus pantallas y mensajes.
+- [ ] AD4. Con la letra del teléfono en grande, comprueba que «Inversiones» y «Apuntes» caben en la barra inferior.
+
+## AE. Web: menú de tres áreas, Día a día y nombres (T-148, T-150, T-152 y T-153, 23/12)
+*Requisito:* cierra la web y ábrela otra vez con `Iniciar.bat`, con conexión. «Mis datos» ya no existe: donde este plan diga **Mis datos › Movimientos**, ahora es **Inversiones › Operaciones**; **Saldos y valores** es **Patrimonio › Inmuebles, deudas y otros**; **Importar** y **Copias** están en **General**.
+- [ ] AE1. Recorre el menú: encuentras todo lo que usabas y las cifras son las de antes.
+- [ ] AE2. En **Inversiones › Operaciones** pulsa F5: sigue en Operaciones.
+- [ ] AE3. **Día a día › Resumen del mes**, en un mes ya cerrado: Ingresos, Gastos y Ahorro son los del móvil.
+- [ ] AE4. Crea un apunte en el móvil y sincroniza. En la web, pasado un minuto, vuelve a entrar en **Apuntes**: aparece.
+- [ ] AE5. En **Apuntes**, busca una palabra y filtra por cuenta y por categoría. Abre un grupo: se ven sus apuntes.
+- [ ] AE6. Crea un presupuesto en el móvil y sincroniza: sale en **Día a día › Presupuestos** con el mismo gastado que en la lista del móvil.
+- [ ] AE7. **Día a día › Categorías**: crea una categoría y cambia el nombre y el color de otra. Tras sincronizar, el móvil enseña lo mismo.
+- [ ] AE8. **Día a día › Presupuestos**: crea uno, cambia su límite, duplícalo y archívalo. Tras sincronizar, el móvil enseña lo mismo.
+- [ ] AE9. Abre un presupuesto en la web, cámbialo en el móvil y sincroniza. Al guardar en la web avisa de que ha cambiado y no pisa lo del móvil.
+- [ ] AE10. **Categorías**: cambia entre Gastos e Ingresos, elige una en la lista y otra en la gráfica, y abre sus apuntes. Las cifras son las de Resumen del mes.
+- [ ] AE11. **Presupuestos › Movimientos incluidos**: cada uno sale con su icono y su categoría, y entre todos dan lo gastado.
+- [ ] AE12. En **Apuntes** y en los formularios, los desplegables se abren todos igual y encuentras una categoría escribiendo parte del nombre.
+- [ ] AE13. Recorre la web en claro y en oscuro (botón **Tema**): todo se lee bien y las cifras son las de antes.
+- [ ] AE14. Abre la web en el móvil: nada se sale de la pantalla y los botones se pulsan sin dificultad.
+- [ ] AE15. **Copias y exportar › Descargar la web**: el archivo se abre con los colores nuevos.
+- [ ] AE16. **Inversiones › Cartera** (T-162): las pestañas son Todas, Trade Republic, Neverless y Equito. Al cambiar, cambian el valor, la curva, la composición y las posiciones; las tres suman lo de Todas.
+- [ ] AE17. **Cartera › Comparar**: tu rentabilidad junto a la del MSCI World, con los puntos de diferencia, en varios periodos.
+- [ ] AE18. **Cartera › Composición y Posiciones**: cuadrados y anillo, Productos y Tipos, ordenar, buscar y **Exportar** (el archivo se abre bien en Excel).
+- [ ] AE19. Abre un producto y pulsa **atrás** en el navegador: vuelves a la lista tal como estaba. Desde el menú **⋮** puedes añadirle una operación o editarlo.
+
+## AF. Presupuestos en neto y selector de categorías (T-154, app v1.22.0)
+
+- [ ] AF1. Presupuesto de una categoría con un gasto y un ingreso en el mes (por ejemplo, estudios): lo gastado es el gasto menos el ingreso, y es la misma cifra en la lista, en el detalle y en la web.
+- [ ] AF2. Presupuesto con solo **Inversiones › Compra**: suma tus compras del mes.
+- [ ] AF3. En el detalle, «Movimientos incluidos» enseña el icono y la categoría de cada uno, del más reciente al más antiguo.
+- [ ] AF4. Al elegir categorías, marca una principal entera, quita una subcategoría y busca otra. Con el teclado abierto, los botones quedan pegados a él, sin hueco.
+- [ ] AF5. **Duplicar** abre el formulario con la copia; no se crea hasta que guardas.
+
+## AG. Aspecto nuevo de la app: Inicio e Inversiones (T-160, app v1.22.0)
+
+- [ ] AG1. Recorre **Inicio** e **Inversiones** en claro y en oscuro (Más › Ajustes): todo se lee bien y las cifras son las de antes.
+- [ ] AG2. En los gráficos de evolución, pulsa y arrastra: sale el importe de cada fecha. El eje ya no empieza en cero, para que se note la evolución.
+- [ ] AG3. **Inversiones › Composición:** cambia entre cuadrados y anillo, y entre Productos y Tipos. Al pulsar un cuadrado salen su importe y su porcentaje.
+- [ ] AG4. Pulsa el **ojo** en Inicio: no queda ningún importe a la vista.
+- [ ] AG5. Abre un formulario de apunte y uno de operación: los selectores (Gasto, Ingreso… y Compra, Venta…) se ven enteros y marcan la opción elegida.
+- [ ] AG6. Con la letra del teléfono en grande, ninguna cifra sale cortada.
+
+## AH. Aspecto nuevo de la app: Presupuestos e importar (T-161, app v1.22.0)
+
+- [ ] AH1. **Presupuesto**, en claro y en oscuro: la lista y el detalle se leen bien, y lo gastado y el límite son los de antes.
+- [ ] AH2. En el detalle, «Meses anteriores» enseña cada periodo, y con muchos movimientos **Ver más** los va añadiendo.
+- [ ] AH3. **Importar Trade Republic** e **Importar Neverless**: antes de guardar ves cuántas operaciones son nuevas, cuáles ya estaban y cuáles se omiten y por qué.
+- [ ] AH4. Con los importes ocultos (el **ojo** de Inicio), en esas pantallas tampoco sale ninguno.
+
+## AI. Carteras, importar y exportar en Inversiones (T-163, app v1.22.0)
+*Requisito:* abre antes la web nueva una vez, con conexión, y luego sincroniza el móvil: las carteras las publica la web.
+
+- [ ] AI1. En **Inversiones** aparecen Todas, Trade Republic, Neverless y Equito. Al elegir una cambian el valor, la curva, la TIR, la composición y las posiciones, con las mismas cifras que la web.
+- [ ] AI2. Cada producto tiene el mismo color en todas las pestañas.
+- [ ] AI3. En **Posiciones**, el botón de importar abre Trade Republic o Neverless.
+- [ ] AI4. En **Posiciones**, el de exportar guarda un archivo con lo que estás viendo; se abre bien en Excel.
 
 ## Resultados y problemas encontrados
 *(Escribe aquí lo que falle; Claude lo convierte en fichas de corrección. Lo ya corregido se quita.)*

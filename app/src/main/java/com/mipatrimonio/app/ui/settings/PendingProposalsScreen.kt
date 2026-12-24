@@ -44,7 +44,7 @@ import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.MoneyColors
 import com.mipatrimonio.app.ui.common.MoneyText
-import com.mipatrimonio.app.ui.common.SectionCard
+import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
 import java.time.Instant
 import java.time.ZoneId

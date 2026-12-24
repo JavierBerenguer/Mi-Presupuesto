@@ -76,6 +76,29 @@ class BudgetRepositoryTest {
         assertEquals("Ingresos", repository.categories.first().single().name)
     }
 
+    @Test fun `hija archivada heredada de raiz completa se conserva al hacerla parcial`() = runTest {
+        repository.saveCategory(Category("root", "Raíz", null, 1, false))
+        repository.saveCategory(Category("child", "Hija", "root", 1, false))
+        repository.saveBudget(budget(listOf(BudgetCategoryRule("root", true))))
+        repository.saveCategory(Category("child", "Hija", "root", 1, true))
+        val partial = listOf(BudgetCategoryRule("root", false), BudgetCategoryRule("child", false))
+        repository.saveBudget(budget(partial))
+        assertEquals(partial.toSet(), repository.budgets.first().single().categoryRules.toSet())
+    }
+
+    @Test fun `hija archivada nueva se rechaza si su raiz estaba sin subcategorias o es otra`() = runTest {
+        repository.saveCategory(Category("root", "Raíz", null, 1, false))
+        repository.saveCategory(Category("full", "Completa", null, 1, false))
+        repository.saveCategory(Category("child", "Hija", "root", 1, true))
+        val rules = listOf(BudgetCategoryRule("root", false), BudgetCategoryRule("full", true))
+        repository.saveBudget(budget(rules))
+        val failure = runCatching {
+            repository.saveBudget(budget(rules + BudgetCategoryRule("child", false)))
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals(rules.toSet(), repository.budgets.first().single().categoryRules.toSet())
+    }
+
     private fun category(id: String, archived: Boolean = false) =
         Category(id, id, null, 1, archived)
     private fun budget(rules: List<BudgetCategoryRule>) = Budget(

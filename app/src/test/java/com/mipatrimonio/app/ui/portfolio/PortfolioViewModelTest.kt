@@ -1,13 +1,18 @@
 package com.mipatrimonio.app.ui.portfolio
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.export.CsvExportFileAccess
+import com.mipatrimonio.app.data.sync.Portfolio
 import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
+import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
+import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import java.math.BigDecimal
@@ -55,6 +60,52 @@ class PortfolioViewModelTest {
         assertEquals(PortfolioStatus.READY, PortfolioViewModel(ready, ledger).uiState.first { !it.loading }.status)
     }
 
+    @Test fun `elegir una cartera cambia lo que se ve y vuelve a todas si desaparece`() = runTest {
+        val base = (PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success).summary
+        val today = LocalDate.of(2026, 12, 23)
+        val part = base.copy(total = base.total.copy(valueMinor = 40), history = listOf(PortfolioHistoryPoint(today, 40)))
+        val gateway = FakeGateway(true).apply { summary.value = PortfolioSummaryResult.Success(base.copy(portfolios = listOf(Portfolio("Equito", part)))) }
+        val viewModel = PortfolioViewModel(gateway, ledger, today = { today })
+        val all = viewModel.uiState.first { !it.loading }
+        assertEquals(100L, all.shown?.total?.valueMinor)
+        viewModel.selectPortfolio("Equito")
+        val chosen = viewModel.uiState.first { it.portfolio == "Equito" }
+        assertEquals(40L, chosen.shown?.total?.valueMinor)
+        assertEquals(40L, chosen.evolution.last().totalMinor)
+        assertEquals(100L, chosen.summary?.total?.valueMinor)
+        gateway.summary.value = PortfolioSummaryResult.Success(base)
+        val gone = viewModel.uiState.first { it.summary?.portfolios?.isEmpty() == true }
+        assertEquals(null, gone.portfolio)
+        assertEquals(100L, gone.shown?.total?.valueMinor)
+    }
+
+    @Test fun `exportar guarda lo que se ve y avisa si falla`() = runTest {
+        val base = (PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success).summary
+        val part = base.copy(products = base.products.map { it.copy(units = BigDecimal("0.5")) })
+        val gateway = FakeGateway(true).apply { summary.value = PortfolioSummaryResult.Success(base.copy(portfolios = listOf(Portfolio("Equito", part)))) }
+        var written: String? = null
+        val results = mutableListOf<Boolean>()
+        val viewModel = PortfolioViewModel(gateway, ledger, files = object : CsvExportFileAccess {
+            override suspend fun write(uri: Uri, bytes: ByteArray) { written = bytes.decodeToString() }
+        })
+        // Sin esperar a la pantalla: es lo que ocurre si Android recrea la app con el selector abierto.
+        results += export(viewModel, null)
+        assertTrue(written.orEmpty().contains("\"Fondo\";\"fondo\";\"Equito\";1;"))
+        results += export(viewModel, "Equito")
+        assertTrue(written.orEmpty().contains("\"Fondo\";\"fondo\";\"Equito\";0,5;"))
+        val failing = PortfolioViewModel(gateway, ledger, files = object : CsvExportFileAccess {
+            override suspend fun write(uri: Uri, bytes: ByteArray) = throw IllegalStateException("sin espacio")
+        })
+        results += export(failing, null)
+        assertEquals(listOf(true, true, false), results)
+    }
+
+    private suspend fun export(viewModel: PortfolioViewModel, portfolio: String?): Boolean {
+        val saved = CompletableDeferred<Boolean>()
+        viewModel.exportPositions(Uri.EMPTY, portfolio) { saved.complete(it) }
+        return saved.await()
+    }
+
     @Test fun `guardar compra llama al gateway con los datos validados`() = runTest {
         val gateway = FakeGateway(true)
         gateway.products.value = listOf(PRODUCT)
@@ -84,6 +135,25 @@ class PortfolioViewModelTest {
         val state = viewModel.uiState.first { !it.syncing && it.prices.failedProducts == 2 }
         assertEquals(2, state.prices.failedProducts)
         assertEquals(1, gateway.priceCalls)
+    }
+
+    @Test fun `seleccionar periodo actualiza la evolucion del resumen`() = runTest {
+        val today = LocalDate.of(2026, 12, 23)
+        val history = listOf(
+            PortfolioHistoryPoint(LocalDate.of(2026, 9, 20), 10_000L),
+            PortfolioHistoryPoint(LocalDate.of(2026, 12, 10), 12_000L),
+        )
+        val parsed = PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success
+        val gateway = FakeGateway(true).apply {
+            summary.value = PortfolioSummaryResult.Success(parsed.summary.copy(history = history))
+        }
+        val viewModel = PortfolioViewModel(gateway, ledger, today = { today })
+        val annual = viewModel.uiState.first { !it.loading && it.period == Period.ANIO }
+        assertEquals(4, annual.evolution.size)
+        viewModel.selectPeriod(Period.TRES_MESES)
+        val quarter = viewModel.uiState.first { !it.loading && it.period == Period.TRES_MESES }
+        assertEquals(3, quarter.evolution.size)
+        assertEquals(12_000L, quarter.evolution.last().totalMinor)
     }
 
     private class FakeGateway(private val session: Boolean) : PortfolioGateway {

@@ -12,12 +12,12 @@
       }
     ],
     "desde": "2026-12-01",
-    "gastado_minor": 11000,
+    "gastado_minor": 5500,
     "hasta": "2026-12-31",
     "id": "83000000-0000-0000-0000-000000000001",
     "nivel": "NORMAL",
     "nombre": "Casa y suministros",
-    "porcentaje": 22,
-    "restante_minor": 39000
+    "porcentaje": 11,
+    "restante_minor": 44500
   }
 ]
