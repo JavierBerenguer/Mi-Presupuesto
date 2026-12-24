@@ -159,10 +159,10 @@ class PortfolioViewModelTest {
         }
         val viewModel = PortfolioViewModel(gateway, ledger, settingsRule.repository, today = { today })
         val annual = viewModel.uiState.first { !it.loading && it.period == PortfolioPeriod.ANIO }
-        assertEquals(2, annual.evolution.size)
+        assertEquals(101, annual.evolution.size)
         viewModel.selectPeriod(PortfolioPeriod.TRES_MESES)
         val quarter = viewModel.uiState.first { !it.loading && it.period == PortfolioPeriod.TRES_MESES }
-        assertEquals(1, quarter.evolution.size)
+        assertEquals(92, quarter.evolution.size)
         assertEquals(12_000L, quarter.evolution.last().totalMinor)
     }
 

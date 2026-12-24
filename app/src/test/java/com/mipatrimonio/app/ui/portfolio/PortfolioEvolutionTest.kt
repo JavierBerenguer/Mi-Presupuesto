@@ -31,6 +31,16 @@ class PortfolioEvolutionTest {
     }
 
     @Test
+    fun `con precios del movil la semana cuenta desde la ultima publicacion y rellena los dias que faltan`() {
+        val published = LocalDate.of(2026, 12, 10)
+        val history = (0L..20L).map { PortfolioHistoryPoint(published.minusDays(it), 100_00L) } +
+            PortfolioHistoryPoint(today, 120_00L)
+        val week = buildPortfolioEvolution(history, PortfolioPeriod.SEMANA, today, published)
+        assertEquals((0L..20L).map { LocalDate.of(2026, 12, 3).plusDays(it) }, week.map { it.date })
+        assertEquals(listOf(100_00L, 120_00L), week.takeLast(2).map { it.totalMinor })
+    }
+
+    @Test
     fun `la curva empieza en la primera compra`() {
         val history = listOf(0L, 0L, 50_00L, 0L).mapIndexed { day, value ->
             PortfolioHistoryPoint(LocalDate.of(2026, 12, 1 + day), value)

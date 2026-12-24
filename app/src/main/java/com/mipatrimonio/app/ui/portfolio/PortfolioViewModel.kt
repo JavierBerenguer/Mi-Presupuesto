@@ -22,6 +22,7 @@ import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
 import com.mipatrimonio.app.domain.usecase.NetWorthPoint
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -90,15 +91,22 @@ private data class PortfolioLocalState(
     val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: PortfolioPeriod, val portfolio: String?,
 )
 
+/** El periodo se cuenta desde [published], la última fecha de la web, igual que la rentabilidad. */
 internal fun buildPortfolioEvolution(
     history: List<PortfolioHistoryPoint>?,
     period: PortfolioPeriod,
     today: LocalDate,
+    published: LocalDate? = null,
 ): List<NetWorthPoint> {
     val ordered = history.orEmpty().filter { !it.date.isAfter(today) }.sortedBy { it.date }
         .dropWhile { it.investmentMinor == 0L }
-    val start = period.start(ordered.lastOrNull()?.date ?: return emptyList())
-    return ordered.filter { it.date >= start }.map { NetWorthPoint(it.date, it.investmentMinor) }
+    val last = ordered.lastOrNull() ?: return emptyList()
+    val start = period.start(published ?: last.date)
+    // Entre la última publicación de la web y los precios del móvil se mantiene el último valor.
+    val daily = ordered.zipWithNext().flatMap { (point, next) ->
+        (0L until ChronoUnit.DAYS.between(point.date, next.date)).map { point.copy(date = point.date.plusDays(it)) }
+    } + last
+    return daily.filter { it.date >= start }.map { NetWorthPoint(it.date, it.investmentMinor) }
 }
 
 data class PurchaseValues(
@@ -191,7 +199,9 @@ class PortfolioViewModel(
             error = local.error ?: (parsed as? PortfolioSummaryResult.Error)?.message,
             prices = local.prices,
             period = local.period,
-            evolution = buildPortfolioEvolution(summary?.portfolio(selectedPortfolio)?.history, local.period, date),
+            evolution = summary?.portfolio(selectedPortfolio)?.let {
+                buildPortfolioEvolution(it.history, local.period, date, it.comparison?.dates?.last())
+            }.orEmpty(),
             portfolio = selectedPortfolio,
             hideAmounts = values[7] as Boolean,
             originalNotifications = notificationRecords.mapNotNull { record ->
