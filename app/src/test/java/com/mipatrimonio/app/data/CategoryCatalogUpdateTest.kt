@@ -50,7 +50,7 @@ class CategoryCatalogUpdateTest {
         ledger.updateDefaultCategoryCatalogIfNeeded(settingsRule.repository)
 
         val categories = ledger.categories.first()
-        assertEquals(DefaultCategories.all.toSet(), categories.toSet())
+        assertEquals(DefaultCategories.all.mapIndexed { i, category -> category.copy(sortOrder = i) }.toSet(), categories.toSet())
         assertTrue(categories.none { it.id in DefaultCategories.legacyIds })
         assertTrue(categories.all { it.icon != null })
         assertEquals(3, settingsRule.repository.settings.first().categoryCatalogVersion)

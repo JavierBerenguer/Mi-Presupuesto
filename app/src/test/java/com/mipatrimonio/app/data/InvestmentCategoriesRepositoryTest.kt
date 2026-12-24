@@ -43,6 +43,7 @@ class InvestmentCategoriesRepositoryTest {
 
         val marked = ledger.categories.first().associateBy { it.investmentKind }
         assertEquals("singular", marked[InvestmentKind.COMISION]?.id)
+        assertEquals(2, marked[InvestmentKind.COMISION]?.sortOrder)
         assertEquals("plural", ledger.categories.first().single { it.id == "plural" }.id)
     }
 
@@ -63,6 +64,7 @@ class InvestmentCategoriesRepositoryTest {
 
         val categories = ledger.categories.first()
         assertEquals(InvestmentKind.COMPRA, categories.single { it.id == "mp-inversiones-inv-compra" }.investmentKind)
+        assertEquals(2, categories.single { it.id == "mp-inversiones-inv-compra" }.sortOrder)
         assertEquals(null, categories.single { it.id == "old" }.investmentKind)
     }
 

@@ -103,6 +103,44 @@ class CategoriesViewModelTest {
     }
 
     @Test
+    fun `ordenar por nombre y mover solo cambian el borrador hasta guardar`() = runTest {
+        ledger.saveCategory(category("B"))
+        ledger.saveCategory(category("a"))
+        val viewModel = readyViewModel()
+        val before = db.categoryDao().getAllLive()
+
+        viewModel.openOrder(null)
+        viewModel.sortOrderByName()
+        val sorted = viewModel.uiState.first { it.order?.categories?.firstOrNull()?.id == "a" }.order!!
+        assertEquals(listOf("a", "B"), sorted.categories.map { it.id })
+        assertEquals(before, db.categoryDao().getAllLive())
+        viewModel.dismissOrder()
+        assertEquals(before, db.categoryDao().getAllLive())
+
+        viewModel.openOrder(null)
+        repeat(2) { viewModel.moveInOrder("B", 1) }  // repetirlo no lo deshace
+        viewModel.saveOrder()
+        viewModel.uiState.first { it.order == null && it.categories.any { row -> row.id == "a" && row.sortOrder == 1 } }
+        assertEquals(mapOf("a" to 1, "B" to 2), db.categoryDao().getAllLive().associate { it.id to it.sortOrder })
+    }
+
+    @Test
+    fun `si cambian las hermanas se mantiene el dialogo con error`() = runTest {
+        ledger.saveCategory(category("a"))
+        ledger.saveCategory(category("b"))
+        val viewModel = readyViewModel()
+        viewModel.openOrder(null)
+
+        ledger.saveCategory(category("b", archived = true))
+        val before = db.categoryDao().getAllLive()
+        viewModel.saveOrder()
+
+        val order = viewModel.uiState.first { it.order?.error == CategoryOrderError.CHANGED }.order!!
+        assertFalse(order.isSaving)
+        assertEquals(before, db.categoryDao().getAllLive())
+    }
+
+    @Test
     fun `crear una subcategoria deja desplegada su categoria principal`() = runTest {
         val parent = category("parent")
         ledger.saveCategory(parent)

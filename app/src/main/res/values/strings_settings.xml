@@ -44,6 +44,15 @@
     <string name="aj_no_categories">No hay categorías.</string>
     <string name="aj_new_category">Nueva categoría</string>
     <string name="aj_search_categories">Buscar categorías</string>
+    <string name="aj_order_categories">Ordenar</string>
+    <string name="aj_order_categories_title">Ordenar categorías</string>
+    <string name="aj_order_subcategories">Ordenar subcategorías</string>
+    <string name="aj_order_categories_by_name">Por nombre</string>
+    <string name="aj_order_category_move">Mover %1$s</string>
+    <string name="aj_order_category_up">Subir</string>
+    <string name="aj_order_category_down">Bajar</string>
+    <string name="aj_order_categories_changed">Las categorías han cambiado. Vuelve a abrir esta pantalla.</string>
+    <string name="aj_order_categories_save_failed">No se ha podido guardar el orden. Inténtalo de nuevo.</string>
     <string name="aj_clear_category_search">Borrar búsqueda de categorías</string>
     <string name="aj_no_categories_found">No se han encontrado categorías.</string>
     <plurals name="aj_subcategory_count">
