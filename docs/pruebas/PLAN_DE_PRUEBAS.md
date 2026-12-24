@@ -3,7 +3,7 @@
 Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificaciones reales o tu opinión. Lo mantiene Claude. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones:**
-- **App:** v1.22.0, de prueba (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.22.0). La última verificada es la v1.20.1.
+- **App:** v1.23.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.23.0). La última verificada es la v1.20.1.
 - **Web:** la de `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Ciérrala y ábrela con `Iniciar.bat`.
 - **Antes de empezar:** abre la web una vez con conexión y luego sincroniza el móvil. Las carteras las publica la web.
 
@@ -29,6 +29,12 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 **Importar** (V, AH)
 - [ ] 1.11. **Importar Neverless** con un extracto nuevo: antes de guardar ves qué es nuevo y qué ya estaba. Al terminar, las unidades coinciden con las de la app de Neverless.
 - [ ] 1.12. **Importar Trade Republic** con un extracto nuevo: lo mismo.
+
+**Números** (nuevo en la 1.23.0)
+- [ ] 1.13. En cualquier pantalla, los importes salen como «1 234.56 €».
+- [ ] 1.14. Edita un apunte sin cambiar el importe: sigue igual. Escribe «12.5» en uno y «12,5» en otro: los dos valen 12.50 €.
+- [ ] 1.15. **Private equity:** al anotar una compra o una venta de Apollo o EQT, la app te pide las unidades.
+- [ ] 1.16. En **Inicio**, el aviso de notificaciones solo sale si hay estructuras o comercios sin definir.
 
 ## 2. App: notificaciones reales
 *Se prueban solas con el uso: marca cada una cuando te toque.*
@@ -62,6 +68,14 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 4.7. **Categorías y Presupuestos:** crea o cambia uno. Tras sincronizar, el móvil enseña lo mismo.
 - [ ] 4.8. Abre un presupuesto en la web, cámbialo en el móvil y sincroniza. Al guardar en la web avisa y no pisa lo del móvil.
 - [ ] 4.9. **Categorías:** elige una en la lista y otra en la gráfica, y abre sus apuntes.
+- [ ] 4.10. **Apuntes:** cambia uno en la web (título, categoría o importe). Tras sincronizar, el móvil lo enseña cambiado.
+
+**Patrimonio e Inversiones** (nuevo del 24/12)
+- [ ] 4.11. **Resumen › Evolución del patrimonio:** pasa por todas las opciones. Los selectores no se mueven y el texto sale debajo.
+- [ ] 4.12. **Fondo de emergencia:** al cambiarlo por meses, elige tu gasto medio «Sin invertir» o «Invirtiendo» y se rellena solo.
+- [ ] 4.13. **Composición y reparto:** elige cartera, región, país y sector; pulsa un cuadrado y mira qué productos lo forman. Mueve la próxima aportación y comprueba que el consejo te cuadra.
+- [ ] 4.14. **Private equity:** cambia el tipo de Apollo y EQT, y anota en Rendimientos los porcentajes mensuales de Trade Republic. El valor queda como el de su app.
+- [ ] 4.15. **Números:** los importes salen como «1 234.56 €», y «1.5» y «1,5» se entienden igual al escribir.
 
 ---
 
