@@ -22,7 +22,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 1.7. La ganancia de Inversiones «desde el inicio» es la misma que la de Inicio y la de la web.
 - [ ] 1.8. Con el ojo activado, Rentabilidad enseña solo porcentajes.
 - [ ] 1.9. Con la letra del teléfono en grande, ninguna cifra ni pestaña sale cortada.
-- [ ] 1.13. **Periodos** (en la próxima versión, no en la 1.24.0): Inversiones tiene 1S, 1M, 3M, 6M, Año, 1A y Máx, en Valor y en Rentabilidad.
+- [ ] 1.19. **Periodos** (en la próxima versión, no en la 1.24.0): Inversiones tiene 1S, 1M, 3M, 6M, Año, 1A y Máx, en Valor y en Rentabilidad.
 
 **Presupuestos** (AF, AH)
 - [ ] 1.10. Un presupuesto con un gasto y un ingreso en el mes (por ejemplo, estudios): lo gastado es la diferencia, y es la misma cifra en la lista, en el detalle y en la web.
