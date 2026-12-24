@@ -62,11 +62,12 @@ import com.mipatrimonio.app.ui.common.CategoryIconBadge
 internal fun CategoryOrderDialog(
     state: CategoryOrderState,
     allCategories: List<Category>,
-    onMove: (String, String) -> Unit,
+    onMove: (String, Int) -> Unit,
     onSortByName: () -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
     val editing = !state.isSaving && state.error != CategoryOrderError.CHANGED
     Dialog(
         onDismissRequest = onDismiss,
@@ -90,12 +91,12 @@ internal fun CategoryOrderDialog(
                         modifier = Modifier.padding(top = 16.dp),
                     )
                     state.parent?.let { Text(it.name, style = MaterialTheme.typography.bodyMedium) }
-                    TextButton(onClick = onSortByName, enabled = editing, modifier = Modifier.heightIn(min = 48.dp)) {
+                    TextButton(onClick = { onSortByName(); listState.requestScrollToItem(0) }, enabled = editing, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.aj_order_categories_by_name))
                     }
                     HorizontalDivider()
                     CategoryOrderList(
-                        state.categories, allCategories, editing, onMove, Modifier.weight(1f),
+                        listState, state.categories, allCategories, editing, onMove, Modifier.weight(1f),
                     )
                     HorizontalDivider()
                     if (state.isSaving) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -133,13 +134,13 @@ private data class CategoryDrag(val id: String, val top: Float)
 
 @Composable
 private fun CategoryOrderList(
+    listState: LazyListState,
     categories: List<Category>,
     allCategories: List<Category>,
     enabled: Boolean,
-    onMove: (String, String) -> Unit,
+    onMove: (String, Int) -> Unit,
     modifier: Modifier,
 ) {
-    val listState = rememberLazyListState()
     var drag by remember { mutableStateOf<CategoryDrag?>(null) }
     val latestCategories by rememberUpdatedState(categories)
     val latestMove by rememberUpdatedState(onMove)
@@ -147,17 +148,27 @@ private fun CategoryOrderList(
     val maxScroll = with(LocalDensity.current) { 12.dp.toPx() }
 
     // La lista sigue a su primera fila visible: al moverla, saltaría con ella.
-    fun move(id: String, target: String) {
-        val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
-        if (id == first || target == first) {
-            listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    fun keepScroll() =
+        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+
+    /** Subir o bajar un puesto sin perder de vista la fila. */
+    fun step(id: String, to: Int) {
+        val first = listState.firstVisibleItemIndex
+        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: to
+        when {
+            to <= first -> listState.requestScrollToItem(to)
+            to >= last -> listState.requestScrollToItem(first + 1, listState.firstVisibleItemScrollOffset)
+            else -> keepScroll()
         }
-        latestMove(id, target)
+        onMove(id, to)
     }
 
     fun movePastCenter(active: CategoryDrag) {
         val target = listState.dragTarget(active, latestCategories.indexOfFirst { it.id == active.id })
-        if (target != null) move(active.id, target)
+        if (target != null) {
+            keepScroll()
+            latestMove(active.id, target)
+        }
     }
 
     LaunchedEffect(drag?.id, enabled) {
@@ -210,12 +221,12 @@ private fun CategoryOrderList(
                     CategoryOrderHandle(
                         name = category.name,
                         enabled = enabled,
-                        onUp = categories.getOrNull(index - 1)?.let { previous ->
-                            { move(category.id, previous.id) }
-                        },
-                        onDown = categories.getOrNull(index + 1)?.let { next ->
-                            { move(category.id, next.id) }
-                        },
+                        onUp = if (index > 0) {
+                            { step(category.id, index - 1) }
+                        } else null,
+                        onDown = if (index < categories.lastIndex) {
+                            { step(category.id, index + 1) }
+                        } else null,
                         modifier = Modifier.pointerInput(category.id, enabled) {
                             if (enabled) {
                                 detectVerticalDragGestures(
@@ -240,7 +251,7 @@ private fun CategoryOrderList(
     }
 }
 
-private fun LazyListState.dragTarget(drag: CategoryDrag, draftIndex: Int): String? {
+private fun LazyListState.dragTarget(drag: CategoryDrag, draftIndex: Int): Int? {
     val visible = layoutInfo.visibleItemsInfo
     val current = visible.firstOrNull { it.key == drag.id } ?: return null
     if (current.index != draftIndex) return null
@@ -250,7 +261,7 @@ private fun LazyListState.dragTarget(drag: CategoryDrag, draftIndex: Int): Strin
     } else {
         visible.lastOrNull { it.index > current.index && center >= it.offset + it.size / 2f }
     }
-    return target?.key as? String
+    return target?.index
 }
 
 @Composable

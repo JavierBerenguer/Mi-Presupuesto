@@ -41,10 +41,10 @@ fun buildTree(categories: List<Category>): List<CategoryNode> {
 internal fun orderableCategories(categories: List<Category>, parentId: String?): List<Category> =
     categories.filter { it.parentId == parentId && !it.archived }.sortedWith(categorySiblingOrder)
 
-internal fun moveCategory(categories: List<Category>, id: String, targetId: String): List<Category> {
+/** El destino es una posición, no otra fila: repetir el mismo movimiento no lo deshace. */
+internal fun moveCategory(categories: List<Category>, id: String, to: Int): List<Category> {
     val from = categories.indexOfFirst { it.id == id }
-    val to = categories.indexOfFirst { it.id == targetId }
-    if (from < 0 || to < 0 || from == to) return categories
+    if (from < 0 || to !in categories.indices || from == to) return categories
     return categories.toMutableList().apply { add(to, removeAt(from)) }
 }
 

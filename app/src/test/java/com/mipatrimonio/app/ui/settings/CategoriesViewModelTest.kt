@@ -118,7 +118,7 @@ class CategoriesViewModelTest {
         assertEquals(before, db.categoryDao().getAllLive())
 
         viewModel.openOrder(null)
-        viewModel.moveInOrder("B", "a")
+        repeat(2) { viewModel.moveInOrder("B", 1) }  // repetirlo no lo deshace
         viewModel.saveOrder()
         viewModel.uiState.first { it.order == null && it.categories.any { row -> row.id == "a" && row.sortOrder == 1 } }
         assertEquals(mapOf("a" to 1, "B" to 2), db.categoryDao().getAllLive().associate { it.id to it.sortOrder })

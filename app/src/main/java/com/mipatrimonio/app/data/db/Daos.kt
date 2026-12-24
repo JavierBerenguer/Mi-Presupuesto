@@ -105,7 +105,8 @@ interface CategoryDao {
     @Query("SELECT * FROM category WHERE parentId IS :parentId AND deletedAt IS NULL")
     suspend fun getSiblings(parentId: String?): List<CategoryEntity>
 
-    @Query("UPDATE category SET sortOrder = :sortOrder, updatedAt = :updatedAt WHERE id = :id")
+    // Siempre posterior a la versión leída: con una hora anterior, el servidor descartaría el cambio sin avisar.
+    @Query("UPDATE category SET sortOrder = :sortOrder, updatedAt = MAX(:updatedAt, updatedAt + 1) WHERE id = :id")
     suspend fun updateSortOrder(id: String, sortOrder: Int, updatedAt: Long)
 
     @Upsert

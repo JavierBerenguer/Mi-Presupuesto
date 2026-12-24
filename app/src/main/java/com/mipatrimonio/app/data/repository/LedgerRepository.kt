@@ -506,7 +506,13 @@ class LedgerRepository(
                 icon = "investment",
                 sortOrder = Math.addExact(children.maxOfOrNull { it.sortOrder } ?: 0, 1),
             )
-            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = if (selected == null) seedTime(category.id, now) else now))
+            // Una recién sembrada conserva la hora 0: marcarla no debe ganar a la versión del servidor.
+            val updatedAt = when {
+                selected == null -> seedTime(category.id, now)
+                selected.updatedAt == 0L -> 0L
+                else -> now
+            }
+            categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = updatedAt))
         }
     }
 

@@ -68,6 +68,23 @@ class CategoryOrderRepositoryTest {
         assertEquals(moving.copy(parentId = other.id, sortOrder = 14, updatedAt = now), db.categoryDao().getById("moving"))
     }
 
+    @Test fun `ordenar siempre deja una hora posterior a la que ya tenia la fila`() = runTest {
+        db.categoryDao().upsertAll(listOf(row("a", order = 1).copy(updatedAt = 500), row("b", order = 2)))
+
+        ledger.saveCategoryOrder(null, listOf("b", "a"))
+
+        assertEquals(501L, db.categoryDao().getById("a")?.updatedAt)
+        assertEquals(now, db.categoryDao().getById("b")?.updatedAt)
+    }
+
+    @Test fun `marcar una comision recien sembrada no gana a la nube`() = runTest {
+        ledger.seedDefaultCategoriesIfEmpty()
+        ledger.ensureInvestmentCategories()
+
+        val fee = db.categoryDao().getAllLive().single { it.investmentKind == "COMISION" }
+        assertEquals(0L, fee.updatedAt)
+    }
+
     @Test fun `cada grupo se ordena por separado y solo se escriben los cambios`() = runTest {
         val parent = row("parent", order = 0)
         val other = row("other", order = 1)

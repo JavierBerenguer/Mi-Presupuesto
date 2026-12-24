@@ -6,7 +6,8 @@ import com.mipatrimonio.app.data.repository.CategoryOrderChangedException
 import com.mipatrimonio.app.data.repository.CategoryUsage
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.model.Category
-import com.mipatrimonio.app.domain.model.categoryNameOrder
+import java.text.Collator
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,14 +89,16 @@ class CategoriesViewModel(
         if (siblings.isNotEmpty()) order.value = CategoryOrderState(parent, siblings)
     }
 
-    fun moveInOrder(id: String, targetId: String) {
+    fun moveInOrder(id: String, to: Int) {
         val draft = order.value ?: return
-        if (!draft.isSaving) order.value = draft.copy(categories = moveCategory(draft.categories, id, targetId))
+        if (!draft.isSaving) order.value = draft.copy(categories = moveCategory(draft.categories, id, to))
     }
 
     fun sortOrderByName() {
         val draft = order.value ?: return
-        if (!draft.isSaving) order.value = draft.copy(categories = draft.categories.sortedWith(categoryNameOrder))
+        // Alfabeto español, como en la web: «Óptica» va con la O.
+        val spanish = Collator.getInstance(Locale("es")).apply { strength = Collator.SECONDARY }
+        if (!draft.isSaving) order.value = draft.copy(categories = draft.categories.sortedWith(compareBy(spanish) { it.name }))
     }
 
     fun dismissOrder() {
