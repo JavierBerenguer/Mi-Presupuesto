@@ -40,8 +40,9 @@ fun AccountBalanceRecord.toEntity(remoteUpdatedAt: String? = null) = AccountBala
 fun CategoryEntity.toDomain() = Category(
     id, name, parentId, colorArgb, archived, icon,
     investmentKind?.let { value -> runCatching { enumValueOf<com.mipatrimonio.app.domain.model.InvestmentKind>(value) }.getOrNull() },
+    sortOrder,
 )
-fun Category.toEntity(updatedAt: Long, sortOrder: Int = 0) = CategoryEntity(
+fun Category.toEntity(updatedAt: Long) = CategoryEntity(
     id, name, "GASTO", parentId, colorArgb, archived, sortOrder, icon, investmentKind?.name,
     deletedAt = null, updatedAt = updatedAt,
 )

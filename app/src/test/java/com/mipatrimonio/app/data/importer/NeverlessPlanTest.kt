@@ -110,6 +110,28 @@ class NeverlessPlanTest {
     }
 
     @Test
+    fun malformedNumbersExcludeTheWholeRowFromOperationsBalancesAndUnits() {
+        val trade = table.rows.single { it["ID"] == "c" }
+        val withoutTrade = plan(source = table.copy(rows = table.rows - trade))
+        for (field in listOf("Amount received", "Amount sent", "Fee")) {
+            val invalid = trade.copy(values = trade.values + (field to "0,5"))
+            val source = table.copy(rows = table.rows.map { if (it == trade) invalid else it })
+
+            val result = plan(source = source)
+
+            assertEquals(field, withoutTrade.operations, result.operations)
+            assertEquals(field, emptyMap<LocalDate, Long>(), result.balances)
+            assertEquals(field, withoutTrade.units, result.units)
+            assertEquals(field, NeverlessIssue.INVALID_NUMBER, result.warnings.single { it.line == trade.lineNumber }.kind)
+        }
+        // El precio en dólares solo hace falta en los intereses.
+        val withoutPrice = trade.copy(values = trade.values + ("USD price of asset received" to "N/A"))
+        val priced = plan(source = table.copy(rows = table.rows.map { if (it == trade) withoutPrice else it }))
+        assertEquals(plan(source = table).operations, priced.operations)
+        assertEquals(plan(source = table).balances, priced.balances)
+    }
+
+    @Test
     fun deletedProductCanBeAddedLater() {
         products.first().put("deleted_at", "2024-05-01")
         val partial = plan()

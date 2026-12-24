@@ -2,10 +2,14 @@ package com.mipatrimonio.app.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mipatrimonio.app.data.repository.CategoryOrderChangedException
 import com.mipatrimonio.app.data.repository.CategoryUsage
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.model.Category
+import java.text.Collator
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,7 +29,17 @@ data class CategoriesUiState(
     val expandedCategoryIds: Set<String> = emptySet(),
     val formError: CategoryFormError? = null,
     val deletion: CategoryDeletionState? = null,
+    val order: CategoryOrderState? = null,
 )
+
+data class CategoryOrderState(
+    val parent: Category?,
+    val categories: List<Category>,
+    val isSaving: Boolean = false,
+    val error: CategoryOrderError? = null,
+)
+
+enum class CategoryOrderError { CHANGED, SAVE_FAILED }
 
 data class CategoryDeletionState(
     val category: Category,
@@ -42,6 +56,7 @@ class CategoriesViewModel(
 ) : ViewModel() {
     private val formError = MutableStateFlow<CategoryFormError?>(null)
     private val deletion = MutableStateFlow<CategoryDeletionState?>(null)
+    private val order = MutableStateFlow<CategoryOrderState?>(null)
     private val expandedCategoryIds = MutableStateFlow<Set<String>>(emptySet())
 
     val uiState: StateFlow<CategoriesUiState> = combine(
@@ -49,13 +64,15 @@ class CategoriesViewModel(
         formError,
         deletion,
         expandedCategoryIds,
-    ) { categories, error, deletionState, expandedIds ->
+        order,
+    ) { categories, error, deletionState, expandedIds, orderState ->
         CategoriesUiState(
             isLoading = false,
             categories = categories,
             expandedCategoryIds = expandedIds,
             formError = error,
             deletion = deletionState,
+            order = orderState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -65,6 +82,45 @@ class CategoriesViewModel(
 
     fun clearFormError() {
         formError.value = null
+    }
+
+    fun openOrder(parent: Category?) {
+        val siblings = orderableCategories(uiState.value.categories, parent?.id)
+        if (siblings.isNotEmpty()) order.value = CategoryOrderState(parent, siblings)
+    }
+
+    fun moveInOrder(id: String, to: Int) {
+        val draft = order.value ?: return
+        if (!draft.isSaving) order.value = draft.copy(categories = moveCategory(draft.categories, id, to))
+    }
+
+    fun sortOrderByName() {
+        val draft = order.value ?: return
+        // Alfabeto español, como en la web: «Óptica» va con la O.
+        val spanish = Collator.getInstance(Locale("es")).apply { strength = Collator.SECONDARY }
+        if (!draft.isSaving) order.value = draft.copy(categories = draft.categories.sortedWith(compareBy(spanish) { it.name }))
+    }
+
+    fun dismissOrder() {
+        if (order.value?.isSaving != true) order.value = null
+    }
+
+    fun saveOrder() {
+        val draft = order.value ?: return
+        if (draft.isSaving || draft.error == CategoryOrderError.CHANGED) return
+        order.value = draft.copy(isSaving = true, error = null)
+        viewModelScope.launch {
+            try {
+                repository.saveCategoryOrder(draft.parent?.id, draft.categories.map(Category::id))
+                order.value = null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: CategoryOrderChangedException) {
+                order.value = draft.copy(error = CategoryOrderError.CHANGED)
+            } catch (_: Exception) {
+                order.value = draft.copy(error = CategoryOrderError.SAVE_FAILED)
+            }
+        }
     }
 
     fun toggleCategoryExpanded(categoryId: String) {

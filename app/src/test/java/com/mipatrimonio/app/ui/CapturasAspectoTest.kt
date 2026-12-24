@@ -9,13 +9,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -27,8 +31,14 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Density
 import com.mipatrimonio.app.data.importer.ImportExecutionReport
+import com.mipatrimonio.app.data.sync.ExposureFraction
+import com.mipatrimonio.app.data.sync.PortfolioComparison
+import com.mipatrimonio.app.data.sync.PortfolioIndex
+import com.mipatrimonio.app.data.sync.PortfolioExposure
 import com.mipatrimonio.app.data.sync.Portfolio
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
@@ -43,6 +53,7 @@ import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
+import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import com.mipatrimonio.app.data.importer.CsvTable
 import com.mipatrimonio.app.data.importer.CsvRow
 import com.mipatrimonio.app.data.importer.NeverlessPlan
@@ -69,6 +80,7 @@ import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.ui.components.BottomNavBar
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
+import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.home.HomeContent
 import com.mipatrimonio.app.ui.home.buildHomeState
@@ -77,6 +89,7 @@ import com.mipatrimonio.app.ui.portfolio.PortfolioContent
 import com.mipatrimonio.app.ui.portfolio.PortfolioStatus
 import com.mipatrimonio.app.ui.portfolio.PortfolioUiState
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioEvolution
+import com.mipatrimonio.app.ui.portfolio.signedPercent
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import java.io.File
 import java.math.BigDecimal
@@ -111,23 +124,82 @@ class CapturasAspectoTest {
 
     @Test
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
-    fun inversionesOscuro() = capturePortfolio("Inversiones_oscuro")
+    fun inversionesOscuro() = capturePortfolio("Inversiones_oscuro") {
+        val total = summary(loss = false).total
+        compose.onNodeWithText(MoneyMath.format(total.valueMinor, "EUR")).assertExists()
+        selectReturnCurve()
+        compose.onNodeWithText("Máx").performScrollTo().performClick()
+        val rate = BigDecimal(total.gainMinor).divide(BigDecimal(total.contributedMinor), MoneyMath.CONTEXT)
+        val label = signedPercent(rate)
+        compose.onNodeWithText("$label desde el inicio", substring = true).assertExists()
+        compose.onNodeWithText(label).assertExists()
+        compose.onNode(hasText("MSCI World") and hasClickAction()).assertIsSelected()
+        compose.onNode(hasText("S&P 500") and hasClickAction()).performClick().assertIsSelected()
+        compose.onNode(hasText("MSCI World") and hasClickAction()).assertIsSelected()
+        compose.onAllNodes(hasText("Por delante", substring = true)).assertCountEquals(2)
+        compose.onNode(hasText("MSCI World") and hasClickAction()).performClick().assertIsNotSelected()
+        compose.onAllNodes(hasText("Por delante", substring = true)).assertCountEquals(1)
+        compose.onNode(hasText("MSCI World") and hasClickAction()).performClick().assertIsSelected()
+    }
+
+    @Test fun inversionesOculto() = capturePortfolio("Inversiones_oculto", hidden = true, exposure = true) {
+        fun assertNoEuros() {
+            compose.onAllNodes(
+                hasText("€", substring = true) or hasContentDescription("€", substring = true),
+                useUnmergedTree = true,
+            ).assertCountEquals(0)
+        }
+
+        listOf("Todas", "Neverless").forEach { portfolio ->
+            compose.onNodeWithText(portfolio).performScrollTo().performClick().assertIsSelected()
+            val curve = hasContentDescription("Evolución del valor de las inversiones.")
+            val chartAmounts = compose.onAllNodes(
+                hasText("••••") and hasAnyAncestor(curve),
+                useUnmergedTree = true,
+            )
+            compose.onNode(curve).performScrollTo()
+            val axisLabels = chartAmounts.fetchSemanticsNodes().size
+            assertTrue(axisLabels > 0)
+            compose.onNode(curve).performTouchInput { click() }
+            chartAmounts.assertCountEquals(axisLabels + 1)
+
+            compose.onNodeWithContentDescription("Ver en cuadrados").performScrollTo().performClick()
+            assertNoEuros()
+            compose.onNodeWithContentDescription("Ver en anillo").performClick()
+            assertNoEuros()
+            compose.onNode(hasScrollAction() and hasScrollToNodeAction()).performScrollToNode(hasText("Posiciones"))
+            val units = formatDecimal(BigDecimal("0.0271"), 8)
+            compose.onAllNodes(hasText("$units unidades"), useUnmergedTree = true).assertCountEquals(0)
+            compose.onAllNodes(hasText("•••• unidades"), useUnmergedTree = true)
+                .assertCountEquals(if (portfolio == "Todas") 6 else 1)
+            assertNoEuros()
+        }
+        compose.onNodeWithText("Todas").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Ver en cuadrados").performScrollTo().performClick()
+        selectReturnCurve()
+        compose.onNodeWithText("% desde el inicio", substring = true).assertExists()
+        assertNoEuros()
+    }
 
     @Test
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
-    fun inversionesClaro() = capturePortfolio("Inversiones_claro", dark = false)
+    fun inversionesClaro() = capturePortfolio("Inversiones_claro", dark = false) { selectReturnCurve() }
 
     @Test
     @Config(qualifiers = "w360dp-h2300dp-mdpi")
-    fun inversionesLetraGrande() = capturePortfolio("Inversiones_letra_grande", fontScale = 1.3f)
+    fun inversionesLetraGrande() = capturePortfolio("Inversiones_letra_grande", fontScale = 1.3f) { selectReturnCurve() }
 
     @Test
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesPerdidas() = capturePortfolio("Inversiones_perdidas", loss = true)
 
-    @Test fun inversionesCarteraOscuro() = capturePortfolio("Inversiones_cartera_oscuro", portfolio = "Neverless")
+    @Test fun inversionesCarteraOscuro() = capturePortfolio("Inversiones_cartera_oscuro", portfolio = "Neverless") {
+        selectReturnCurve()
+    }
 
-    @Test fun inversionesCarteraClaro() = capturePortfolio("Inversiones_cartera_claro", dark = false, portfolio = "Trade Republic")
+    @Test fun inversionesCarteraClaro() = capturePortfolio("Inversiones_cartera_claro", dark = false, portfolio = "Trade Republic") {
+        selectReturnCurve()
+    }
 
     @Test fun inversionesPestanasEligenCartera() {
         val chosen = mutableListOf<String?>()
@@ -157,6 +229,19 @@ class CapturasAspectoTest {
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesAnillo() = capturePortfolio("Inversiones_anillo") {
         compose.onNodeWithContentDescription("Ver en anillo").performClick()
+    }
+
+    @Test fun inversionesReparto() = capturePortfolio("Inversiones_reparto", exposure = true) {
+        compose.onNodeWithText("País").performScrollTo().performClick()
+        selectReturnCurve()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h2600dp-mdpi")
+    fun inversionesRepartoLetraGrande() = capturePortfolio("Inversiones_reparto_letra_grande", dark = false, fontScale = 1.3f, exposure = true) {
+        compose.onNodeWithContentDescription("Ver en anillo").performClick()
+        compose.onNodeWithText("Sector").performScrollTo().performClick()
+        selectReturnCurve()
     }
 
     @Test fun presupuestosOscuro() = captureBudgets("Presupuestos_oscuro")
@@ -325,23 +410,81 @@ class CapturasAspectoTest {
         loss: Boolean = false,
         withInvestments: Boolean = true,
         portfolio: String? = null,
+        exposure: Boolean = false,
+        hidden: Boolean = false,
         onSelectPortfolio: (String?) -> Unit = {},
         onImportTradeRepublic: () -> Unit = {},
         onImportNeverless: () -> Unit = {},
         onExport: () -> Unit = {},
         before: () -> Unit = {},
     ) {
-        val summary = if (withInvestments) summary(loss).withPortfolios() else null
-        val state = PortfolioUiState(
-            loading = false,
-            status = if (summary == null) PortfolioStatus.NO_SUMMARY else PortfolioStatus.READY,
-            summary = summary,
-            period = Period.ANIO,
-            portfolio = portfolio,
-        ).let { it.copy(evolution = buildPortfolioEvolution(it.shown?.history, Period.ANIO, today)) }
+        val summary = if (withInvestments) summary(loss).withPortfolios().let { if (exposure) it.withExposure() else it } else null
+        val selection = mutableStateOf(portfolio)
+        val period = mutableStateOf(Period.ANIO)
         capture(name, dark, fontScale, Destino.Cartera, before) {
-            PortfolioContent(state, {}, {}, {}, {}, {}, {}, onSelectPortfolio, onImportTradeRepublic, onImportNeverless, onExport)
+            val state = PortfolioUiState(
+                loading = false,
+                status = if (summary == null) PortfolioStatus.NO_SUMMARY else PortfolioStatus.READY,
+                summary = summary,
+                period = period.value,
+                portfolio = selection.value,
+                hideAmounts = hidden,
+            ).let {
+                it.copy(
+                    evolution = buildPortfolioEvolution(it.shown?.history, period.value, today),
+                )
+            }
+            PortfolioContent(
+                state = state,
+                onConnect = {},
+                onOpenProduct = {},
+                onOpenRumboPanel = {},
+                onRefresh = {},
+                onSelectPeriod = { period.value = it },
+                onBuy = {},
+                onSelectPortfolio = {
+                    selection.value = it
+                    onSelectPortfolio(it)
+                },
+                onImportTradeRepublic = onImportTradeRepublic,
+                onImportNeverless = onImportNeverless,
+                onExport = onExport,
+            )
         }
+    }
+
+    private fun selectReturnCurve() {
+        compose.onNodeWithText("Rentabilidad").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Rentabilidad de tu cartera y de los índices seleccionados.").assertExists()
+    }
+
+    private fun PortfolioSummary.withExposure(): PortfolioSummary {
+        fun parts(vararg rows: Pair<String, String>) = rows.map { ExposureFraction(it.first, BigDecimal(it.second)) }
+        val world = PortfolioExposure(
+            parts("Norteamérica" to "0.7", "Europa" to "0.2", "Asia" to "0.1"),
+            parts("Estados Unidos" to "0.66", "Reino Unido" to "0.12", "Japón" to "0.1", "Francia" to "0.08", "Canadá" to "0.04"),
+            parts("Tecnología" to "0.4", "Finanzas" to "0.25", "Salud" to "0.2", "Consumo discrecional" to "0.15"),
+        )
+        val unknown = parts("Sin clasificar" to "1").let { PortfolioExposure(it, it, it) }
+        return copy(
+            products = products.map { it.copy(exposure = if (it.type == "Fondo") world else unknown) },
+        )
+    }
+
+    private fun PortfolioSummary.withComparison(): PortfolioSummary {
+        val points = requireNotNull(history)
+        val dates = points.map { it.date }
+        val values = points.map { MoneyMath.toDecimal(it.investmentMinor, currency) }
+        fun index(id: String, name: String, step: Long) =
+            PortfolioIndex(id, name, dates.indices.map { BigDecimal(10_000L + it * step) })
+        return copy(comparison = PortfolioComparison(
+            dates, values.last(), values,
+            listOf(PortfolioFlow(dates.first(), -MoneyMath.toDecimal(total.contributedMinor, currency))),
+            listOf(
+                index("mundo", "MSCI World", 12), index("sp500", "S&P 500", 18),
+                index("6040", "60/40", 7), index("sinriesgo", "Sin riesgo", 4),
+            ),
+        ))
     }
 
     private fun capture(
@@ -411,7 +554,7 @@ class CapturasAspectoTest {
 
     private fun PortfolioSummary.withPortfolios(): PortfolioSummary {
         val shares = listOf("Trade Republic" to listOf("p1", "p2", "p4", "p5"), "Neverless" to listOf("p6"), "Equito" to listOf("p3"))
-        return copy(portfolios = shares.map { (name, ids) ->
+        return withComparison().copy(portfolios = shares.map { (name, ids) ->
             val held = products.filter { it.id in ids }
             val value = held.sumOf { it.valueMinor }
             val contributed = held.sumOf { it.contributedMinor }
@@ -423,7 +566,7 @@ class CapturasAspectoTest {
                 classes = held.groupBy { it.type }.map { (type, items) -> items.sumOf { it.valueMinor }.let { PortfolioClass(type, it, share(it)) } },
                 products = held.map { it.copy(weight = share(it.valueMinor)) },
                 history = history?.map { it.copy(investmentMinor = it.investmentMinor * value / total.valueMinor) },
-            ))
+            ).withComparison())
         })
     }
 

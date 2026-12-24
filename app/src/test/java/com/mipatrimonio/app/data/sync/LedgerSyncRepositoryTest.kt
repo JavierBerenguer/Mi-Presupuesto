@@ -134,6 +134,22 @@ class LedgerSyncRepositoryTest {
         assertEquals(snapshot, server.rows("apuntes").values.single().let { JSONObject(it.toString()).apply { remove("updated_at") }.toString() })
     }
 
+    @Test fun `el orden guardado viaja en orden y se conserva al recibir una edicion posterior`() = runBlocking {
+        db.categoryDao().upsert(category(updatedAt = t0 - 1))
+        LedgerRepository(db) { t0 }.saveCategoryOrder(null, listOf(catFood))
+
+        publish()
+
+        val sent = server.rows("categorias").getValue(catFood)
+        assertEquals(1, sent.getInt("orden"))
+        assertEquals(LedgerMapper.iso(t0), sent.getString("editado_en"))
+
+        server.seed("categorias", remoteCategory(catFood, t0 + 1).put("orden", 7))
+        pull("categorias")
+
+        assertEquals(7, LedgerRepository(db).categories.first().single { it.id == catFood }.sortOrder)
+    }
+
     @Test fun `un cambio local se reenvia y lo recibido no se reenvia`() = runBlocking {
         db.categoryDao().upsert(category())
         db.transactionDao().upsert(txn("33333333-0000-0000-0000-000000000001"))

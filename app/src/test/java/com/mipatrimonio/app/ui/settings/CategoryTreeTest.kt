@@ -24,6 +24,25 @@ class CategoryTreeTest {
     }
 
     @Test
+    fun `ordena cada grupo por posicion y desempata por nombre sin distinguir mayusculas`() {
+        val categories = listOf(
+            category("alfa").copy(sortOrder = 4),
+            category("Zeta").copy(sortOrder = 2),
+            category("beta").copy(sortOrder = 2),
+            category("archivada", archived = true),
+            category("hija-alfa", "beta").copy(sortOrder = 5),
+            category("hija-zeta", "beta").copy(sortOrder = 1),
+            category("hija-archivada", "beta", archived = true),
+        )
+
+        val tree = buildTree(categories)
+        assertEquals(listOf("beta", "Zeta", "alfa", "archivada"), tree.map { it.category.id })
+        assertEquals(listOf("hija-zeta", "hija-alfa", "hija-archivada"), tree.first().children.map { it.id })
+        assertEquals(listOf("beta", "Zeta", "alfa"), orderableCategories(categories, null).map { it.id })
+        assertEquals(listOf("hija-zeta", "hija-alfa"), orderableCategories(categories, "beta").map { it.id })
+    }
+
+    @Test
     fun `construye un unico arbol con todas las categorias`() {
         val categories = listOf(
             category("gasto"),

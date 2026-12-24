@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.sync
 
+import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import com.mipatrimonio.app.domain.model.MoneyMath
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,9 +17,25 @@ data class PortfolioProduct(
     val irr: BigDecimal?, val units: BigDecimal, val priceMinor: Long?, val weight: BigDecimal,
     /** Precio sin redondear a céntimos, para lo que cotiza muy barato. */
     val price: BigDecimal? = priceMinor?.let { BigDecimal.valueOf(it, 2) },
+    val exposure: PortfolioExposure? = null,
 ) {
     val hasUnknownContributed: Boolean get() = valueMinor > 0L && contributedMinor <= 0L
 }
+data class ExposureFraction(val name: String, val fraction: BigDecimal)
+data class PortfolioExposure(
+    val regions: List<ExposureFraction>,
+    val countries: List<ExposureFraction>,
+    val sectors: List<ExposureFraction>,
+)
+data class PortfolioIndex(val id: String, val name: String, val levels: List<BigDecimal>)
+data class PortfolioComparison(
+    val dates: List<LocalDate>,
+    /** Último valor publicado de todo lo invertido, para sumar lo que cambien los precios del móvil. */
+    val publishedValue: BigDecimal,
+    val comparableValues: List<BigDecimal>,
+    val flows: List<PortfolioFlow>,
+    val indices: List<PortfolioIndex>,
+)
 data class PortfolioHistoryPoint(val date: LocalDate, val investmentMinor: Long)
 data class PortfolioSummary(
     val generated: String, val currency: String, val total: PortfolioTotal,
@@ -29,6 +46,7 @@ data class PortfolioSummary(
     val localMarketDates: Map<String, LocalDate> = emptyMap(),
     /** Vacío si solo hay una cartera o el ordenador aún no las publica. */
     val portfolios: List<Portfolio> = emptyList(),
+    val comparison: PortfolioComparison? = null,
 )
 /** Una cartera es el resumen de lo que hay en un mismo bróker. */
 data class Portfolio(val name: String, val summary: PortfolioSummary)
@@ -66,6 +84,7 @@ object PortfolioSummaryParser {
                 value.nullableDecimal("tir"), value.decimal("unidades"),
                 value.nullableDecimal("precio")?.let { MoneyMath.toMinor(it, "EUR") },
                 weight(productValue, portfolioValue), value.nullableDecimal("precio"),
+                exposure = value.optJSONObject("reparto")?.validExposure(),
             )
         }
         val excludedByClass = excludedProducts.groupBy { it.getString("tipo") }
@@ -92,6 +111,7 @@ object PortfolioSummaryParser {
             buildList { if (warnings != null) repeat(warnings.length()) { add(warnings.getString(it)) } },
             history,
             root.optString("preciosActualizados").takeIf { it.isNotBlank() && it != "null" },
+            comparison = totalJson.validComparison(series, series?.optJSONArray("fechas"), root.validIndices()),
         )
         // Las carteras son un añadido: si vienen mal, el total se sigue viendo.
         summary.copy(portfolios = runCatching { root.portfolios(summary, series) }.getOrDefault(emptyList()))
@@ -125,6 +145,7 @@ object PortfolioSummaryParser {
                 PortfolioClass(part.getString("clase"), classValue, weight(classValue, value))
             }.filter { it.valueMinor != 0L }.sortedByDescending(PortfolioClass::valueMinor)
             val series = item.optJSONObject("serie")
+            val dates = series?.optJSONArray("fechas") ?: wholeSeries?.optJSONArray("fechas")
             Portfolio(
                 item.getString("nombre"),
                 whole.copy(
@@ -134,7 +155,8 @@ object PortfolioSummaryParser {
                         item.moneyMinor("realizado"),
                     ),
                     classes = classes, products = products,
-                    history = series?.validHistory(series.optJSONArray("fechas") ?: wholeSeries?.optJSONArray("fechas"))
+                    comparison = item.validComparison(series, dates, whole.comparison?.indices.orEmpty()),
+                    history = series?.validHistory(dates)
                         ?.dropWhile { it.investmentMinor == 0L }, // Antes de la primera compra no hay curva.
                 ),
             )
@@ -148,6 +170,61 @@ object PortfolioSummaryParser {
     private fun JSONObject.nullableDecimal(name: String): BigDecimal? = if (!has(name) || isNull(name)) null else decimal(name)
 
     private fun JSONObject.nullableMoneyMinor(name: String): Long? = nullableDecimal(name)?.let { MoneyMath.toMinor(it, "EUR") }
+
+    private fun JSONObject.validExposure(): PortfolioExposure? = runCatching {
+        PortfolioExposure(fractions("regiones"), fractions("paises"), fractions("sectores"))
+    }.getOrNull()
+
+    private fun JSONObject.fractions(key: String): List<ExposureFraction> {
+        val rows = getJSONArray(key)
+        val fractions = List(rows.length()) { index ->
+            val row = rows.getJSONArray(index)
+            require(row.length() == 2)
+            val name = row.get(0) as String
+            val fraction = BigDecimal((row.get(1) as Number).toString())
+            require(name.isNotBlank() && fraction in BigDecimal.ZERO..BigDecimal.ONE)
+            ExposureFraction(name, fraction)
+        }
+        // El publicador admite un resto de hasta una millonésima.
+        require((fractions.sumOf { it.fraction } - BigDecimal.ONE).abs() <= BigDecimal("0.000001001"))
+        return fractions
+    }
+
+    /** Los flujos y la serie propia van en el total o en cada cartera; los índices, una sola vez en la raíz. */
+    private fun JSONObject.validComparison(
+        series: JSONObject?, dates: JSONArray?, indices: List<PortfolioIndex>,
+    ): PortfolioComparison? = runCatching {
+        require(series != null && dates != null)
+        val days = List(dates.length()) { LocalDate.parse(dates.getString(it)) }
+        require(days.isNotEmpty() && days.zipWithNext().all { (first, second) -> first < second })
+        val flowRows = getJSONArray("flujos")
+        val flows = List(flowRows.length()) { index ->
+            val row = flowRows.getJSONArray(index)
+            PortfolioFlow(LocalDate.parse(row.getString(0)), row.decimalAt(1))
+        }
+        val investments = series.getJSONArray("inversion").decimals()
+        val comparable = optJSONArray("serieComparable")?.decimals() ?: investments
+        require(flows.isNotEmpty() && investments.size == days.size && comparable.size == days.size)
+        PortfolioComparison(days, investments.last(), comparable, flows, indices.filter { it.levels.size == days.size })
+    }.getOrNull()
+
+    private fun JSONObject.validIndices(): List<PortfolioIndex> {
+        val published = optJSONObject("comparacion")?.takeIf { it.optInt("version") == 2 }
+        val array = published?.optJSONArray("referencias") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val item = array.getJSONObject(index)
+                val id = item.getString("id")
+                val levels = item.getJSONArray("indice").decimals()
+                require(levels.all { it.signum() > 0 })
+                PortfolioIndex(id, if (id == "6040") "60/40" else item.getString("nombre"), levels)
+            }.getOrNull()
+        }
+    }
+
+    private fun JSONArray.decimals(): List<BigDecimal> = List(length()) { decimalAt(it) }
+
+    private fun JSONArray.decimalAt(index: Int): BigDecimal = get(index).toString().toBigDecimal()
 
     private fun JSONObject.validHistory(dates: JSONArray? = optJSONArray("fechas")): List<PortfolioHistoryPoint>? {
         if (dates == null) return null
