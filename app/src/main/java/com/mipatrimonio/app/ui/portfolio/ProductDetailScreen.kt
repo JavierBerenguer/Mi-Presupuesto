@@ -56,7 +56,9 @@ import java.time.LocalDate
 @Composable
 fun ProductDetailScreen(
     productId: String,
-    viewModel: PortfolioViewModel = appViewModel { c -> PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, notifications = c.notifications) },
+    viewModel: PortfolioViewModel = appViewModel { c ->
+        PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, c.settings, notifications = c.notifications)
+    },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var buying by remember { mutableStateOf(false) }
@@ -69,6 +71,8 @@ fun ProductDetailScreen(
         return
     }
     val movements = state.movements.filter { it.productoId == productId }
+    val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
+    val currency = state.summary?.currency ?: "EUR"
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
@@ -76,23 +80,27 @@ fun ProductDetailScreen(
         ) {
             item {
                 Text(product.name, style = MaterialTheme.typography.headlineSmall)
-                MainAmount(MoneyMath.format(product.valueMinor, state.summary?.currency ?: "EUR"))
+                MainAmount(hiddenAmount ?: MoneyMath.format(product.valueMinor, currency))
                 if (!product.hasUnknownContributed) {
                     VariationBadge(product.gainMinor, stringResource(
                         R.string.cartera_gain_pair,
-                        signedMoney(product.gainMinor, state.summary?.currency ?: "EUR"),
+                        hiddenAmount ?: signedMoney(product.gainMinor, currency),
                         signedPercent(product.returnRate),
                     ))
                 }
                 SectionCard {
-                    DetailRow(stringResource(R.string.cartera_units), formatDecimal(product.units, 8))
+                    DetailRow(stringResource(R.string.cartera_units), hiddenAmount ?: formatDecimal(product.units, 8))
                     DetailRow(stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
-                        val formatted = MoneyMath.format(price, "EUR")
+                        val formatted = hiddenAmount ?: MoneyMath.format(price, "EUR")
                         state.summary?.localMarketDates?.get(product.id)?.let { date ->
                             stringResource(R.string.cartera_price_on, formatted, formatDate(date))
                         } ?: formatted
                     } ?: stringResource(R.string.cartera_not_available))
-                    DetailRow(stringResource(R.string.cartera_contributed), if (product.hasUnknownContributed) stringResource(R.string.cartera_contributed_unknown) else MoneyMath.format(product.contributedMinor, "EUR"))
+                    DetailRow(
+                        stringResource(R.string.cartera_contributed),
+                        if (product.hasUnknownContributed) stringResource(R.string.cartera_contributed_unknown)
+                        else hiddenAmount ?: MoneyMath.format(product.contributedMinor, "EUR"),
+                    )
                     if (product.hasUnknownContributed) DetailRow(
                         stringResource(R.string.cartera_gain), stringResource(R.string.cartera_without_contributed),
                     )
@@ -103,7 +111,7 @@ fun ProductDetailScreen(
             if (movements.isEmpty()) item { Text(stringResource(R.string.cartera_no_movements)) }
             items(movements, key = SyncMovimientoEntity::id) { movement ->
                 MovementRow(
-                    movement, state.accounts,
+                    movement, state.accounts, hiddenAmount,
                     onEdit = { editing = movement }, onDelete = { deleting = movement },
                 )
             }
@@ -147,15 +155,26 @@ fun ProductDetailScreen(
 }
 
 @Composable
-private fun MovementRow(movement: SyncMovimientoEntity, accounts: List<Account>, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun MovementRow(
+    movement: SyncMovimientoEntity,
+    accounts: List<Account>,
+    hiddenAmount: String?,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val own = isMovementEditable(movement)
     val account = movement.cuentaId?.let { remote -> accounts.firstOrNull { SyncRepository.remoteIdMatchesAccount(remote, it.id) } }
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column { Text(movement.tipo.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleMedium); Text(formatDate(LocalDate.ofEpochDay(movement.fecha))) }
-            MoneyText(movement.importeMinor, "EUR")
+            if (hiddenAmount == null) MoneyText(movement.importeMinor, "EUR")
+            else Text(hiddenAmount)
         }
-        Text(stringResource(R.string.cartera_movement_metadata, movement.unidades.toBigDecimalOrNull()?.let(MoneyMath::formatQuantity) ?: movement.unidades, account?.name ?: stringResource(R.string.cartera_no_account), movement.origen), style = MaterialTheme.typography.bodySmall)
+        val units = hiddenAmount ?: movement.unidades.toBigDecimalOrNull()?.let(MoneyMath::formatQuantity) ?: movement.unidades
+        Text(
+            stringResource(R.string.cartera_movement_metadata, units, account?.name ?: stringResource(R.string.cartera_no_account), movement.origen),
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (account != null && account.currency != "EUR") Text(stringResource(R.string.cartera_foreign_account_warning), color = MaterialTheme.colorScheme.error)
         if (own) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }

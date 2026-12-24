@@ -136,7 +136,7 @@ fun PortfolioScreen(
     onImportTradeRepublic: () -> Unit,
     onImportNeverless: () -> Unit,
     viewModel: PortfolioViewModel = appViewModel { c ->
-        PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, files = c.csvExportFiles)
+        PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, c.settings, files = c.csvExportFiles)
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -181,6 +181,7 @@ internal fun PortfolioContent(
     onExport: () -> Unit,
 ) {
     if (state.loading) { LoadingBox(); return }
+    val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
 
     PullToRefreshBox(isRefreshing = state.syncing, onRefresh = onRefresh) {
         when (state.status) {
@@ -193,11 +194,12 @@ internal fun PortfolioContent(
                 actionLabel = stringResource(R.string.rumbo_panel_open), onAction = onOpenRumboPanel,
             )
             PortfolioStatus.ERROR -> EmptyState(
-                Icons.Filled.ShowChart, state.error ?: stringResource(R.string.cartera_summary_error),
+                Icons.Filled.ShowChart, state.error?.takeUnless { state.hideAmounts } ?: stringResource(R.string.cartera_summary_error),
                 actionLabel = stringResource(R.string.rumbo_panel_open), onAction = onOpenRumboPanel,
             )
             PortfolioStatus.READY -> state.shown?.let { summary ->
                 val colors = rememberPortfolioColors(state.summary ?: summary)
+                val formatValue: (Long) -> String = { hiddenAmount ?: MoneyMath.format(it, summary.currency) }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
@@ -207,10 +209,10 @@ internal fun PortfolioContent(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(stringResource(R.string.cartera_title), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    MainAmount(MoneyMath.format(summary.total.valueMinor, summary.currency))
+                                    MainAmount(formatValue(summary.total.valueMinor))
                                     if (state.portfolio == null || summary.total.contributedMinor > 0L) VariationBadge(
                                         summary.total.gainMinor,
-                                        stringResource(R.string.cartera_gain_pair, MoneyMath.format(summary.total.gainMinor, summary.currency), signedPercent(summary.total.returnRate)),
+                                        stringResource(R.string.cartera_gain_pair, formatValue(summary.total.gainMinor), signedPercent(summary.total.returnRate)),
                                     )
                                 }
                                 RoundHeaderButton(onClick = onRefresh) {
@@ -226,7 +228,7 @@ internal fun PortfolioContent(
                         }
                         item {
                             SectionCard {
-                                PortfolioCurve(state, summary)
+                                PortfolioCurve(state, summary, hiddenAmount, formatValue)
                                 SegmentedControl(
                                     options = listOf(
                                         stringResource(R.string.ini_period_1m),
@@ -240,14 +242,16 @@ internal fun PortfolioContent(
                                 )
                             }
                         }
-                        item { PortfolioMetrics(summary) }
-                        item { CompositionCard(summary, colors) }
+                        item { PortfolioMetrics(summary, formatValue) }
+                        item { CompositionCard(summary, colors, formatValue) }
                         item {
                             SectionCard {
                                 PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport)
                                 summary.productsByValue().forEach { product ->
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                                    ProductRow(product, summary.currency, colors.product(product.id), state.portfolio != null) { onOpenProduct(product.id) }
+                                    ProductRow(product, summary.currency, colors.product(product.id), state.portfolio != null, hiddenAmount, formatValue) {
+                                        onOpenProduct(product.id)
+                                    }
                                 }
                             }
                         }
@@ -272,7 +276,11 @@ internal fun PortfolioContent(
                         }
                         if (summary.warnings.isNotEmpty()) item {
                             SectionCard(title = stringResource(R.string.cartera_warnings)) {
-                                summary.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                                if (hiddenAmount == null) {
+                                    summary.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                                } else {
+                                    Text(hiddenAmount, style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }
@@ -373,7 +381,12 @@ private fun PositionsHeader(count: Int, onImportTradeRepublic: () -> Unit, onImp
 }
 
 @Composable
-private fun PortfolioCurve(state: PortfolioUiState, summary: PortfolioSummary) {
+private fun PortfolioCurve(
+    state: PortfolioUiState,
+    summary: PortfolioSummary,
+    hiddenAmount: String?,
+    formatValue: (Long) -> String,
+) {
     val comparison = summary.comparison?.takeIf { state.portfolio == null }
     var showComparison by rememberSaveable { mutableStateOf(false) }
     if (comparison != null) {
@@ -388,10 +401,10 @@ private fun PortfolioCurve(state: PortfolioUiState, summary: PortfolioSummary) {
     } else {
         LineChart(
             points = state.evolution.map { ChartPoint(pointLabel(it.date, state.period), it.totalMinor) },
-            formatValue = { MoneyMath.format(it, summary.currency) },
+            formatValue = formatValue,
             description = stringResource(R.string.cartera_evolution_description),
             emptyText = stringResource(R.string.ini_no_data_period),
-            formatAxis = { compactAmount(it, summary.currency) },
+            formatAxis = { hiddenAmount ?: compactAmount(it, summary.currency) },
         )
     }
 }
@@ -409,7 +422,7 @@ private enum class CompositionMode(
 }
 
 @Composable
-private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors) {
+private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors, formatValue: (Long) -> String) {
     var asRing by rememberSaveable { mutableStateOf(false) }
     var requested by rememberSaveable { mutableStateOf(CompositionMode.PRODUCTS) }
     val exposures = remember(summary) {
@@ -430,7 +443,6 @@ private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors) 
             DonutSlice(label, group.valueMinor, colors.exposure(group.name, index))
         }
     }
-    val formatValue: (Long) -> String = { MoneyMath.format(it, summary.currency) }
     val description = stringResource(mode.description)
     val emptyText = stringResource(R.string.cartera_no_products)
     val centerValue = if (mode.axis == null) summary.total.valueMinor else exposureInvestedMinor(summary)
@@ -474,7 +486,7 @@ private fun ChartToggle(icon: ImageVector, label: String, selected: Boolean, onC
 }
 
 @Composable
-private fun PortfolioMetrics(summary: PortfolioSummary) {
+private fun PortfolioMetrics(summary: PortfolioSummary, formatValue: (Long) -> String) {
     val amountStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -486,14 +498,22 @@ private fun PortfolioMetrics(summary: PortfolioSummary) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SecondaryText(stringResource(R.string.cartera_realized))
-                VariationText(summary.total.realizedMinor, MoneyMath.format(summary.total.realizedMinor, summary.currency), style = amountStyle)
+                VariationText(summary.total.realizedMinor, formatValue(summary.total.realizedMinor), style = amountStyle)
             }
         }
     }
 }
 
 @Composable
-private fun ProductRow(product: PortfolioProduct, currency: String, color: Color, inPortfolio: Boolean, onClick: () -> Unit) {
+private fun ProductRow(
+    product: PortfolioProduct,
+    currency: String,
+    color: Color,
+    inPortfolio: Boolean,
+    hiddenAmount: String?,
+    formatValue: (Long) -> String,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp).height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -502,17 +522,17 @@ private fun ProductRow(product: PortfolioProduct, currency: String, color: Color
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(product.name, style = MaterialTheme.typography.titleMedium)
             SecondaryText(stringResource(if (inPortfolio) R.string.cartera_type_and_portfolio_weight else R.string.cartera_type_and_weight, product.type, percent(product.weight)))
-            SecondaryText(stringResource(R.string.cartera_units_value, formatDecimal(product.units, UNIT_DECIMALS)))
+            SecondaryText(stringResource(R.string.cartera_units_value, hiddenAmount ?: formatDecimal(product.units, UNIT_DECIMALS)))
             SecondaryText(
                 if (product.hasUnknownContributed) stringResource(R.string.cartera_without_contributed)
-                else stringResource(R.string.cartera_contributed_value, MoneyMath.format(product.contributedMinor, currency)),
+                else stringResource(R.string.cartera_contributed_value, formatValue(product.contributedMinor)),
             )
         }
         // Sin peso: las cifras ocupan lo que necesitan y es el nombre el que pasa de línea.
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(MoneyMath.format(product.valueMinor, currency), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+            Text(formatValue(product.valueMinor), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
             if (!product.hasUnknownContributed) {
-                VariationText(product.gainMinor, signedMoney(product.gainMinor, currency), textAlign = TextAlign.End)
+                VariationText(product.gainMinor, hiddenAmount ?: signedMoney(product.gainMinor, currency), textAlign = TextAlign.End)
                 VariationText(percentSign(product.returnRate), signedPercent(product.returnRate), textAlign = TextAlign.End)
             }
         }
