@@ -201,6 +201,9 @@ class RecurringRepository(
         if (type == InvestmentMovementType.SALE && rule.units != null) {
             require(rule.units >= BigDecimal.ZERO) { "Las unidades no pueden ser negativas" }
         }
+        if (type == InvestmentMovementType.SALE && InvestmentMovementRules.isPrivateEquity(product)) {
+            require(rule.units != null && rule.units.signum() > 0) { "Indica las unidades" }
+        }
         InvestmentMovementRules.validate(
             type = type,
             product = product,
