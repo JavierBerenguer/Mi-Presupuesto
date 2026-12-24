@@ -118,6 +118,9 @@ fun CategoriesScreen(
         expandedCategoryIds = state.expandedCategoryIds,
         query = query,
     )
+    val activeCounts = remember(state.categories) {
+        state.categories.filterNot(Category::archived).groupingBy(Category::parentId).eachCount()
+    }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -140,6 +143,14 @@ fun CategoriesScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        if ((activeCounts[null] ?: 0) > 0) {
+            TextButton(
+                onClick = { viewModel.openOrder(null) },
+                modifier = Modifier.align(Alignment.End).padding(end = 16.dp).heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.aj_order_categories))
+            }
+        }
         Box(Modifier.fillMaxSize()) {
             if (tree.isEmpty()) {
                 EmptyState(
@@ -176,6 +187,9 @@ fun CategoriesScreen(
                                 },
                                 onArchive = { categoryToArchive = node.category },
                                 onDelete = { viewModel.requestDelete(node.category) },
+                                onOrderChildren = if ((activeCounts[node.category.id] ?: 0) >= 2) {
+                                    { viewModel.openOrder(node.category) }
+                                } else null,
                             )
                         }
                         items(node.children, key = { it.id }) { child ->
@@ -265,6 +279,16 @@ fun CategoriesScreen(
             onDismiss = viewModel::dismissDelete,
         )
     }
+    state.order?.let { order ->
+        CategoryOrderDialog(
+            state = order,
+            allCategories = state.categories,
+            onMove = viewModel::moveInOrder,
+            onSortByName = viewModel::sortOrderByName,
+            onDismiss = viewModel::dismissOrder,
+            onSave = viewModel::saveOrder,
+        )
+    }
 }
 
 @Composable
@@ -278,6 +302,7 @@ private fun CategoryRow(
     onEdit: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
+    onOrderChildren: (() -> Unit)? = null,
 ) {
     val protected = category.investmentKind != null ||
         categories.any { it.parentId == category.id && it.investmentKind != null }
@@ -286,9 +311,10 @@ private fun CategoryRow(
             .fillMaxWidth()
             .padding(start = if (indented) 24.dp else 0.dp),
     ) {
-        Card(Modifier.fillMaxWidth().alpha(if (category.archived) 0.5f else 1f)) {
+        Card(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().alpha(if (category.archived) 0.5f else 1f)
+                    .padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CategoryIconBadge(category, categories, size = 40.dp)
@@ -347,6 +373,14 @@ private fun CategoryRow(
                             contentDescription = stringResource(R.string.aj_delete_category, category.name),
                         )
                     }
+                }
+            }
+            if (onOrderChildren != null) {
+                TextButton(
+                    onClick = onOrderChildren,
+                    modifier = Modifier.align(Alignment.End).padding(end = 8.dp).heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.aj_order_subcategories))
                 }
             }
         }

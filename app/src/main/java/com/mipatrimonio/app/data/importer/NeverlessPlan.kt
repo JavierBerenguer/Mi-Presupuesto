@@ -39,7 +39,7 @@ data class NeverlessOperation(
 )
 
 enum class NeverlessIssue {
-    INVALID_ROW, NETWORK, UNKNOWN, NEGATIVE_BALANCE, MISSING_RATE, INVALID_AMOUNT,
+    INVALID_ROW, INVALID_NUMBER, NETWORK, UNKNOWN, NEGATIVE_BALANCE, MISSING_RATE, INVALID_AMOUNT,
     INVALID_UNITS, INVALID_FEE, INSUFFICIENT_UNITS, INVALID_PRODUCT, REPEATED_ROW, INVALID_DATE,
 }
 
@@ -100,8 +100,14 @@ private fun CsvRow.isInterest() =
 private fun CsvRow.asset(side: String) = this["Asset $side"].trim().uppercase()
 private fun String.isCash() = this == "EUR" || this == "EURC"
 private fun String.isCrypto() = isNotEmpty() && !isCash()
-private fun CsvRow.number(field: String) = this[field].trim().toBigDecimalOrNull()
-    ?.takeIf { it.scale() in -100..100 && it.precision() <= 100 } ?: ZERO
+private val neverlessNumberCharacters = Regex("[-+0-9.eE]+")
+
+private fun CsvRow.number(field: String): BigDecimal? {
+    val value = this[field].trim()
+    if (value.isEmpty()) return ZERO
+    if (!neverlessNumberCharacters.matches(value)) return null
+    return value.toBigDecimalOrNull()?.takeIf { it.scale() in -100..100 && it.precision() <= 100 }
+}
 private fun BigDecimal.minor() = MoneyMath.toMinor(this, Currencies.EUR)
 
 private class Statement(
@@ -136,6 +142,11 @@ private class Statement(
         val incoming = row.number("Amount received")
         val outgoing = row.number("Amount sent")
         val fee = row.number("Fee")
+        val receivedUsdPrice = row.number("USD price of asset received")
+        if (incoming == null || outgoing == null || fee == null || (interest && receivedUsdPrice == null)) {
+            warnings += NeverlessWarning(NeverlessIssue.INVALID_NUMBER, row.lineNumber, date)
+            return
+        }
         val cashFee = if (feeAsset.isCash()) fee else ZERO
         val month = YearMonth.from(date)
         last = maxOf(last, date)
@@ -177,7 +188,7 @@ private class Statement(
             buy -> outgoing + cashFee
             sell -> incoming - cashFee
             else -> {
-                val usd = incoming * row.number("USD price of asset received")
+                val usd = incoming * (receivedUsdPrice ?: ZERO)
                 val rate = rates.neverlessRateOn(date)
                 if (rate == null && usd.signum() != 0) {
                     warnings += NeverlessWarning(NeverlessIssue.MISSING_RATE, row.lineNumber, date, asset)
@@ -237,7 +248,9 @@ private class Statement(
         var total = ZERO
         var skipped = 0
         var different = 0
-        for ((month, delta) in cash) {
+        // Con una fila ilegible el saldo calculado sería falso.
+        val reliableCash = if (warnings.any { it.kind == NeverlessIssue.INVALID_NUMBER }) emptyMap() else cash
+        for ((month, delta) in reliableCash) {
             total += delta
             val date = minOf(month.atEndOfMonth(), last)
             val minor = total.minor()

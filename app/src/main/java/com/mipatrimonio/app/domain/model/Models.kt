@@ -45,7 +45,12 @@ data class Category(
     val archived: Boolean,
     val icon: String? = null,
     val investmentKind: InvestmentKind? = null,
+    val sortOrder: Int = 0,
 )
+
+internal val categoryNameOrder = compareBy(String.CASE_INSENSITIVE_ORDER, Category::name)
+internal val categorySiblingOrder = compareBy(Category::archived, Category::sortOrder)
+    .then(categoryNameOrder)
 
 enum class InvestmentKind {
     COMPRA,

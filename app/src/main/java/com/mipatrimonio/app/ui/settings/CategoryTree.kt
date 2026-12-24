@@ -1,6 +1,7 @@
 package com.mipatrimonio.app.ui.settings
 
 import com.mipatrimonio.app.domain.model.Category
+import com.mipatrimonio.app.domain.model.categorySiblingOrder
 
 data class CategoryNode(
     val category: Category,
@@ -24,7 +25,7 @@ fun buildTree(categories: List<Category>): List<CategoryNode> {
     val roots = categories.filter { category ->
         val parent = category.parentId?.let(byId::get)
         parent == null || parent.parentId != null
-    }.sortedBy(Category::archived)
+    }.sortedWith(categorySiblingOrder)
     val rootIds = roots.mapTo(mutableSetOf(), Category::id)
 
     return roots.map { root ->
@@ -32,9 +33,19 @@ fun buildTree(categories: List<Category>): List<CategoryNode> {
             category = root,
             children = categories
                 .filter { it.id !in rootIds && it.parentId == root.id }
-                .sortedBy(Category::archived),
+                .sortedWith(categorySiblingOrder),
         )
     }
+}
+
+internal fun orderableCategories(categories: List<Category>, parentId: String?): List<Category> =
+    categories.filter { it.parentId == parentId && !it.archived }.sortedWith(categorySiblingOrder)
+
+internal fun moveCategory(categories: List<Category>, id: String, targetId: String): List<Category> {
+    val from = categories.indexOfFirst { it.id == id }
+    val to = categories.indexOfFirst { it.id == targetId }
+    if (from < 0 || to < 0 || from == to) return categories
+    return categories.toMutableList().apply { add(to, removeAt(from)) }
 }
 
 fun buildCategoryDisplayTree(

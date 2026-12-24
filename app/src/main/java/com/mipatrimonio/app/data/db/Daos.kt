@@ -102,6 +102,12 @@ interface CategoryDao {
     @Query("SELECT * FROM category WHERE parentId = :parentId AND deletedAt IS NULL ORDER BY sortOrder, name")
     suspend fun getChildren(parentId: String): List<CategoryEntity>
 
+    @Query("SELECT * FROM category WHERE parentId IS :parentId AND deletedAt IS NULL")
+    suspend fun getSiblings(parentId: String?): List<CategoryEntity>
+
+    @Query("UPDATE category SET sortOrder = :sortOrder, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateSortOrder(id: String, sortOrder: Int, updatedAt: Long)
+
     @Upsert
     suspend fun upsert(entity: CategoryEntity)
 

@@ -62,6 +62,9 @@ data class CategoryUsage(
 class ArchivedBudgetCategoryException :
     IllegalArgumentException("No puedes añadir una categoría archivada al presupuesto")
 
+internal class CategoryOrderChangedException :
+    IllegalArgumentException("Las categorías han cambiado. Vuelve a abrir esta pantalla.")
+
 /** Cuentas, categorías, movimientos, transferencias y presupuestos. Valida antes de escribir. */
 class LedgerRepository(
     private val db: AppDatabase,
@@ -211,8 +214,28 @@ class LedgerRepository(
             val root = investmentRoot(categoryDao.getAllLive().map { it.toDomain() })
             require(root != null && category.parentId == root.id) { INVESTMENT_CATEGORY_PROTECTED_MESSAGE }
         }
-        categoryDao.upsert(category.copy(investmentKind = investmentKind).toEntity(updatedAt = clock()))
+        val sortOrder = existing?.takeIf { it.parentId == category.parentId }?.sortOrder
+            ?: nextCategoryOrder(category.parentId)
+        categoryDao.upsert(
+            category.copy(investmentKind = investmentKind, sortOrder = sortOrder).toEntity(updatedAt = clock()),
+        )
     }
+
+    suspend fun saveCategoryOrder(parentId: String?, ids: List<String>) = db.withTransaction {
+        val siblings = categoryDao.getSiblings(parentId).filterNot { it.archived }.associateBy { it.id }
+        if (ids.size != siblings.size || ids.toSet() != siblings.keys) throw CategoryOrderChangedException()
+
+        val now = clock()
+        ids.forEachIndexed { index, id ->
+            val sortOrder = index + 1
+            if (siblings.getValue(id).sortOrder != sortOrder) {
+                categoryDao.updateSortOrder(id, sortOrder, now)
+            }
+        }
+    }
+
+    private suspend fun nextCategoryOrder(parentId: String?): Int =
+        Math.addExact(categoryDao.getSiblings(parentId).maxOfOrNull { it.sortOrder } ?: 0, 1)
 
     suspend fun categoryUsage(id: String): CategoryUsage = db.withTransaction {
         val categoryIds = categoryIdsToDelete(id)
@@ -414,7 +437,9 @@ class LedgerRepository(
         if (categoryDao.count() == 0) {
             val now = clock()
             // Hora 0: una categoría sembrada pierde ante cualquier versión del servidor (T-139).
-            categoryDao.upsertAll(DefaultCategories.all.mapIndexed { i, c -> c.toEntity(updatedAt = seedTime(c.id, now), sortOrder = i) })
+            categoryDao.upsertAll(DefaultCategories.all.mapIndexed { index, category ->
+                category.copy(sortOrder = index).toEntity(updatedAt = seedTime(category.id, now))
+            })
         }
     }
 
@@ -427,7 +452,8 @@ class LedgerRepository(
             val existingById = categoryDao.getAllLive().associateBy { it.id }
             if (currentVersion < 2) {
                 val missing = DefaultCategories.all.mapIndexedNotNull { index, category ->
-                    category.takeIf { it.id !in existingById }?.toEntity(updatedAt = seedTime(category.id, now), sortOrder = index)
+                    category.takeIf { it.id !in existingById }?.copy(sortOrder = index)
+                        ?.toEntity(updatedAt = seedTime(category.id, now))
                 }
                 if (missing.isNotEmpty()) categoryDao.upsertAll(missing)
             }
@@ -457,6 +483,7 @@ class LedgerRepository(
         var root = investmentRoot(initial)
         if (root == null) {
             root = requireNotNull(DefaultCategories.all.find { it.id == INVESTMENT_ROOT_ID })
+                .copy(sortOrder = nextCategoryOrder(null))
             categoryDao.upsert(root.toEntity(updatedAt = seedTime(root.id, now)))
         }
         val markedKinds = categoryDao.getAllLive().mapNotNull { entity ->
@@ -477,6 +504,7 @@ class LedgerRepository(
                 colorArgb = root.colorArgb,
                 archived = false,
                 icon = "investment",
+                sortOrder = Math.addExact(children.maxOfOrNull { it.sortOrder } ?: 0, 1),
             )
             categoryDao.upsert(category.copy(investmentKind = kind).toEntity(updatedAt = if (selected == null) seedTime(category.id, now) else now))
         }
