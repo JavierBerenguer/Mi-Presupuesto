@@ -19,11 +19,7 @@ import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.notifications.NotificationRecord
 import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
-import com.mipatrimonio.app.domain.usecase.HistoryCalculator
 import com.mipatrimonio.app.domain.usecase.NetWorthPoint
-import com.mipatrimonio.app.domain.usecase.Period
-import com.mipatrimonio.app.ui.home.EvolutionSeries
-import com.mipatrimonio.app.ui.home.buildEvolutionSeries
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -77,7 +73,7 @@ data class PortfolioUiState(
     val error: String? = null,
     val prices: PriceRefreshResult = PriceRefreshResult(),
     val originalNotifications: Map<String, String> = emptyMap(),
-    val period: Period = Period.ANIO,
+    val period: PortfolioPeriod = PortfolioPeriod.ANIO,
     val evolution: List<NetWorthPoint> = emptyList(),
     /** Nombre de la cartera elegida; nulo es «Todas». */
     val portfolio: String? = null,
@@ -91,18 +87,18 @@ private fun PortfolioSummary.portfolio(name: String?): PortfolioSummary =
     portfolios.firstOrNull { it.name == name }?.summary ?: this
 
 private data class PortfolioLocalState(
-    val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: Period, val portfolio: String?,
+    val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: PortfolioPeriod, val portfolio: String?,
 )
 
 internal fun buildPortfolioEvolution(
     history: List<PortfolioHistoryPoint>?,
-    period: Period,
+    period: PortfolioPeriod,
     today: LocalDate,
 ): List<NetWorthPoint> {
     val ordered = history.orEmpty().filter { !it.date.isAfter(today) }.sortedBy { it.date }
-    val first = ordered.firstOrNull()?.date ?: return emptyList()
-    val dates = HistoryCalculator.sampleDates(period, today, first).filter { !it.isBefore(first) }
-    return buildEvolutionSeries(dates.map { NetWorthPoint(it, 0L) }, ordered, EvolutionSeries.INVESTMENT)
+        .dropWhile { it.investmentMinor == 0L }
+    val start = period.start(ordered.lastOrNull()?.date ?: return emptyList())
+    return ordered.filter { it.date >= start }.map { NetWorthPoint(it.date, it.investmentMinor) }
 }
 
 data class PurchaseValues(
@@ -155,7 +151,7 @@ class PortfolioViewModel(
     private val syncing = MutableStateFlow(false)
     private val actionError = MutableStateFlow<String?>(null)
     private val priceResult = MutableStateFlow(PriceRefreshResult())
-    private val period = MutableStateFlow(Period.ANIO)
+    private val period = MutableStateFlow(PortfolioPeriod.ANIO)
     private val portfolio = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<PortfolioUiState> = combine(
@@ -206,7 +202,7 @@ class PortfolioViewModel(
 
     init { viewModelScope.launch { session.value = runCatching { gateway.hasSession() }.getOrDefault(false) } }
 
-    fun selectPeriod(selected: Period) { period.value = selected }
+    fun selectPeriod(selected: PortfolioPeriod) { period.value = selected }
 
     fun selectPortfolio(name: String?) { portfolio.value = name }
 
