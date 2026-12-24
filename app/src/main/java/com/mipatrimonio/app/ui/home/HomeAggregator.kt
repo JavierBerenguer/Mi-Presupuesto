@@ -31,6 +31,7 @@ import com.mipatrimonio.app.domain.notifications.NotificationStructure
 import com.mipatrimonio.app.domain.usecase.HistoryCalculator
 import com.mipatrimonio.app.domain.usecase.NetWorthPoint
 import com.mipatrimonio.app.domain.usecase.Period
+import com.mipatrimonio.app.ui.portfolio.PortfolioPeriod
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioComparison
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -294,7 +295,7 @@ internal fun buildEvolutionSeries(
 
 internal fun PortfolioSummary.toInvestmentSummary(): InvestmentSummary {
     // Los mismos euros y el mismo porcentaje que la cabecera de Inversiones.
-    val sinceStart = buildPortfolioComparison(copy(comparison = comparison?.copy(indices = emptyList())), Period.TODO)
+    val sinceStart = buildPortfolioComparison(copy(comparison = comparison?.copy(indices = emptyList())), PortfolioPeriod.TODO)
         ?.takeIf { it.rates.last() != null }
     val withContributed = products.filter { it.contributedMinor > 0L }
     val gain = withContributed.fold(0L) { sum, product -> Math.addExact(sum, product.gainMinor) }

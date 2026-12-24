@@ -79,7 +79,6 @@ import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.domain.calc.PortfolioReturn
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.DateField
 import com.mipatrimonio.app.ui.common.DropdownField
@@ -93,7 +92,7 @@ import com.mipatrimonio.app.ui.common.charts.LineChart
 import com.mipatrimonio.app.ui.common.charts.TreemapChart
 import com.mipatrimonio.app.ui.common.compactAmount
 import com.mipatrimonio.app.ui.common.formatDecimal
-import com.mipatrimonio.app.ui.common.pointLabel
+import com.mipatrimonio.app.ui.common.dayLabel
 import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.components.RoundHeaderButton
 import com.mipatrimonio.app.ui.components.SectionCard
@@ -174,7 +173,7 @@ internal fun PortfolioContent(
     onOpenProduct: (String) -> Unit,
     onOpenRumboPanel: () -> Unit,
     onRefresh: () -> Unit,
-    onSelectPeriod: (Period) -> Unit,
+    onSelectPeriod: (PortfolioPeriod) -> Unit,
     onBuy: () -> Unit,
     onSelectPortfolio: (String?) -> Unit,
     onImportTradeRepublic: () -> Unit,
@@ -201,7 +200,7 @@ internal fun PortfolioContent(
             PortfolioStatus.READY -> state.shown?.let { summary ->
                 val colors = rememberPortfolioColors(state.summary ?: summary)
                 val formatValue: (Long) -> String = { hiddenAmount ?: MoneyMath.format(it, summary.currency) }
-                val fullReturn = remember(summary) { buildPortfolioComparison(summary, Period.TODO) }
+                val fullReturn = remember(summary) { buildPortfolioComparison(summary, PortfolioPeriod.TODO) }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
@@ -231,15 +230,9 @@ internal fun PortfolioContent(
                             SectionCard {
                                 PortfolioCurve(state, summary, fullReturn != null, hiddenAmount, formatValue)
                                 SegmentedControl(
-                                    options = listOf(
-                                        stringResource(R.string.ini_period_1m),
-                                        stringResource(R.string.ini_period_3m),
-                                        stringResource(R.string.ini_period_6m),
-                                        stringResource(R.string.ini_period_1y),
-                                        stringResource(R.string.ini_period_max),
-                                    ),
-                                    selectedIndex = Period.entries.indexOf(state.period),
-                                    onSelected = { onSelectPeriod(Period.entries[it]) },
+                                    options = PortfolioPeriod.entries.map { stringResource(it.label) },
+                                    selectedIndex = state.period.ordinal,
+                                    onSelected = { onSelectPeriod(PortfolioPeriod.entries[it]) },
                                 )
                             }
                         }
@@ -421,7 +414,7 @@ private fun PortfolioCurve(
         ) { id -> selectedIndices = if (id in selectedIndices) selectedIndices - id else selectedIndices + id }
     } else {
         LineChart(
-            points = state.evolution.map { ChartPoint(pointLabel(it.date, state.period), it.totalMinor) },
+            points = state.evolution.map { ChartPoint(dayLabel(it.date), it.totalMinor) },
             formatValue = formatValue,
             description = stringResource(R.string.cartera_evolution_description),
             emptyText = stringResource(R.string.ini_no_data_period),

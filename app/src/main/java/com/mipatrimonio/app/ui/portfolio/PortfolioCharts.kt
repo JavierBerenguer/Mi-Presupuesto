@@ -1,14 +1,16 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import androidx.annotation.StringRes
+import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.ExposureFraction
 import com.mipatrimonio.app.data.sync.PortfolioExposure
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.domain.calc.PortfolioReturn
 import com.mipatrimonio.app.domain.calc.portfolioReturn
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.domain.usecase.Period
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
 
 internal const val OTHER_EXPOSURE = "Otros"
 internal const val GLOBAL_EXPOSURE = "Global"
@@ -60,25 +62,32 @@ internal fun aggregateExposure(summary: PortfolioSummary, axis: ExposureAxis): L
     }
 }
 
-/** Días contados desde el último dato, como en la web: las dos dan el mismo porcentaje. */
-private val Period.comparisonDays: Long?
-    get() = when (this) {
-        Period.MES -> 30
-        Period.TRES_MESES -> 91
-        Period.SEIS_MESES -> 182
-        Period.ANIO -> 365
-        Period.TODO -> null
+/** Periodos de Inversiones: los mismos que en la web y con el mismo primer día. */
+enum class PortfolioPeriod(@StringRes val label: Int, private val days: Long? = null) {
+    SEMANA(R.string.cartera_period_1w, 7),
+    MES(R.string.ini_period_1m, 30),
+    TRES_MESES(R.string.ini_period_3m, 91),
+    SEIS_MESES(R.string.ini_period_6m, 182),
+    ANIO_ACTUAL(R.string.cartera_period_year),
+    ANIO(R.string.ini_period_1y, 365),
+    TODO(R.string.ini_period_max),
+    ;
+
+    /** Se cuenta desde el último dato; el año empieza con el cierre del 31 de diciembre. */
+    fun start(last: LocalDate): LocalDate = when {
+        days != null -> last.minusDays(days)
+        this == ANIO_ACTUAL -> LocalDate.of(last.year - 1, 12, 31)
+        else -> LocalDate.MIN
     }
+}
 
 internal fun buildPortfolioComparison(
     summary: PortfolioSummary,
-    period: Period,
+    period: PortfolioPeriod,
 ): PortfolioReturn? {
     val comparison = summary.comparison ?: return null
-    val lastDate = comparison.dates.last()
-    val start = period.comparisonDays?.let { days ->
-        comparison.dates.indexOfFirst { it >= lastDate.minusDays(days) }
-    } ?: 0
+    val firstDay = period.start(comparison.dates.last())
+    val start = comparison.dates.indexOfFirst { it >= firstDay }
     val values = comparison.comparableValues.toMutableList()
     // Lo que ha cambiado la cabecera con los precios del móvil desde que la web publicó.
     values[values.lastIndex] += MoneyMath.toDecimal(summary.total.valueMinor, summary.currency) - comparison.publishedValue
