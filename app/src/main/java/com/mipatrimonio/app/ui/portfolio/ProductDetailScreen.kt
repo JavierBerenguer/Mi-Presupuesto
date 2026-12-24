@@ -51,6 +51,7 @@ import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
+import com.mipatrimonio.app.ui.movements.investmentMovementTitle
 import java.time.LocalDate
 
 @Composable
@@ -71,6 +72,7 @@ fun ProductDetailScreen(
         return
     }
     val movements = state.movements.filter { it.productoId == productId }
+    val productType = state.products.firstOrNull { it.id == productId }?.tipo ?: product.type
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
     Box(Modifier.fillMaxSize()) {
@@ -111,7 +113,7 @@ fun ProductDetailScreen(
             if (movements.isEmpty()) item { Text(stringResource(R.string.cartera_no_movements)) }
             items(movements, key = SyncMovimientoEntity::id) { movement ->
                 MovementRow(
-                    movement, state.accounts, hiddenAmount,
+                    movement, productType, state.accounts, hiddenAmount,
                     onEdit = { editing = movement }, onDelete = { deleting = movement },
                 )
             }
@@ -157,6 +159,7 @@ fun ProductDetailScreen(
 @Composable
 private fun MovementRow(
     movement: SyncMovimientoEntity,
+    productType: String,
     accounts: List<Account>,
     hiddenAmount: String?,
     onEdit: () -> Unit,
@@ -166,7 +169,10 @@ private fun MovementRow(
     val account = movement.cuentaId?.let { remote -> accounts.firstOrNull { SyncRepository.remoteIdMatchesAccount(remote, it.id) } }
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column { Text(movement.tipo.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleMedium); Text(formatDate(LocalDate.ofEpochDay(movement.fecha))) }
+            Column {
+                Text(investmentMovementTitle(movement.tipo, productType), style = MaterialTheme.typography.titleMedium)
+                Text(formatDate(LocalDate.ofEpochDay(movement.fecha)))
+            }
             if (hiddenAmount == null) MoneyText(movement.importeMinor, "EUR")
             else Text(hiddenAmount)
         }

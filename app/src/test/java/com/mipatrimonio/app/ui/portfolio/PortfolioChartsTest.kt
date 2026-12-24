@@ -2,11 +2,12 @@ package com.mipatrimonio.app.ui.portfolio
 
 import com.mipatrimonio.app.data.sync.ExposureFraction
 import com.mipatrimonio.app.data.sync.PortfolioComparison
-import com.mipatrimonio.app.data.sync.PortfolioComparisonPoint
 import com.mipatrimonio.app.data.sync.PortfolioExposure
+import com.mipatrimonio.app.data.sync.PortfolioIndex
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioTotal
+import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import com.mipatrimonio.app.domain.usecase.Period
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -39,48 +40,34 @@ class PortfolioChartsTest {
         assertEquals(listOf(ExposureGroup("A", 1), ExposureGroup("B", 1)), aggregateExposure(summary, ExposureAxis.REGION))
     }
 
-    @Test fun `rebasa ambos indices al primer dato comun del periodo y excluye fechas futuras`() {
-        val comparison = PortfolioComparison("MSCI World", listOf(
-            point("2026-01-30", null, "100"),
-            point("2026-01-31", "100", "100"),
-            point("2026-02-01", "110", null),
-            point("2026-02-02", "120", "125"),
-            point("2026-02-03", "108", "150"),
-            point("2026-02-04", "90", "200"),
-        ))
-        val today = LocalDate.parse("2026-02-03")
-        val month = buildPortfolioComparison(comparison, Period.MES, today)
-        assertEquals(listOf(
-            ComparisonReturn(LocalDate.parse("2026-01-31"), BigDecimal.ZERO, BigDecimal.ZERO),
-            ComparisonReturn(LocalDate.parse("2026-02-02"), BigDecimal("0.2"), BigDecimal("0.25")),
-            ComparisonReturn(today, BigDecimal("0.08"), BigDecimal("0.5")),
-        ), month)
-        val all = buildPortfolioComparison(comparison, Period.TODO, today)
-        assertEquals(LocalDate.parse("2026-01-31"), all.first().date)
-        assertEquals(BigDecimal("0.5"), all.last().reference)
-    }
-
     @Test fun `el mes son treinta dias desde el ultimo dato como en la web`() {
-        val comparison = PortfolioComparison("MSCI World", listOf(
-            point("2026-10-30", "50", "50"), point("2026-11-01", "100", "100"),
-            point("2026-11-30", "110", "120"), point("2026-12-01", "130", "125"),
-        ))
-        val month = buildPortfolioComparison(comparison, Period.MES, LocalDate.parse("2026-12-05"))
-        assertEquals(LocalDate.parse("2026-11-01"), month.first().date)
-        assertEquals(BigDecimal("0.3"), month.last().portfolio)
-        assertEquals(LocalDate.parse("2026-10-30"), buildPortfolioComparison(comparison, Period.TODO, LocalDate.parse("2026-12-05")).first().date)
+        val month = requireNotNull(buildPortfolioComparison(comparableSummary(), Period.MES))
+        assertEquals(LocalDate.parse("2026-11-01"), month.dates.first())
+        assertEquals(BigDecimal("0.4"), month.rates.last())
+        assertEquals(BigDecimal("0.25"), month.referenceRates.getValue("mundo").last())
     }
 
-    @Test fun `periodo sin coincidencias suficientes o base cero no dibuja curvas`() {
-        val comparison = PortfolioComparison("MSCI World", listOf(
-            point("2026-01-31", "100", null),
-            point("2026-02-01", null, "100"),
-            point("2026-02-02", "110", "110"),
-        ))
-        val today = LocalDate.parse("2026-02-02")
-        assertEquals(emptyList<ComparisonReturn>(), buildPortfolioComparison(comparison, Period.MES, today))
-        val zeroBase = comparison.copy(points = listOf(point("2026-02-01", "0", "100"), comparison.points.last()))
-        assertEquals(emptyList<ComparisonReturn>(), buildPortfolioComparison(zeroBase, Period.MES, today))
+    @Test fun `maximo conserva la base comparable y suma la variacion del precio de cabecera`() {
+        val summary = comparableSummary()
+        val full = requireNotNull(buildPortfolioComparison(summary, Period.TODO))
+        assertEquals(LocalDate.parse("2026-10-30"), full.dates.first())
+        assertEquals(0, full.gain.compareTo(BigDecimal(90)))
+        assertEquals(BigDecimal("1.8"), full.rates.last())
+    }
+
+    private fun comparableSummary(): PortfolioSummary {
+        val dates = listOf("2026-10-30", "2026-11-01", "2026-11-30", "2026-12-01").map { LocalDate.parse(it) }
+        val comparison = PortfolioComparison(
+            dates,
+            BigDecimal(150),
+            listOf(50, 100, 110, 130).map { BigDecimal(it) },
+            listOf(PortfolioFlow(dates.first(), BigDecimal(-50))),
+            listOf(PortfolioIndex("mundo", "MSCI World", listOf(50, 100, 120, 125).map { BigDecimal(it) })),
+        )
+        return PortfolioSummary(
+            "", "EUR", PortfolioTotal(16_000, 0, 0, BigDecimal.ZERO, null, 0),
+            emptyList(), emptyList(), emptyList(), comparison = comparison,
+        )
     }
 
     private fun product(name: String, value: Long): PortfolioProduct {
@@ -91,6 +78,4 @@ class PortfolioChartsTest {
         )
     }
 
-    private fun point(date: String, portfolio: String?, reference: String?) =
-        PortfolioComparisonPoint(LocalDate.parse(date), portfolio?.toBigDecimal(), reference?.toBigDecimal())
 }

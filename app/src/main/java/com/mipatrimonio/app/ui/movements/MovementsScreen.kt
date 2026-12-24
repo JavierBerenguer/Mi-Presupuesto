@@ -982,13 +982,18 @@ private fun movementPresentation(
             )
         }
         MovementPresentation(
-            stringResource(R.string.mov_investment_title, item.movement.tipo.replaceFirstChar(Char::uppercase), item.productName),
+            stringResource(R.string.mov_investment_title, investmentMovementTitle(item.movement.tipo, item.productType), item.productName),
             breakdown?.let { stringResource(R.string.mov_investment_account_breakdown, account, it) } ?: account,
             "EUR", AmountKind.NEUTRAL, false,
             stringResource(if (item.effectMinor >= 0L) R.string.mov_positive_amount else R.string.mov_negative_amount, amount),
         )
     }
 }
+
+@Composable
+internal fun investmentMovementTitle(movementType: String, productType: String?): String =
+    if (isPropertyRent(movementType, productType)) stringResource(R.string.mov_investment_rent)
+    else movementType.replaceFirstChar(Char::uppercase)
 
 internal fun investmentWithholdingAmounts(
     movement: com.mipatrimonio.app.data.db.SyncMovimientoEntity,

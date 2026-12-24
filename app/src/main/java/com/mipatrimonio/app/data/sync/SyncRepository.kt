@@ -6,16 +6,19 @@ import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.LiquidityMovement
+import com.mipatrimonio.app.domain.calc.RoundUpCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -63,7 +66,7 @@ class SyncRepository(
             is PortfolioSummaryResult.Success -> PortfolioSummaryResult.Success(revaluePortfolio(parsed.summary, prices, products))
             else -> parsed
         }
-    }
+    }.flowOn(Dispatchers.Default) // Leer años de datos diarios no debe frenar la pantalla.
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
     val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress
@@ -346,6 +349,9 @@ class SyncRepository(
         val transfers = ledger.transfers.first()
         val balanceRecords = ledger.accountBalances.first()
         val liquidityMovements = mapLiquidityMovements(movimientos.first(), accounts).entries
+        val roundUpPending = RoundUpCalculator.pendingByAccount(
+            accounts, transactions, ledger.roundUpRecords.first(), ledger.roundUpStructures.first(),
+        )
         var enqueued = false
         accounts.forEach { account ->
             val remoteId = accountIdToRemoteId(account.id)
@@ -357,6 +363,7 @@ class SyncRepository(
                 .put("saldo", MoneyMath.toDecimal(BalanceCalculator.balance(
                     account, transactions, transfers, today(), liquidityMovements, balanceRecords,
                 ), account.currency))
+                .put("redondeo_pendiente", MoneyMath.toDecimal(roundUpPending[account.id] ?: 0L, account.currency))
                 .put("saldo_fecha", nowIso()).put("archivada", account.archived)
                 .put("deleted_at", JSONObject.NULL)
             if (config.syncAccountHistorySupported) {

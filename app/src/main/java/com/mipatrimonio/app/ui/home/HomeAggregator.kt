@@ -21,6 +21,7 @@ import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.Budget
 import com.mipatrimonio.app.domain.model.BudgetPeriod
+import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.domain.model.Transaction
@@ -30,6 +31,7 @@ import com.mipatrimonio.app.domain.notifications.NotificationStructure
 import com.mipatrimonio.app.domain.usecase.HistoryCalculator
 import com.mipatrimonio.app.domain.usecase.NetWorthPoint
 import com.mipatrimonio.app.domain.usecase.Period
+import com.mipatrimonio.app.ui.portfolio.buildPortfolioComparison
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.Normalizer
@@ -291,6 +293,9 @@ internal fun buildEvolutionSeries(
 }
 
 internal fun PortfolioSummary.toInvestmentSummary(): InvestmentSummary {
+    // Los mismos euros y el mismo porcentaje que la cabecera de Inversiones.
+    val sinceStart = buildPortfolioComparison(copy(comparison = comparison?.copy(indices = emptyList())), Period.TODO)
+        ?.takeIf { it.rates.last() != null }
     val withContributed = products.filter { it.contributedMinor > 0L }
     val gain = withContributed.fold(0L) { sum, product -> Math.addExact(sum, product.gainMinor) }
     val contributed = withContributed.fold(0L) { sum, product -> Math.addExact(sum, product.contributedMinor) }
@@ -299,8 +304,8 @@ internal fun PortfolioSummary.toInvestmentSummary(): InvestmentSummary {
     val includedValue = includedClasses.fold(0L) { sum, item -> Math.addExact(sum, item.valueMinor) }
     return InvestmentSummary(
         valueMinor = total.valueMinor,
-        gainMinor = gain,
-        returnRate = if (contributed <= 0L) null else BigDecimal.valueOf(gain)
+        gainMinor = sinceStart?.let { MoneyMath.toMinor(it.gain, currency) } ?: gain,
+        returnRate = sinceStart?.rates?.last() ?: if (contributed <= 0L) null else BigDecimal.valueOf(gain)
             .divide(BigDecimal.valueOf(contributed), 10, RoundingMode.HALF_UP),
         irr = total.irr,
         classes = includedClasses.take(4).map { item ->

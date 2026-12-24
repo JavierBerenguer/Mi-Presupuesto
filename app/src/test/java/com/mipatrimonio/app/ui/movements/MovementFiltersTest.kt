@@ -11,10 +11,18 @@ import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.domain.model.InvestmentKind
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MovementFiltersTest {
+    @Test fun `solo el dividendo de un inmueble se presenta como alquiler`() {
+        assertTrue(isPropertyRent("dividendo", "inmueble"))
+        assertTrue(isPropertyRent("dividendo", "Inmueble"))
+        assertFalse(isPropertyRent("dividendo", "fondo"))
+        assertFalse(isPropertyRent("dividendo", null))
+        assertFalse(isPropertyRent("venta", "inmueble"))
+    }
     @Test
     fun `liquidez se asocia a su cuenta local para la visibilidad`() {
         val movement = SyncMovimientoEntity(

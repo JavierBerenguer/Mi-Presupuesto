@@ -48,6 +48,7 @@ sealed interface MovementItem {
         val localAccountId: String,
         val effectMinor: Long,
         val categoryId: String? = null,
+        val productType: String? = null,
     ) : MovementItem {
         override val date: LocalDate = LocalDate.ofEpochDay(movement.fecha)
         override val createdAt: Long = 0L
@@ -55,6 +56,9 @@ sealed interface MovementItem {
     }
 
 }
+
+internal fun isPropertyRent(movementType: String, productType: String?): Boolean =
+    movementType == "dividendo" && productType.equals("inmueble", ignoreCase = true)
 
 internal fun movementAccountIds(item: MovementItem): Set<String> = when (item) {
     is MovementItem.Tx -> buildSet {
@@ -237,7 +241,7 @@ private fun searchableText(
 
     is MovementItem.Liquidity -> listOf(
         item.productName,
-        item.movement.tipo,
+        if (isPropertyRent(item.movement.tipo, item.productType)) "alquiler" else item.movement.tipo,
         item.categoryId?.let(categoriesById::get)?.name.orEmpty(),
         accountsById[item.localAccountId]?.name.orEmpty(),
     ).joinToString(" ")

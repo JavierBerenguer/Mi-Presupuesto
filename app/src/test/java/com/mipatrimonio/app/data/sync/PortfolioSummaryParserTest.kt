@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.usecase.Period
+import com.mipatrimonio.app.ui.home.toInvestmentSummary
 import com.mipatrimonio.app.ui.portfolio.ExposureAxis
 import com.mipatrimonio.app.ui.portfolio.aggregateExposure
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioComparison
@@ -86,7 +87,7 @@ class PortfolioSummaryParserTest {
         assertEquals(2, summary.history?.size)
     }
 
-    @Test fun `reparto del catalogo usa el valor de cada cartera y comparacion solo en el total`() {
+    @Test fun `carteras conservan sus propios flujos y serie comparable con los indices compartidos`() {
         val root = enrichedSummary()
         val summary = parse(root)
         val first = summary.portfolios[0].summary
@@ -94,19 +95,20 @@ class PortfolioSummaryParserTest {
         assertEquals(10_000L, aggregateExposure(first, ExposureAxis.REGION).single().valueMinor)
         assertEquals(2_345L, aggregateExposure(second, ExposureAxis.REGION).single().valueMinor)
         assertEquals("Europa", aggregateExposure(first, ExposureAxis.REGION).single().name)
-        assertEquals("MSCI World", summary.comparison?.name)
-        assertEquals(listOf(null, "125.5"), summary.comparison?.points?.map { it.portfolioIndex?.toPlainString() })
-        assertEquals(listOf(null, "100"), summary.comparison?.points?.map { it.referenceIndex?.toPlainString() })
-        assertNull(first.comparison)
+        assertEquals(listOf("MSCI World", "S&P 500"), summary.comparison?.indices?.map { it.name })
+        assertEquals(listOf("0", "120"), summary.comparison?.comparableValues?.map { it.toPlainString() })
+        assertEquals(listOf("0", "100"), first.comparison?.comparableValues?.map { it.toPlainString() })
+        assertEquals(BigDecimal("-90"), first.comparison?.flows?.single()?.amount)
+        assertEquals(summary.comparison?.indices, first.comparison?.indices)
         assertNull(second.comparison)
     }
 
-    @Test fun `fechas desordenadas conservan su correspondencia con los indices`() {
+    @Test fun `con fechas desordenadas no hay comparacion y un indice invalido se omite`() {
         val root = enrichedSummary()
+        root.getJSONObject("comparacion").getJSONArray("referencias").getJSONObject(1).put("indice", JSONArray("[100,0]"))
+        assertEquals(listOf("MSCI World"), parse(root).comparison?.indices?.map { it.name })
         root.getJSONObject("serie").put("fechas", JSONArray("""["2026-01-02","2026-01-01"]"""))
-        val points = requireNotNull(parse(root).comparison).points
-        assertEquals(listOf(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2)), points.map { it.date })
-        assertEquals(listOf("125.5", null), points.map { it.portfolioIndex?.toPlainString() })
+        assertNull(parse(root).comparison)
     }
 
     @Test fun `reparto mal formado se omite y deja visible el resto del resumen`() {
@@ -122,7 +124,7 @@ class PortfolioSummaryParserTest {
             assertNull(invalid, summary.products.single().exposure)
             assertEquals(12_345L, summary.total.valueMinor)
             assertEquals(2, summary.portfolios.size)
-            assertEquals("MSCI World", summary.comparison?.name)
+            assertEquals("MSCI World", summary.comparison?.indices?.first()?.name)
         }
     }
 
@@ -135,7 +137,7 @@ class PortfolioSummaryParserTest {
             val root = enrichedSummary()
             root.put("comparacion", JSONObject("""{"comparacion":$invalid}""").get("comparacion"))
             val summary = parse(root)
-            assertNull(invalid, summary.comparison)
+            assertEquals(invalid, emptyList<PortfolioIndex>(), summary.comparison?.indices)
             assertEquals(2, summary.history?.size)
             assertEquals("Europa", aggregateExposure(summary, ExposureAxis.REGION).single().name)
         }
@@ -178,20 +180,26 @@ class PortfolioSummaryParserTest {
         }
     }
 
-    @Test fun `la referencia del caso comun conserva el tramo nulo y la rentabilidad final`() {
-        val reference = exposureFixture().getJSONObject("comparacion").getJSONArray("referencia")
-        val dates = JSONArray((1..6).map { "2026-01-0$it" })
-        val root = JSONObject(JSON)
-            .put("serie", JSONObject().put("fechas", dates).put("inversion", JSONArray("[0,1000,1100,1650,1400,1490]")))
-            .put("comparacion", JSONObject().put("nombre", "MSCI World")
-                .put("tuya", JSONArray("[null,100,120,130,120,141]")).put("referencia", reference))
-        val comparison = requireNotNull(parse(root).comparison)
-        assertNull(comparison.points.first().referenceIndex)
-        val returns = buildPortfolioComparison(comparison, Period.MES, LocalDate.parse("2026-01-06"))
-        assertEquals(5, returns.size)
-        assertEquals(LocalDate.parse("2026-01-02"), returns.first().date)
-        assertEquals(BigDecimal("0.41"), returns.last().portfolio)
-        assertEquals(BigDecimal("0.261"), returns.last().reference)
+    @Test fun `el resumen de la web da los mismos euros y porcentajes que la web`() {
+        val case = JSONObject(requireNotNull(javaClass.getResource("/resumen_web.json")).readText())
+        val summary = parse(case.getJSONObject("resumen"))
+        val expected = case.getJSONObject("esperado")
+        val shown = mapOf("Todas" to summary) + summary.portfolios.associate { it.name to it.summary }
+        assertEquals(expected.keys().asSequence().toSet(), shown.keys)
+        shown.forEach { (name, portfolio) ->
+            val result = requireNotNull(buildPortfolioComparison(portfolio, Period.TODO))
+            val real = listOf(result.gain, result.rates.last(), result.referenceRates.getValue("mundo").last())
+            real.forEachIndexed { index, value ->
+                assertEquals("$name $index", expected.getJSONArray(name).getDouble(index), requireNotNull(value).toDouble(), 1e-9)
+            }
+            assertEquals(MoneyMath.toMinor(result.gain, "EUR") to result.rates.last(), portfolio.toInvestmentSummary().let { it.gainMinor to it.returnRate })
+        }
+    }
+
+    @Test fun `la comparacion guardada de version anterior se ignora`() {
+        val root = JSONObject(JSON.dropLast(1) + PORTFOLIOS + "}")
+            .put("comparacion", JSONObject("""{"nombre":"MSCI World","tuya":[null,125.5],"referencia":[null,100]}"""))
+        assertNull(parse(root).comparison)
     }
 
     private fun exposureFixture() =
@@ -206,7 +214,18 @@ class PortfolioSummaryParserTest {
     private fun enrichedSummary(): JSONObject {
         val root = JSONObject(JSON.dropLast(1) + PORTFOLIOS + "}")
         root.getJSONArray("productos").getJSONObject(0).put("reparto", JSONObject(EXPOSURE))
-        return root.put("comparacion", JSONObject("""{"nombre":"MSCI World","tuya":[null,125.5],"referencia":[null,100]}"""))
+        root.getJSONArray("carteras").getJSONObject(0)
+            .put("flujos", JSONArray("""[["2026-01-02",-90]]"""))
+            .put("serieComparable", JSONArray("[0,100]"))
+        root.getJSONObject("total").put("flujos", JSONArray("""[["2026-01-02",-100]]"""))
+            .put("serieComparable", JSONArray("[0,120]"))
+        return root.put("comparacion", JSONObject("""
+                {"version":2,"referencias":[
+                    {"id":"mundo","nombre":"MSCI World","indice":[100,110]},
+                    {"id":"sp500","nombre":"S&P 500","indice":[100,115]},
+                    {"id":"6040","nombre":"60/40","indice":[100]}
+                ]}
+            """.trimIndent()))
     }
 
     private fun parse(root: JSONObject) = (PortfolioSummaryParser.parse(root.toString()) as PortfolioSummaryResult.Success).summary

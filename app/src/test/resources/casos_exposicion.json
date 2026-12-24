@@ -53,10 +53,5 @@
     "regiones": {"Europa": 720, "Norteamérica": 420, "Otros": 60, "Global": 700, "Sin clasificar": 1200},
     "paises": {"Estados Unidos": 420, "España": 220, "Otros": 30, "País inventado": 30, "Europa (sin detallar)": 500, "Global": 700, "Sin clasificar": 1200},
     "sectores": {"Tecnología": 450, "Salud": 290, "Criptoactivos": 300, "Materias primas": 400, "Sin clasificar": 1660}
-  },
-  "comparacion": {
-    "serie": [null, 1000, 1100, 1650, 1400, 1490],
-    "aportado": [null, 1000, 1000, 1500, 1200, 1200],
-    "referencia": [null, 100, 110, 115, 118.48, 126.1]
   }
 }
