@@ -292,19 +292,26 @@ internal fun PortfolioContent(
 }
 
 /** Colores repartidos sobre el total, para que cada producto y cada tipo lleven el mismo en todas las carteras. */
-private class PortfolioColors(whole: PortfolioSummary, private val palette: List<Color>) {
+private class PortfolioColors(whole: PortfolioSummary, private val palette: List<Color>, private val unclassified: Color) {
     private val products = whole.productsByValue().map { it.id }
     private val classes = whole.classes.map { it.name }
     fun product(id: String) = color(products.indexOf(id))
     fun type(name: String) = color(classes.indexOf(name))
-    fun exposure(index: Int) = color(index)
+    /** Tonos fijos para lo que no es un sitio ni un sector, como en la web. */
+    fun exposure(name: String, index: Int) = when (name) {
+        UNCLASSIFIED_EXPOSURE -> unclassified
+        OTHER_EXPOSURE -> color(palette.lastIndex)
+        GLOBAL_EXPOSURE -> color(palette.lastIndex - 1)
+        else -> color(index)
+    }
     private fun color(index: Int) = palette[index.coerceAtLeast(0) % palette.size]
 }
 
 @Composable
 private fun rememberPortfolioColors(whole: PortfolioSummary): PortfolioColors {
     val palette = MaterialTheme.extras.productColors
-    return remember(whole, palette) { PortfolioColors(whole, palette) }
+    val unclassified = MaterialTheme.colorScheme.outline
+    return remember(whole, palette, unclassified) { PortfolioColors(whole, palette, unclassified) }
 }
 
 @Composable
@@ -420,13 +427,13 @@ private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors) 
                 UNCLASSIFIED_EXPOSURE -> stringResource(R.string.cartera_exposure_unclassified)
                 else -> group.name
             }
-            DonutSlice(label, group.valueMinor, colors.exposure(index))
+            DonutSlice(label, group.valueMinor, colors.exposure(group.name, index))
         }
     }
     val formatValue: (Long) -> String = { MoneyMath.format(it, summary.currency) }
     val description = stringResource(mode.description)
     val emptyText = stringResource(R.string.cartera_no_products)
-    val centerValue = if (mode.axis == null) summary.total.valueMinor else slices.sumOf { it.valueMinor }
+    val centerValue = if (mode.axis == null) summary.total.valueMinor else exposureInvestedMinor(summary)
     SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.cartera_composition), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))

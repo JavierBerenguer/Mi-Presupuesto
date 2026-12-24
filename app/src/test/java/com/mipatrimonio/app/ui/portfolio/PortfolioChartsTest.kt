@@ -51,12 +51,24 @@ class PortfolioChartsTest {
         val today = LocalDate.parse("2026-02-03")
         val month = buildPortfolioComparison(comparison, Period.MES, today)
         assertEquals(listOf(
-            ComparisonReturn(LocalDate.parse("2026-02-02"), BigDecimal.ZERO, BigDecimal.ZERO),
-            ComparisonReturn(today, BigDecimal("-0.1"), BigDecimal("0.2")),
+            ComparisonReturn(LocalDate.parse("2026-01-31"), BigDecimal.ZERO, BigDecimal.ZERO),
+            ComparisonReturn(LocalDate.parse("2026-02-02"), BigDecimal("0.2"), BigDecimal("0.25")),
+            ComparisonReturn(today, BigDecimal("0.08"), BigDecimal("0.5")),
         ), month)
         val all = buildPortfolioComparison(comparison, Period.TODO, today)
         assertEquals(LocalDate.parse("2026-01-31"), all.first().date)
         assertEquals(BigDecimal("0.5"), all.last().reference)
+    }
+
+    @Test fun `el mes son treinta dias desde el ultimo dato como en la web`() {
+        val comparison = PortfolioComparison("MSCI World", listOf(
+            point("2026-10-30", "50", "50"), point("2026-11-01", "100", "100"),
+            point("2026-11-30", "110", "120"), point("2026-12-01", "130", "125"),
+        ))
+        val month = buildPortfolioComparison(comparison, Period.MES, LocalDate.parse("2026-12-05"))
+        assertEquals(LocalDate.parse("2026-11-01"), month.first().date)
+        assertEquals(BigDecimal("0.3"), month.last().portfolio)
+        assertEquals(LocalDate.parse("2026-10-30"), buildPortfolioComparison(comparison, Period.TODO, LocalDate.parse("2026-12-05")).first().date)
     }
 
     @Test fun `periodo sin coincidencias suficientes o base cero no dibuja curvas`() {

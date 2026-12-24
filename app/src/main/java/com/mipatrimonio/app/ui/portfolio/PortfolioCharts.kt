@@ -23,6 +23,10 @@ internal enum class ExposureAxis(val fractions: (PortfolioExposure) -> List<Expo
 
 internal data class ExposureGroup(val name: String, val valueMinor: Long)
 
+/** Lo invertido que se reparte, incluidos los grupos que no se enseñan por redondear a 0 %. */
+internal fun exposureInvestedMinor(summary: PortfolioSummary): Long =
+    summary.products.filter { it.exposure != null && it.valueMinor > 0L }.sumOf { it.valueMinor }
+
 internal fun aggregateExposure(summary: PortfolioSummary, axis: ExposureAxis): List<ExposureGroup> {
     val amounts = mutableMapOf<String, BigDecimal>()
     var invested = BigDecimal.ZERO
@@ -58,16 +62,27 @@ internal fun aggregateExposure(summary: PortfolioSummary, axis: ExposureAxis): L
 
 data class ComparisonReturn(val date: LocalDate, val portfolio: BigDecimal, val reference: BigDecimal)
 
+/** Días contados desde el último dato, como en la web: las dos dan el mismo porcentaje. */
+private val Period.comparisonDays: Long?
+    get() = when (this) {
+        Period.MES -> 30
+        Period.TRES_MESES -> 91
+        Period.SEIS_MESES -> 182
+        Period.ANIO -> 365
+        Period.TODO -> null
+    }
+
 internal fun buildPortfolioComparison(
     comparison: PortfolioComparison,
     period: Period,
     today: LocalDate,
 ): List<ComparisonReturn> {
-    val range = period.range(today, comparison.points.firstOrNull()?.date)
-    val common = comparison.points.mapNotNull { point ->
+    val published = comparison.points.filter { it.date <= today }
+    val start = period.comparisonDays?.let { days -> published.lastOrNull()?.date?.minusDays(days) } ?: LocalDate.MIN
+    val common = published.mapNotNull { point ->
         val portfolio = point.portfolioIndex ?: return@mapNotNull null
         val reference = point.referenceIndex ?: return@mapNotNull null
-        if (point.date in range) ComparisonReturn(point.date, portfolio, reference) else null
+        if (point.date >= start) ComparisonReturn(point.date, portfolio, reference) else null
     }
     if (common.size < 2) return emptyList()
     val base = common.first()
