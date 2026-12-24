@@ -79,6 +79,7 @@ data class PortfolioUiState(
     val evolution: List<NetWorthPoint> = emptyList(),
     /** Nombre de la cartera elegida; nulo es «Todas». */
     val portfolio: String? = null,
+    val comparisonReturns: List<ComparisonReturn> = emptyList(),
 ) {
     /** Lo que se enseña: la cartera elegida o, si no hay o ya no existe, el total. */
     val shown: PortfolioSummary? get() = summary?.portfolio(portfolio)
@@ -180,6 +181,8 @@ class PortfolioViewModel(
             else -> PortfolioStatus.READY
         }
         val summary = (parsed as? PortfolioSummaryResult.Success)?.summary
+        val selectedPortfolio = local.portfolio?.takeIf { name -> summary?.portfolios.orEmpty().any { it.name == name } }
+        val date = today()
         PortfolioUiState(
             loading = values[0] == null, status = status,
             summary = summary,
@@ -188,8 +191,10 @@ class PortfolioViewModel(
             error = local.error ?: (parsed as? PortfolioSummaryResult.Error)?.message,
             prices = local.prices,
             period = local.period,
-            evolution = buildPortfolioEvolution(summary?.portfolio(local.portfolio)?.history, local.period, today()),
-            portfolio = local.portfolio?.takeIf { name -> summary?.portfolios.orEmpty().any { it.name == name } },
+            evolution = buildPortfolioEvolution(summary?.portfolio(selectedPortfolio)?.history, local.period, date),
+            portfolio = selectedPortfolio,
+            comparisonReturns = summary?.comparison?.takeIf { selectedPortfolio == null }
+                ?.let { buildPortfolioComparison(it, local.period, date) }.orEmpty(),
             originalNotifications = notificationRecords.mapNotNull { record ->
                 record.syncMovementId?.let { it to record.text }
             }.toMap(),

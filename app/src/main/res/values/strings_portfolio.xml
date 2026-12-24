@@ -19,6 +19,15 @@
     <string name="cartera_distribution_description">Distribución del valor de las inversiones por clase de producto.</string>
     <string name="cartera_products">Productos</string>
     <string name="cartera_types">Tipos</string>
+    <string name="cartera_region">Región</string>
+    <string name="cartera_country">País</string>
+    <string name="cartera_sector">Sector</string>
+    <string name="cartera_region_description">Distribución del valor de las inversiones por región.</string>
+    <string name="cartera_country_description">Distribución del valor de las inversiones por país.</string>
+    <string name="cartera_sector_description">Distribución del valor de las inversiones por sector.</string>
+    <string name="cartera_exposure_other">Otros</string>
+    <string name="cartera_exposure_global">Global</string>
+    <string name="cartera_exposure_unclassified">Sin clasificar</string>
     <string name="cartera_composition">Composición</string>
     <string name="cartera_composition_description">Distribución del valor de las inversiones por producto.</string>
     <string name="cartera_as_squares">Ver en cuadrados</string>
@@ -40,6 +49,11 @@
     <string name="cartera_contributed_value">Inversión %1$s</string>
     <string name="cartera_gain_pair">%1$s · %2$s</string>
     <string name="cartera_evolution_description">Evolución del valor de las inversiones.</string>
+    <string name="cartera_value_curve">Valor</string>
+    <string name="cartera_comparison_description">Rentabilidad de tu cartera y del %1$s desde la primera fecha con datos de ambas.</string>
+    <string name="cartera_comparison_no_data">Se necesitan dos fechas con datos comparables de tu cartera y del índice en este periodo.</string>
+    <string name="cartera_comparison_portfolio">Tu cartera</string>
+    <string name="cartera_comparison_legend">%1$s · %2$s</string>
     <string name="cartera_no_products">Sin productos</string>
     <string name="cartera_without_contributed">Sin dato de aportado</string>
     <string name="cartera_contributed_unknown">Sin dato</string>
