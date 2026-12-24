@@ -32,28 +32,14 @@ class PortfolioReturnTest {
                     PortfolioFlow(LocalDate.parse(row.getString(0)), row.get(1).toString().toBigDecimal())
                 }
             }
-            val result = requireNotNull(portfolioReturn(
+            val result = portfolioReturn(
                 dates, case.getJSONArray("serieComparable").decimals(), flows, case.getInt("desde"),
                 mapOf("reference" to case.getJSONArray("indice").decimals()),
-            ))
+            )
             assertEquals(name, dates.drop(case.getInt("inicio")), result.dates)
             assertRates(name, case.getJSONArray("tuya"), result.rates)
             assertRates(name, case.getJSONArray("referencia"), result.referenceRates.getValue("reference"))
         }
-    }
-
-    @Test fun `sin flujos no hay rentabilidad y un indice invalido no descarta los demas`() {
-        val date = LocalDate.of(2026, 1, 1)
-        val dates = listOf(date, date.plusDays(1))
-        val values = listOf(BigDecimal(100), BigDecimal(120))
-        assertNull(portfolioReturn(dates, values, emptyList()))
-        val result = requireNotNull(portfolioReturn(
-            dates, values, listOf(PortfolioFlow(date, BigDecimal(-100))),
-            indices = mapOf("mundo" to values, "corto" to listOf(BigDecimal.ONE), "cero" to listOf(BigDecimal.ONE, BigDecimal.ZERO)),
-        ))
-        assertEquals(setOf("mundo"), result.referenceRates.keys)
-        assertEquals(BigDecimal("0.2"), result.rates.last())
-        assertEquals(0, result.gain.compareTo(BigDecimal(20)))
     }
 
     private fun JSONArray.decimals() = List(length()) { get(it).toString().toBigDecimal() }

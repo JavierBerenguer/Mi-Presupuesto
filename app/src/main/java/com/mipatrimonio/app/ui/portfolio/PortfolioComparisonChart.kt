@@ -2,7 +2,6 @@ package com.mipatrimonio.app.ui.portfolio
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,7 +25,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,15 +52,15 @@ private data class ReturnLine(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PortfolioComparisonChart(
+    portfolioName: String,
     indices: List<PortfolioIndex>,
-    returns: PortfolioReturn?,
+    returns: PortfolioReturn,
     selected: List<String>,
     onToggleIndex: (String) -> Unit,
 ) {
-    val available = indices.filter { returns?.referenceRates?.containsKey(it.id) == true }
-    if (available.isNotEmpty()) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            available.forEach { index ->
+    if (indices.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            indices.forEach { index ->
                 FilterChip(
                     selected = index.id in selected,
                     onClick = { onToggleIndex(index.id) },
@@ -72,19 +70,15 @@ internal fun PortfolioComparisonChart(
             }
         }
     }
-    if (returns == null || returns.rates.none { it != null }) {
+    val rate = returns.rates.last()
+    if (rate == null) {
         Text(stringResource(R.string.cartera_comparison_no_data), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    val personal = ReturnLine(
-        stringResource(R.string.cartera_comparison_portfolio), returns.rates, MaterialTheme.colorScheme.primary,
-    )
-    val references = available.filter { it.id in selected }.map { index ->
-        index.returnLine(returns.referenceRates.getValue(index.id))
-    }
-    val lines = listOf(personal) + references
+    val lines = listOf(ReturnLine(portfolioName, returns.rates, MaterialTheme.colorScheme.primary)) +
+        indices.filter { it.id in selected }.map { it.returnLine(returns.referenceRates.getValue(it.id)) }
     ReturnPlot(returns, lines)
-    ReturnLegend(lines, returns.rates.lastOrNull())
+    ReturnLegend(lines, rate)
 }
 
 @Composable
@@ -137,12 +131,8 @@ private fun ReturnPlot(result: PortfolioReturn, lines: List<ReturnLine>) {
                     val elapsed = result.dates[index].toEpochDay() - first.toEpochDay()
                     val x = if (days == 0L) center.x else size.width * elapsed.toFloat() / days.toFloat()
                     val y = ordinate(rate)
-                    if (line.rates.getOrNull(index - 1) == null) {
-                        path.moveTo(x, y)
-                        if (line.rates.getOrNull(index + 1) == null) drawCircle(line.color, 3.dp.toPx(), Offset(x, y))
-                    } else {
-                        path.lineTo(x, y)
-                    }
+                    if (path.isEmpty) path.moveTo(x, y) else path.lineTo(x, y)
+                    if (line.rates.size == 1) drawCircle(line.color, 3.dp.toPx(), Offset(x, y))
                 }
                 val width = if (line === lines.first()) 3.dp else 2.dp
                 drawPath(path, line.color, style = Stroke(width = width.toPx(), pathEffect = line.pathEffect(density)))
@@ -161,41 +151,36 @@ private fun ReturnPlot(result: PortfolioReturn, lines: List<ReturnLine>) {
 }
 
 @Composable
-private fun ReturnLegend(lines: List<ReturnLine>, personalRate: BigDecimal?) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compact = maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            lines.forEachIndexed { index, line ->
-                val rate = line.rates.lastOrNull()
-                val difference = if (index > 0 && rate != null && personalRate != null) personalRate - rate else null
-                val position = difference?.let {
-                    val points = it.movePointRight(2).setScale(1, RoundingMode.HALF_UP)
-                    if (points.signum() == 0) stringResource(R.string.cartera_comparison_equal)
-                    else stringResource(
-                        if (it.signum() > 0) R.string.cartera_comparison_ahead else R.string.cartera_comparison_behind,
-                        MoneyMath.formatNumber(points.abs(), 1, 1, RoundingMode.HALF_UP),
+private fun ReturnLegend(lines: List<ReturnLine>, personalRate: BigDecimal) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        lines.forEachIndexed { index, line ->
+            val rate = requireNotNull(line.rates.last()) // Los huecos solo están antes de la primera compra.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Canvas(Modifier.padding(top = 4.dp).size(width = 30.dp, height = 12.dp)) {
+                    drawLine(
+                        line.color, Offset(0f, center.y), Offset(size.width, center.y),
+                        strokeWidth = 2.dp.toPx(), pathEffect = line.pathEffect(density),
                     )
                 }
-                val rateLabel = rate?.let(::signedPercent) ?: stringResource(R.string.cartera_not_available)
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Canvas(Modifier.size(width = 30.dp, height = 12.dp)) {
-                            drawLine(
-                                line.color, Offset(0f, center.y), Offset(size.width, center.y),
-                                strokeWidth = 2.dp.toPx(), pathEffect = line.pathEffect(density),
-                            )
-                        }
-                        Text(line.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Text(rateLabel, Modifier.weight(0.7f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
-                        if (!compact) {
-                            Text(position.orEmpty(), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (compact && position != null) {
-                        Text(position, Modifier.padding(start = 38.dp), style = MaterialTheme.typography.bodySmall)
-                    }
+                Column(Modifier.weight(1f)) {
+                    Text(line.name, style = MaterialTheme.typography.bodyMedium)
+                    if (index > 0) Text(
+                        differenceLabel(personalRate - rate), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
+                Text(signedPercent(rate), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
+}
+
+@Composable
+private fun differenceLabel(difference: BigDecimal): String {
+    val points = difference.movePointRight(2).setScale(1, RoundingMode.HALF_UP)
+    if (points.signum() == 0) return stringResource(R.string.cartera_comparison_equal)
+    return stringResource(
+        if (points.signum() > 0) R.string.cartera_comparison_ahead else R.string.cartera_comparison_behind,
+        MoneyMath.formatNumber(points.abs(), 1, 1, RoundingMode.HALF_UP),
+    )
 }

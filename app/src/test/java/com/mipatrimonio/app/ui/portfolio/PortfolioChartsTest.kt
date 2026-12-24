@@ -59,7 +59,7 @@ class PortfolioChartsTest {
         val dates = listOf("2026-10-30", "2026-11-01", "2026-11-30", "2026-12-01").map { LocalDate.parse(it) }
         val comparison = PortfolioComparison(
             dates,
-            listOf(50, 100, 110, 150).map { BigDecimal(it) },
+            BigDecimal(150),
             listOf(50, 100, 110, 130).map { BigDecimal(it) },
             listOf(PortfolioFlow(dates.first(), BigDecimal(-50))),
             listOf(PortfolioIndex("mundo", "MSCI World", listOf(50, 100, 120, 125).map { BigDecimal(it) })),

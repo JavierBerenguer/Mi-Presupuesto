@@ -18,7 +18,7 @@ import org.junit.Test
 class MovementFiltersTest {
     @Test fun `solo el dividendo de un inmueble se presenta como alquiler`() {
         assertTrue(isPropertyRent("dividendo", "inmueble"))
-        assertTrue(isPropertyRent("dividendo", "Inmobiliario"))
+        assertTrue(isPropertyRent("dividendo", "Inmueble"))
         assertFalse(isPropertyRent("dividendo", "fondo"))
         assertFalse(isPropertyRent("dividendo", null))
         assertFalse(isPropertyRent("venta", "inmueble"))

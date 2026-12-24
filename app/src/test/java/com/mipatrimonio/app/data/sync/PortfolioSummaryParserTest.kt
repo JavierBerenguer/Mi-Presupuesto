@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.usecase.Period
+import com.mipatrimonio.app.ui.home.toInvestmentSummary
 import com.mipatrimonio.app.ui.portfolio.ExposureAxis
 import com.mipatrimonio.app.ui.portfolio.aggregateExposure
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioComparison
@@ -102,13 +103,12 @@ class PortfolioSummaryParserTest {
         assertNull(second.comparison)
     }
 
-    @Test fun `fechas desordenadas conservan su correspondencia con los indices`() {
+    @Test fun `con fechas desordenadas no hay comparacion y un indice invalido se omite`() {
         val root = enrichedSummary()
+        root.getJSONObject("comparacion").getJSONArray("referencias").getJSONObject(1).put("indice", JSONArray("[100,0]"))
+        assertEquals(listOf("MSCI World"), parse(root).comparison?.indices?.map { it.name })
         root.getJSONObject("serie").put("fechas", JSONArray("""["2026-01-02","2026-01-01"]"""))
-        val comparison = requireNotNull(parse(root).comparison)
-        assertEquals(listOf(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2)), comparison.dates)
-        assertEquals(listOf(BigDecimal("120"), BigDecimal.ZERO), comparison.comparableValues)
-        assertEquals(listOf(BigDecimal("110"), BigDecimal("100")), comparison.indices.first().levels)
+        assertNull(parse(root).comparison)
     }
 
     @Test fun `reparto mal formado se omite y deja visible el resto del resumen`() {
@@ -192,6 +192,7 @@ class PortfolioSummaryParserTest {
             real.forEachIndexed { index, value ->
                 assertEquals("$name $index", expected.getJSONArray(name).getDouble(index), requireNotNull(value).toDouble(), 1e-9)
             }
+            assertEquals(MoneyMath.toMinor(result.gain, "EUR") to result.rates.last(), portfolio.toInvestmentSummary().let { it.gainMinor to it.returnRate })
         }
     }
 

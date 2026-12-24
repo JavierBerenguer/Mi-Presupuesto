@@ -75,13 +75,13 @@ internal fun buildPortfolioComparison(
     period: Period,
 ): PortfolioReturn? {
     val comparison = summary.comparison ?: return null
-    val lastDate = comparison.dates.lastOrNull() ?: return null
+    val lastDate = comparison.dates.last()
     val start = period.comparisonDays?.let { days ->
         comparison.dates.indexOfFirst { it >= lastDate.minusDays(days) }
     } ?: 0
     val values = comparison.comparableValues.toMutableList()
-    // El historial de Valor puede haber cambiado al revalorizar; aquí se usa el cierre publicado.
-    values[values.lastIndex] += MoneyMath.toDecimal(summary.total.valueMinor, summary.currency) - comparison.investments.last()
+    // Lo que ha cambiado la cabecera con los precios del móvil desde que la web publicó.
+    values[values.lastIndex] += MoneyMath.toDecimal(summary.total.valueMinor, summary.currency) - comparison.publishedValue
     return portfolioReturn(
         comparison.dates, values, comparison.flows, start,
         comparison.indices.associate { it.id to it.levels },

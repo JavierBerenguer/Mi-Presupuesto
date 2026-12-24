@@ -12,11 +12,13 @@ import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -64,7 +66,7 @@ class SyncRepository(
             is PortfolioSummaryResult.Success -> PortfolioSummaryResult.Success(revaluePortfolio(parsed.summary, prices, products))
             else -> parsed
         }
-    }
+    }.flowOn(Dispatchers.Default) // Leer años de datos diarios no debe frenar la pantalla.
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
     val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress

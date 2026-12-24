@@ -72,7 +72,6 @@ fun ProductDetailScreen(
         return
     }
     val movements = state.movements.filter { it.productoId == productId }
-    val productType = state.products.firstOrNull { it.id == productId }?.tipo ?: product.type
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
     Box(Modifier.fillMaxSize()) {
@@ -113,7 +112,7 @@ fun ProductDetailScreen(
             if (movements.isEmpty()) item { Text(stringResource(R.string.cartera_no_movements)) }
             items(movements, key = SyncMovimientoEntity::id) { movement ->
                 MovementRow(
-                    movement, productType, state.accounts, hiddenAmount,
+                    movement, product.type, state.accounts, hiddenAmount,
                     onEdit = { editing = movement }, onDelete = { deleting = movement },
                 )
             }

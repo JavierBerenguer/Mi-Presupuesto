@@ -14,14 +14,14 @@ internal data class PortfolioReturn(
     val referenceRates: Map<String, List<BigDecimal?>>,
 )
 
+/** Misma fórmula que `rentabilidadCartera` de la web. Las listas miden lo mismo que `dates` y los niveles son positivos. */
 internal fun portfolioReturn(
     dates: List<LocalDate>,
     values: List<BigDecimal>,
     flows: List<PortfolioFlow>,
     startIndex: Int = 0,
     indices: Map<String, List<BigDecimal>> = emptyMap(),
-): PortfolioReturn? {
-    if (dates.isEmpty() || values.size != dates.size || flows.isEmpty() || startIndex !in dates.indices) return null
+): PortfolioReturn {
     val entries = flows.groupBy { minOf(it.date, dates.last()) }
         .mapValues { (_, dailyFlows) -> -dailyFlows.sumOf { it.amount } }
     val cash = dates.map { entries[it] ?: BigDecimal.ZERO }.toMutableList()
@@ -38,15 +38,14 @@ internal fun portfolioReturn(
         ReturnDay(index, paid, capital)
     }
 
-    val references = indices.filterValues { it.size == dates.size && it.all { level -> level.signum() > 0 } }
-        .mapValues { (_, levels) ->
-            var units = BigDecimal.ZERO
-            days.map { day ->
-                val level = levels[day.index]
-                units += cash[day.index].divide(level, MoneyMath.CONTEXT)
-                day.rate(units.multiply(level, MoneyMath.CONTEXT))
-            }
+    val references = indices.mapValues { (_, levels) ->
+        var units = BigDecimal.ZERO
+        days.map { day ->
+            val level = levels[day.index]
+            units += cash[day.index].divide(level, MoneyMath.CONTEXT)
+            day.rate(units.multiply(level, MoneyMath.CONTEXT))
         }
+    }
     return PortfolioReturn(
         dates.drop(start), days.map { it.rate(values[it.index]) }, values.last() - paid, references,
     )

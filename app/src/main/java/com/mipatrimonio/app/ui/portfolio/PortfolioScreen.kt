@@ -229,7 +229,7 @@ internal fun PortfolioContent(
                         }
                         item {
                             SectionCard {
-                                PortfolioCurve(state, summary, fullReturn, hiddenAmount, formatValue)
+                                PortfolioCurve(state, summary, fullReturn != null, hiddenAmount, formatValue)
                                 SegmentedControl(
                                     options = listOf(
                                         stringResource(R.string.ini_period_1m),
@@ -388,40 +388,37 @@ private fun PortfolioGain(
     hideAmounts: Boolean,
     formatValue: (Long) -> String,
 ) {
-    val gain = fullReturn?.let { MoneyMath.toMinor(it.gain, summary.currency) } ?: summary.total.gainMinor
-    val rate = fullReturn?.rates?.lastOrNull()
-    val label = when {
-        hideAmounts && rate != null -> signedPercent(rate)
-        rate != null -> stringResource(R.string.cartera_gain_pair, formatValue(gain), signedPercent(rate))
-        else -> formatValue(gain)
-    }
-    VariationBadge(gain, if (fullReturn == null) label else stringResource(R.string.cartera_gain_since_start, label))
+    val rate = fullReturn?.rates?.last()
+    if (fullReturn == null || rate == null) return VariationBadge(summary.total.gainMinor, formatValue(summary.total.gainMinor))
+    val gain = MoneyMath.toMinor(fullReturn.gain, summary.currency)
+    val label = if (hideAmounts) signedPercent(rate)
+        else stringResource(R.string.cartera_gain_pair, formatValue(gain), signedPercent(rate))
+    VariationBadge(gain, stringResource(R.string.cartera_gain_since_start, label))
 }
 
 @Composable
 private fun PortfolioCurve(
     state: PortfolioUiState,
     summary: PortfolioSummary,
-    fullReturn: PortfolioReturn?,
+    canCompare: Boolean,
     hiddenAmount: String?,
     formatValue: (Long) -> String,
 ) {
     var showComparison by rememberSaveable { mutableStateOf(false) }
-    var selectedIndices by rememberSaveable { mutableStateOf(arrayListOf("mundo")) }
-    if (fullReturn != null) {
+    var selectedIndices by rememberSaveable { mutableStateOf(listOf("mundo")) }
+    if (canCompare) {
         SegmentedControl(
             options = listOf(stringResource(R.string.cartera_value_curve), stringResource(R.string.cartera_return_curve)),
             selectedIndex = if (showComparison) 1 else 0,
             onSelected = { showComparison = it == 1 },
         )
     }
-    if (fullReturn != null && showComparison) {
-        val returns = remember(summary, state.period, fullReturn) {
-            if (state.period == Period.TODO) fullReturn else buildPortfolioComparison(summary, state.period)
-        }
-        PortfolioComparisonChart(summary.comparison?.indices.orEmpty(), returns, selectedIndices) { id ->
-            selectedIndices = ArrayList(if (id in selectedIndices) selectedIndices - id else selectedIndices + id)
-        }
+    val returns = if (showComparison) remember(summary, state.period) { buildPortfolioComparison(summary, state.period) } else null
+    if (returns != null) {
+        PortfolioComparisonChart(
+            state.portfolio ?: stringResource(R.string.cartera_comparison_portfolio),
+            summary.comparison?.indices.orEmpty(), returns, selectedIndices,
+        ) { id -> selectedIndices = if (id in selectedIndices) selectedIndices - id else selectedIndices + id }
     } else {
         LineChart(
             points = state.evolution.map { ChartPoint(pointLabel(it.date, state.period), it.totalMinor) },

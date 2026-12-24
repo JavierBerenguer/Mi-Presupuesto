@@ -478,11 +478,11 @@ class CapturasAspectoTest {
         fun index(id: String, name: String, step: Long) =
             PortfolioIndex(id, name, dates.indices.map { BigDecimal(10_000L + it * step) })
         return copy(comparison = PortfolioComparison(
-            dates, values, values,
+            dates, values.last(), values,
             listOf(PortfolioFlow(dates.first(), -MoneyMath.toDecimal(total.contributedMinor, currency))),
             listOf(
                 index("mundo", "MSCI World", 12), index("sp500", "S&P 500", 18),
-                index("6040", "60/40", 7), index("sinriesgo", "Monetario", 4),
+                index("6040", "60/40", 7), index("sinriesgo", "Sin riesgo", 4),
             ),
         ))
     }

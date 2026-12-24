@@ -96,7 +96,7 @@ class PortfolioRevaluationTest {
             products = listOf(product.copy(units = BigDecimal.ONE, valueMinor = 5_00)),
         )
         val comparison = PortfolioComparison(
-            listOf(LocalDate.of(2026, 12, 21)), listOf(BigDecimal(10)),
+            listOf(LocalDate.of(2026, 12, 21)), BigDecimal(10),
             listOf(BigDecimal(8)), emptyList(), emptyList(),
         )
         val base = summary.copy(products = listOf(product), portfolios = listOf(Portfolio("A", part)), comparison = comparison)
