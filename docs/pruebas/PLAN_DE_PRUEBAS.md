@@ -76,6 +76,8 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 4.13. **Composición y reparto:** elige cartera, región, país y sector; pulsa un cuadrado y mira qué productos lo forman. Mueve la próxima aportación y comprueba que el consejo te cuadra.
 - [ ] 4.14. **Private equity:** cambia el tipo de Apollo y EQT, y anota en Rendimientos los porcentajes mensuales de Trade Republic. El valor queda como el de su app.
 - [ ] 4.15. **Números:** los importes salen como «1 234.56 €», y «1.5» y «1,5» se entienden igual al escribir.
+- [ ] 4.16. **Alquiler periódico** (Inmuebles, deudas y otros, botón en la tarjeta del inmueble): pon importe, día 1, desde y cuenta, y mira los meses antes de guardar: los ya anotados salen como «Se salta». Después **borra la orden permanente en la app**.
+- [ ] 4.17. El primer día que abras la web en enero, el alquiler de enero está anotado una sola vez en la web y en el móvil.
 
 ---
 
