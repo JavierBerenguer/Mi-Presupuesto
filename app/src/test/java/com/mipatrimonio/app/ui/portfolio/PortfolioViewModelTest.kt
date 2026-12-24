@@ -12,7 +12,6 @@ import com.mipatrimonio.app.data.sync.Portfolio
 import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
-import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.testutil.SettingsStoreRule
@@ -151,7 +150,7 @@ class PortfolioViewModelTest {
     @Test fun `seleccionar periodo actualiza la evolucion del resumen`() = runTest {
         val today = LocalDate.of(2026, 12, 23)
         val history = listOf(
-            PortfolioHistoryPoint(LocalDate.of(2026, 9, 20), 10_000L),
+            PortfolioHistoryPoint(LocalDate.of(2026, 9, 1), 10_000L),
             PortfolioHistoryPoint(LocalDate.of(2026, 12, 10), 12_000L),
         )
         val parsed = PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success
@@ -159,11 +158,11 @@ class PortfolioViewModelTest {
             summary.value = PortfolioSummaryResult.Success(parsed.summary.copy(history = history))
         }
         val viewModel = PortfolioViewModel(gateway, ledger, settingsRule.repository, today = { today })
-        val annual = viewModel.uiState.first { !it.loading && it.period == Period.ANIO }
-        assertEquals(4, annual.evolution.size)
-        viewModel.selectPeriod(Period.TRES_MESES)
-        val quarter = viewModel.uiState.first { !it.loading && it.period == Period.TRES_MESES }
-        assertEquals(3, quarter.evolution.size)
+        val annual = viewModel.uiState.first { !it.loading && it.period == PortfolioPeriod.ANIO }
+        assertEquals(101, annual.evolution.size)
+        viewModel.selectPeriod(PortfolioPeriod.TRES_MESES)
+        val quarter = viewModel.uiState.first { !it.loading && it.period == PortfolioPeriod.TRES_MESES }
+        assertEquals(92, quarter.evolution.size)
         assertEquals(12_000L, quarter.evolution.last().totalMinor)
     }
 

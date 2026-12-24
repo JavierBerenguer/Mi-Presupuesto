@@ -8,7 +8,6 @@ import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioTotal
 import com.mipatrimonio.app.domain.calc.PortfolioFlow
-import com.mipatrimonio.app.domain.usecase.Period
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.math.BigDecimal
@@ -41,7 +40,7 @@ class PortfolioChartsTest {
     }
 
     @Test fun `el mes son treinta dias desde el ultimo dato como en la web`() {
-        val month = requireNotNull(buildPortfolioComparison(comparableSummary(), Period.MES))
+        val month = requireNotNull(buildPortfolioComparison(comparableSummary(), PortfolioPeriod.MES))
         assertEquals(LocalDate.parse("2026-11-01"), month.dates.first())
         assertEquals(BigDecimal("0.4"), month.rates.last())
         assertEquals(BigDecimal("0.25"), month.referenceRates.getValue("mundo").last())
@@ -49,7 +48,7 @@ class PortfolioChartsTest {
 
     @Test fun `maximo conserva la base comparable y suma la variacion del precio de cabecera`() {
         val summary = comparableSummary()
-        val full = requireNotNull(buildPortfolioComparison(summary, Period.TODO))
+        val full = requireNotNull(buildPortfolioComparison(summary, PortfolioPeriod.TODO))
         assertEquals(LocalDate.parse("2026-10-30"), full.dates.first())
         assertEquals(0, full.gain.compareTo(BigDecimal(90)))
         assertEquals(BigDecimal("1.8"), full.rates.last())

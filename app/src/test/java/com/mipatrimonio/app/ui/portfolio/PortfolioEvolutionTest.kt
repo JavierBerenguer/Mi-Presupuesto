@@ -2,7 +2,6 @@ package com.mipatrimonio.app.ui.portfolio
 
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.domain.usecase.NetWorthPoint
-import com.mipatrimonio.app.domain.usecase.Period
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,32 +11,55 @@ class PortfolioEvolutionTest {
     private val today = LocalDate.of(2026, 12, 23)
 
     @Test
-    fun periodUsesLastAvailableValueAtEachSampleDate() {
-        val history = listOf(
-            PortfolioHistoryPoint(LocalDate.of(2026, 9, 20), 100_00L),
-            PortfolioHistoryPoint(LocalDate.of(2026, 11, 12), 160_00L),
-            PortfolioHistoryPoint(LocalDate.of(2026, 12, 20), 140_00L),
-        )
+    fun `cada periodo empieza el mismo dia que en la web`() {
+        val last = LocalDate.of(2026, 1, 3)
+        val history = (0L..400L).map { PortfolioHistoryPoint(last.minusDays(it), 100_00L + it) }
+        val starts = PortfolioPeriod.entries.associateWith { buildPortfolioEvolution(history, it, today).first().date }
         assertEquals(
-            listOf(
-                NetWorthPoint(LocalDate.of(2026, 10, 31), 100_00L),
-                NetWorthPoint(LocalDate.of(2026, 11, 30), 160_00L),
-                NetWorthPoint(today, 140_00L),
+            mapOf(
+                PortfolioPeriod.SEMANA to LocalDate.of(2025, 12, 27),
+                PortfolioPeriod.MES to LocalDate.of(2025, 12, 4),
+                PortfolioPeriod.TRES_MESES to LocalDate.of(2025, 10, 4),
+                PortfolioPeriod.SEIS_MESES to LocalDate.of(2025, 7, 5),
+                PortfolioPeriod.ANIO_ACTUAL to LocalDate.of(2025, 12, 31),
+                PortfolioPeriod.ANIO to LocalDate.of(2025, 1, 3),
+                PortfolioPeriod.TODO to LocalDate.of(2024, 11, 29),
             ),
-            buildPortfolioEvolution(history, Period.TRES_MESES, today),
+            starts,
         )
-        assertEquals(4, buildPortfolioEvolution(history, Period.TODO, today).size)
+        assertEquals(8, buildPortfolioEvolution(history, PortfolioPeriod.SEMANA, today).size)
+    }
+
+    @Test
+    fun `con precios del movil la semana cuenta desde la ultima publicacion y rellena los dias que faltan`() {
+        val published = LocalDate.of(2026, 12, 10)
+        val history = (0L..20L).map { PortfolioHistoryPoint(published.minusDays(it), 100_00L) } +
+            PortfolioHistoryPoint(today, 120_00L)
+        val week = buildPortfolioEvolution(history, PortfolioPeriod.SEMANA, today, published)
+        assertEquals((0L..20L).map { LocalDate.of(2026, 12, 3).plusDays(it) }, week.map { it.date })
+        assertEquals(listOf(100_00L, 120_00L), week.takeLast(2).map { it.totalMinor })
+    }
+
+    @Test
+    fun `la curva empieza en la primera compra`() {
+        val history = listOf(0L, 0L, 50_00L, 0L).mapIndexed { day, value ->
+            PortfolioHistoryPoint(LocalDate.of(2026, 12, 1 + day), value)
+        }
+        assertEquals(
+            listOf(NetWorthPoint(LocalDate.of(2026, 12, 3), 50_00L), NetWorthPoint(LocalDate.of(2026, 12, 4), 0L)),
+            buildPortfolioEvolution(history, PortfolioPeriod.TODO, today),
+        )
     }
 
     @Test
     fun unavailableHistoryIsEmpty() {
-        assertTrue(buildPortfolioEvolution(null, Period.ANIO, today).isEmpty())
-        assertTrue(buildPortfolioEvolution(emptyList(), Period.MES, today).isEmpty())
+        assertTrue(buildPortfolioEvolution(null, PortfolioPeriod.ANIO, today).isEmpty())
+        assertTrue(buildPortfolioEvolution(emptyList(), PortfolioPeriod.MES, today).isEmpty())
     }
 
     @Test
     fun singlePointDoesNotCreateValuesBeforeHistory() {
         val history = listOf(PortfolioHistoryPoint(today, 120_00L))
-        assertEquals(listOf(NetWorthPoint(today, 120_00L)), buildPortfolioEvolution(history, Period.ANIO, today))
+        assertEquals(listOf(NetWorthPoint(today, 120_00L)), buildPortfolioEvolution(history, PortfolioPeriod.ANIO, today))
     }
 }

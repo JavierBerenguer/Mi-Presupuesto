@@ -51,6 +51,8 @@
     <string name="cartera_gain_since_start">%1$s desde el inicio</string>
     <string name="cartera_evolution_description">Evolución del valor de las inversiones.</string>
     <string name="cartera_value_curve">Valor</string>
+    <string name="cartera_period_1w">1S</string>
+    <string name="cartera_period_year">Año</string>
     <string name="cartera_return_curve">Rentabilidad</string>
     <string name="cartera_comparison_description">Rentabilidad de tu cartera y de los índices seleccionados.</string>
     <string name="cartera_comparison_no_data">No hay capital aportado para calcular la rentabilidad en este periodo.</string>

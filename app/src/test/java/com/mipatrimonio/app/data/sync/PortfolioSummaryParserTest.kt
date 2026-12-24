@@ -1,9 +1,9 @@
 package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.ui.home.toInvestmentSummary
 import com.mipatrimonio.app.ui.portfolio.ExposureAxis
+import com.mipatrimonio.app.ui.portfolio.PortfolioPeriod
 import com.mipatrimonio.app.ui.portfolio.aggregateExposure
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioComparison
 import org.json.JSONArray
@@ -187,7 +187,7 @@ class PortfolioSummaryParserTest {
         val shown = mapOf("Todas" to summary) + summary.portfolios.associate { it.name to it.summary }
         assertEquals(expected.keys().asSequence().toSet(), shown.keys)
         shown.forEach { (name, portfolio) ->
-            val result = requireNotNull(buildPortfolioComparison(portfolio, Period.TODO))
+            val result = requireNotNull(buildPortfolioComparison(portfolio, PortfolioPeriod.TODO))
             val real = listOf(result.gain, result.rates.last(), result.referenceRates.getValue("mundo").last())
             real.forEachIndexed { index, value ->
                 assertEquals("$name $index", expected.getJSONArray(name).getDouble(index), requireNotNull(value).toDouble(), 1e-9)

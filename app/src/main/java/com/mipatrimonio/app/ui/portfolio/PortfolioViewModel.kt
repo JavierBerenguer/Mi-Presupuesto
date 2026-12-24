@@ -19,13 +19,10 @@ import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.notifications.NotificationRecord
 import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
-import com.mipatrimonio.app.domain.usecase.HistoryCalculator
 import com.mipatrimonio.app.domain.usecase.NetWorthPoint
-import com.mipatrimonio.app.domain.usecase.Period
-import com.mipatrimonio.app.ui.home.EvolutionSeries
-import com.mipatrimonio.app.ui.home.buildEvolutionSeries
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -77,7 +74,7 @@ data class PortfolioUiState(
     val error: String? = null,
     val prices: PriceRefreshResult = PriceRefreshResult(),
     val originalNotifications: Map<String, String> = emptyMap(),
-    val period: Period = Period.ANIO,
+    val period: PortfolioPeriod = PortfolioPeriod.ANIO,
     val evolution: List<NetWorthPoint> = emptyList(),
     /** Nombre de la cartera elegida; nulo es «Todas». */
     val portfolio: String? = null,
@@ -91,18 +88,25 @@ private fun PortfolioSummary.portfolio(name: String?): PortfolioSummary =
     portfolios.firstOrNull { it.name == name }?.summary ?: this
 
 private data class PortfolioLocalState(
-    val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: Period, val portfolio: String?,
+    val syncing: Boolean, val error: String?, val prices: PriceRefreshResult, val period: PortfolioPeriod, val portfolio: String?,
 )
 
+/** El periodo se cuenta desde [published], la última fecha de la web, igual que la rentabilidad. */
 internal fun buildPortfolioEvolution(
     history: List<PortfolioHistoryPoint>?,
-    period: Period,
+    period: PortfolioPeriod,
     today: LocalDate,
+    published: LocalDate? = null,
 ): List<NetWorthPoint> {
     val ordered = history.orEmpty().filter { !it.date.isAfter(today) }.sortedBy { it.date }
-    val first = ordered.firstOrNull()?.date ?: return emptyList()
-    val dates = HistoryCalculator.sampleDates(period, today, first).filter { !it.isBefore(first) }
-    return buildEvolutionSeries(dates.map { NetWorthPoint(it, 0L) }, ordered, EvolutionSeries.INVESTMENT)
+        .dropWhile { it.investmentMinor == 0L }
+    val last = ordered.lastOrNull() ?: return emptyList()
+    val start = period.start(published ?: last.date)
+    // Entre la última publicación de la web y los precios del móvil se mantiene el último valor.
+    val daily = ordered.zipWithNext().flatMap { (point, next) ->
+        (0L until ChronoUnit.DAYS.between(point.date, next.date)).map { point.copy(date = point.date.plusDays(it)) }
+    } + last
+    return daily.filter { it.date >= start }.map { NetWorthPoint(it.date, it.investmentMinor) }
 }
 
 data class PurchaseValues(
@@ -155,7 +159,7 @@ class PortfolioViewModel(
     private val syncing = MutableStateFlow(false)
     private val actionError = MutableStateFlow<String?>(null)
     private val priceResult = MutableStateFlow(PriceRefreshResult())
-    private val period = MutableStateFlow(Period.ANIO)
+    private val period = MutableStateFlow(PortfolioPeriod.ANIO)
     private val portfolio = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<PortfolioUiState> = combine(
@@ -195,7 +199,9 @@ class PortfolioViewModel(
             error = local.error ?: (parsed as? PortfolioSummaryResult.Error)?.message,
             prices = local.prices,
             period = local.period,
-            evolution = buildPortfolioEvolution(summary?.portfolio(selectedPortfolio)?.history, local.period, date),
+            evolution = summary?.portfolio(selectedPortfolio)?.let {
+                buildPortfolioEvolution(it.history, local.period, date, it.comparison?.dates?.last())
+            }.orEmpty(),
             portfolio = selectedPortfolio,
             hideAmounts = values[7] as Boolean,
             originalNotifications = notificationRecords.mapNotNull { record ->
@@ -206,7 +212,7 @@ class PortfolioViewModel(
 
     init { viewModelScope.launch { session.value = runCatching { gateway.hasSession() }.getOrDefault(false) } }
 
-    fun selectPeriod(selected: Period) { period.value = selected }
+    fun selectPeriod(selected: PortfolioPeriod) { period.value = selected }
 
     fun selectPortfolio(name: String?) { portfolio.value = name }
 

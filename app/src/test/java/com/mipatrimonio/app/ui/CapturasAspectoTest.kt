@@ -88,6 +88,7 @@ import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.portfolio.PortfolioContent
 import com.mipatrimonio.app.ui.portfolio.PortfolioStatus
 import com.mipatrimonio.app.ui.portfolio.PortfolioUiState
+import com.mipatrimonio.app.ui.portfolio.PortfolioPeriod
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioEvolution
 import com.mipatrimonio.app.ui.portfolio.signedPercent
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
@@ -420,7 +421,7 @@ class CapturasAspectoTest {
     ) {
         val summary = if (withInvestments) summary(loss).withPortfolios().let { if (exposure) it.withExposure() else it } else null
         val selection = mutableStateOf(portfolio)
-        val period = mutableStateOf(Period.ANIO)
+        val period = mutableStateOf(PortfolioPeriod.ANIO)
         capture(name, dark, fontScale, Destino.Cartera, before) {
             val state = PortfolioUiState(
                 loading = false,
