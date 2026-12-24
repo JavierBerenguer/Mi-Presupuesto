@@ -82,7 +82,7 @@ class InvestmentMovementFormViewModelTest {
         viewModel.setProduct("p")
         viewModel.setDate(date)
         viewModel.useAllUnits()
-        assertEquals("5,25", viewModel.uiState.first { it.values.units.isNotBlank() }.values.units)
+        assertEquals("5.25", viewModel.uiState.first { it.values.units.isNotBlank() }.values.units)
     }
 
     @Test fun `error de importe se publica en el estado`() = runTest {

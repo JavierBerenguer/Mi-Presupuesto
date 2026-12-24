@@ -215,15 +215,15 @@ class BudgetsScreenTest {
         show()
         compose.onNodeWithText("Salidas").performClick()
         listOf(
-            "85,00 €", "de 200,00 €", "Cena", "Ocio › Restaurante · ${formatDate(today)}", "−100,00 €", "Bizum de Ana", "+40,00 €",
-            "Compra · Fondo mundial", "Inversiones › Compra · ${formatDate(today)}", "−25,00 €",
+            "85.00 €", "de 200.00 €", "Cena", "Ocio › Restaurante · ${formatDate(today)}", "−100.00 €", "Bizum de Ana", "+40.00 €",
+            "Compra · Fondo mundial", "Inversiones › Compra · ${formatDate(today)}", "−25.00 €",
         ).forEach {
             scrollTo(it)
             compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
         }
 
         runBlocking { settingsRule.repository.setHideAmounts(true) }
-        waitUntil { compose.onAllNodesWithText("−25,00 €").fetchSemanticsNodes().isEmpty() }
+        waitUntil { compose.onAllNodesWithText("−25.00 €").fetchSemanticsNodes().isEmpty() }
         scrollTo("Compra · Fondo mundial")
         assertEquals(0, compose.onAllNodesWithText("€", substring = true).fetchSemanticsNodes().size)
     }
@@ -233,7 +233,7 @@ class BudgetsScreenTest {
         runBlocking { ledger.saveTransaction(transaction("ayuda", TransactionType.INGRESO, 40_00, "ocio", "Ayuda")) }
         saveBudget("Estudios", listOf(BudgetCategoryRule("ocio", true)))
         show()
-        waitUntil { compose.onAllNodesWithText("Quedan 240,00 €").fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { compose.onAllNodesWithText("Quedan 240.00 €").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Ha entrado más de lo que ha salido en este presupuesto.").assertIsDisplayed()
         compose.onNodeWithText("0 %").assertIsDisplayed()
     }

@@ -45,7 +45,7 @@ fun parseShareBasisPoints(text: String): Int? {
 }
 
 fun formatSharePercentage(shareBasisPoints: Int): String = BigDecimal.valueOf(shareBasisPoints.toLong(), 2)
-    .stripTrailingZeros().toPlainString().replace('.', ',')
+    .stripTrailingZeros().toPlainString()
 
 data class ManagedAccount(
     val account: Account,

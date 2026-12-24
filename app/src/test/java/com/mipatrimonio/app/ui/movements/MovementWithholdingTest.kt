@@ -20,7 +20,7 @@ class MovementWithholdingTest {
         val amounts = investmentWithholdingAmounts(movement, hideAmounts = false)!!
         val context = ApplicationProvider.getApplicationContext<Context>()
 
-        assertEquals("bruto 150,00 € · retención 30,00 €", context.getString(R.string.mov_investment_withholding_breakdown, amounts.first, amounts.second))
+        assertEquals("bruto 150.00 € · retención 30.00 €", context.getString(R.string.mov_investment_withholding_breakdown, amounts.first, amounts.second))
         assertNull(investmentWithholdingAmounts(movement, hideAmounts = true))
     }
 }

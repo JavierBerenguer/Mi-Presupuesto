@@ -179,6 +179,18 @@ class InvestmentRecurringRepositoryTest {
     }
 
     @Test
+    fun `la venta periodica de private equity exige participaciones`() = runBlocking<Unit> {
+        db.syncDao().upsertProducto(product().copy(fuente = "manual", tipo = "private_equity"))
+        listOf(null, BigDecimal.ZERO).forEach { units ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { repository.saveRule(rule(kind = RecurringKind.VENTA, units = units)) }
+            }
+        }
+        repository.saveRule(rule(kind = RecurringKind.VENTA, units = BigDecimal.ONE))
+        repository.saveRule(rule(id = "purchase"))
+    }
+
+    @Test
     fun `saveRule valida producto cuenta y comision`() = runBlocking<Unit> {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.saveRule(rule().copy(productId = "missing")) }

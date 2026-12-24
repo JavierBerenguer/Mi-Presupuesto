@@ -54,13 +54,26 @@ class MoneyTest {
         assertEquals(BigDecimal("1234.56"), MoneyMath.parse("1234,56"))
         assertEquals(BigDecimal("12.5"), MoneyMath.parse(" 12.5 "))
         assertEquals(BigDecimal("1234567"), MoneyMath.parse("1.234.567"))
+        assertEquals(BigDecimal("1.234"), MoneyMath.parse("1.234"))
+        assertEquals(BigDecimal("1.234"), MoneyMath.parse("1,234"))
+        assertEquals(BigDecimal("1234.56"), MoneyMath.parse("1 234.56"))
+        assertEquals(BigDecimal("1234.56"), MoneyMath.parse("1\u00A0234.56"))
         assertNull(MoneyMath.parse(""))
         assertNull(MoneyMath.parse("abc"))
+        listOf("12..50", "1.234.56", "1,5,0", "1.23,4").forEach { assertNull(it, MoneyMath.parse(it)) }
     }
 
     @Test
-    fun `formato en español`() {
-        assertEquals("1.234,56 €", MoneyMath.format(123_456, "EUR"))
-        assertEquals("-5,00 €", MoneyMath.format(-500, "EUR"))
+    fun `en pantalla hay punto decimal y los miles van separados por un espacio`() {
+        assertEquals("1\u00A0234.56 €", MoneyMath.format(123_456, "EUR"))
+        assertEquals("-5.00 €", MoneyMath.format(-500, "EUR"))
+        assertEquals("1\u00A0234\u00A0567.00000001", MoneyMath.formatQuantity(BigDecimal("1234567.00000001")))
+    }
+
+    @Test
+    fun `un campo se rellena sin agrupar y se vuelve a leer igual`() {
+        assertEquals("1234.5", MoneyMath.toInput(123_450, "EUR"))
+        assertEquals("0.12345678", MoneyMath.toInput(BigDecimal("0.12345678")))
+        assertEquals(BigDecimal("1200"), MoneyMath.parse(MoneyMath.toInput(BigDecimal("1.2E+3"))))
     }
 }

@@ -237,7 +237,9 @@ class SyncRepository(
         val account = cuentaId?.let { id -> ledger.accounts.first().firstOrNull { it.id == id } }
         val values = InvestmentMovementRules.validate(
             InvestmentMovementType.PURCHASE, product, fecha, importeMinor, unidades, comisionMinor,
-            cuentaId, account, dao.allMovimientos(), today(), allowMissingPurchaseUnits = true, note = nota,
+            cuentaId, account, dao.allMovimientos(), today(), note = nota,
+            // Un aviso del banco puede llegar sin unidades; a mano, private equity siempre las lleva.
+            allowMissingPurchaseUnits = origen == "notificacion" || !InvestmentMovementRules.isPrivateEquity(product),
         )
         val id = UUID.randomUUID().toString()
         val updated = OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(clock()), ZoneOffset.UTC).toString()

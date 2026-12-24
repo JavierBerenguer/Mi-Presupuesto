@@ -155,7 +155,7 @@ private fun MovementRow(movement: SyncMovimientoEntity, accounts: List<Account>,
             Column { Text(movement.tipo.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleMedium); Text(formatDate(LocalDate.ofEpochDay(movement.fecha))) }
             MoneyText(movement.importeMinor, "EUR")
         }
-        Text(stringResource(R.string.cartera_movement_metadata, movement.unidades, account?.name ?: stringResource(R.string.cartera_no_account), movement.origen), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.cartera_movement_metadata, movement.unidades.toBigDecimalOrNull()?.let(MoneyMath::formatQuantity) ?: movement.unidades, account?.name ?: stringResource(R.string.cartera_no_account), movement.origen), style = MaterialTheme.typography.bodySmall)
         if (account != null && account.currency != "EUR") Text(stringResource(R.string.cartera_foreign_account_warning), color = MaterialTheme.colorScheme.error)
         if (own) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
