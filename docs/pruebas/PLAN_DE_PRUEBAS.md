@@ -35,7 +35,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 
 **Números**
 - [ ] 1.15. En cualquier pantalla, los importes salen como «1 234.56 €».
-- [ ] 1.16. Edita un apunte sin cambiar el importe: sigue igual. Escribe «12.5» en uno y «12,5» en otro: los dos valen 12.50 €.
+- [ ] 1.20. **Proveedores de datos** (sin publicar aún): al actualizar la app sigues con la sesión abierta. En Más › Ajustes › Proveedores de datos sale la clave que pusiste en la web, y un cambio en un lado se ve en el otro.
 - [ ] 1.17. **Private equity:** al anotar una compra o una venta de Apollo o EQT, la app te pide las unidades.
 - [ ] 1.18. En **Inicio**, el aviso de notificaciones solo sale si hay estructuras o comercios sin definir.
 
