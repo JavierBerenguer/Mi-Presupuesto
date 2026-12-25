@@ -3,7 +3,7 @@
 Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificaciones reales o tu opinión. Lo mantiene Claude. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones:**
-- **App:** v1.25.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.25.0). La última verificada es la v1.20.1.
+- **App:** v1.26.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.26.0). La última verificada es la v1.20.1.
 - **Web:** la de `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Cierra la que tengas abierta y haz doble clic en `Crear acceso directo.bat`: desde entonces la abres con el icono «Mi Patrimonio» del Escritorio.
 - **Antes de empezar:** instala la app, sincroniza, abre la web una vez con conexión y vuelve a sincronizar el móvil. Las carteras y la comparación las publica la web.
 
@@ -35,7 +35,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 
 **Números**
 - [ ] 1.15. En cualquier pantalla, los importes salen como «1 234.56 €».
-- [ ] 1.20. **Proveedores de datos** (sin publicar aún): al actualizar la app sigues con la sesión abierta. En Más › Ajustes › Proveedores de datos sale la clave que pusiste en la web, y un cambio en un lado se ve en el otro.
+- [ ] 1.20. **Proveedores de datos**: al actualizar la app sigues con la sesión abierta. En Más › Ajustes › Proveedores de datos sale la clave que pusiste en la web, y un cambio en un lado se ve en el otro.
 - [ ] 1.17. **Private equity:** al anotar una compra o una venta de Apollo o EQT, la app te pide las unidades.
 - [ ] 1.18. En **Inicio**, el aviso de notificaciones solo sale si hay estructuras o comercios sin definir.
 
@@ -65,7 +65,7 @@ Lo demás lo pasa Claude con un guion y una copia de tus datos, sin tocar los de
 - [ ] 4.7. **Ventana propia:** con ella abierta, otro doble clic en el icono la trae al frente. Ciérrala y ábrela: conserva el tamaño.
 - [ ] 4.12. **De la web al móvil:** cambia en la web un apunte y un presupuesto. Tras sincronizar, el móvil los enseña cambiados.
 - [ ] 4.16. **Private equity:** cambia el tipo de Apollo y EQT, y anota en Rendimientos los porcentajes mensuales de Trade Republic. El valor queda como el de su app.
-- [ ] 4.20. **Ajustes › Proveedores** (sin publicar aún): regístrate gratis en EODHD, pon la clave en «Añadir proveedor» y comprueba que sale «Funciona».
+- [ ] 4.20. **Ajustes › Proveedores**: regístrate gratis en EODHD, pon la clave en «Añadir proveedor» y comprueba que sale «Funciona».
 - [ ] 4.19. El primer día que abras la web en enero, el alquiler de enero está anotado una sola vez en la web y en el móvil.
 
 ---
