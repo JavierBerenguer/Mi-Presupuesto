@@ -69,7 +69,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 4.23. **Rendimiento:** «¿Y si lo hubieras metido todo en un indexado?» compara porcentajes. Con el mismo periodo, son los de Cartera › Comparar en Todas.
 
 **Ventana propia** (nuevo)
-- [ ] 4.6. Abre la web con el icono del Escritorio: sale en su ventana, sin terminal. La primera vez, Brave enseña un aviso suyo: ciérralo como prefieras.
+- [ ] 4.6. Haz doble clic otra vez en `Crear acceso directo.bat` y abre la web con el icono: sale en su ventana, sin terminal. Ánclala a la barra de tareas (antes desancla el Brave que quedó), ciérrala y ábrela desde ahí: sigue siendo «Mi Patrimonio», con el icono al tamaño de los demás.
 - [ ] 4.7. Con la ventana abierta, otro doble clic en el icono la trae al frente. Ciérrala y ábrela: conserva el tamaño.
 
 **Día a día** (AE1 a AE12)
