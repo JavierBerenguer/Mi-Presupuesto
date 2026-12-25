@@ -109,7 +109,7 @@ class FileReserveLog(private val file: File) : ReserveLog {
     override fun write(text: String) {
         val temporary = File(file.path + ".tmp")
         temporary.writeText(text)
-        if (!temporary.renameTo(file)) throw IOException("No se pudo guardar el registro de consultas")
+        if (!temporary.renameTo(file) && !(file.delete() && temporary.renameTo(file))) throw IOException("No se pudo guardar el registro de consultas")
     }
 }
 

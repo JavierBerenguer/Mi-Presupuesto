@@ -48,7 +48,7 @@ class PriceRefreshRepository(
         val reserve = providers?.let { ReserveRun(client, it, settings, today) }
         val rates = reserve?.completeRates(mainRates) ?: mainRates
         val failed = mutableSetOf<String>()
-        val mainQuotes = products.associateWith { mainQuotes(it, downloaded, rates, failed) }
+        val mainQuotes = products.map { ProductQuotes(it, mainQuotes(it, downloaded, rates, failed)) }
         val quotes = reserve?.completeQuotes(mainQuotes) ?: mainQuotes
         val uploadFrom = today.minusDays(UPLOAD_DAYS)
         val timestamp = refreshTime.atOffset(ZoneOffset.UTC).toString()
@@ -79,6 +79,8 @@ class PriceRefreshRepository(
         return PriceRefreshResult(failedProducts.size)
     }
 
+    private data class ProductQuotes(val product: MarketProduct, val quotes: List<MarketQuote>)
+
     private data class BuiltPrices(
         val priceRows: List<JSONObject>,
         val localPrices: List<SyncPrecioEntity>,
@@ -107,12 +109,12 @@ class PriceRefreshRepository(
     }
 
     private fun buildPriceRows(
-        quotesByProduct: Map<MarketProduct, List<MarketQuote>>, rates: Map<String, Map<LocalDate, BigDecimal>>,
+        productQuotes: List<ProductQuotes>, rates: Map<String, Map<LocalDate, BigDecimal>>,
         uploadFrom: LocalDate, timestamp: String, failed: MutableSet<String>,
     ): BuiltPrices {
         val localPrices = mutableListOf<SyncPrecioEntity>()
         val quoteCurrencies = mutableMapOf<String, Set<String>>()
-        val rows = quotesByProduct.flatMap { (product, quotes) ->
+        val rows = productQuotes.flatMap { (product, quotes) ->
             quotes.asReversed().firstNotNullOfOrNull { quote ->
                 if (quote.date < uploadFrom) return@firstNotNullOfOrNull null
                 euroValue(quote, rates)?.let { value -> quote to value }
@@ -157,17 +159,19 @@ class PriceRefreshRepository(
             }
         }
 
-        suspend fun completeQuotes(quotes: Map<MarketProduct, List<MarketQuote>>): Map<MarketProduct, List<MarketQuote>> {
+        suspend fun completeQuotes(quotes: List<ProductQuotes>): List<ProductQuotes> {
             val pending = quotes.filter { (product, values) ->
                 product.source == PriceSource.YAHOO && product.type in STOCK_TYPES && normalizedCurrency(product.currency) == product.currency.uppercase() &&
                     covers(product.code, ReserveKind.STOCK) && (values.isEmpty() || isStale(values.last().date, today))
             }
-            val shared = lastShared("precios", "producto_id", "precio", pending.filterValues { it.isEmpty() }.keys.map { it.id })
-            return quotes + pending.mapNotNull { (product, values) ->
+            val shared = lastShared("precios", "producto_id", "precio", pending.filter { it.quotes.isEmpty() }.map { it.product.id })
+            return quotes.map { item ->
+                val (product, values) = item
+                if (item !in pending) return@map item
                 val currency = normalizedCurrency(product.currency)
-                val last = (values.lastOrNull() ?: shared[product.id])?.takeIf { it.currency == currency } ?: return@mapNotNull null
-                product to values + ask(product.code, ReserveKind.STOCK, last.date, last.price)
-                    .map { (date, value) -> MarketQuote(date, value.price, currency, value.source) }
+                val last = (values.lastOrNull() ?: shared[product.id])?.takeIf { it.currency == currency } ?: return@map item
+                ProductQuotes(product, values + ask(product.code, ReserveKind.STOCK, last.date, last.price)
+                    .map { (date, value) -> MarketQuote(date, value.price, currency, value.source) })
             }
         }
 

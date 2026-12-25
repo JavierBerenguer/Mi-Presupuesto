@@ -83,7 +83,7 @@ internal fun failureOf(body: String): ProviderFailure {
     val json = runCatching { JSONObject(body) }.getOrNull()
         ?: return if (runCatching { JSONArray(body) }.isSuccess) ProviderFailure.NO_DATA else ProviderFailure.REFUSED
     val text = listOf("Information", "Note", "Error Message", "message", "error")
-        .filter(json::has).joinToString(" ") { json.opt(it).toString() }.lowercase()
+        .filter(json::has).joinToString(" ") { json.opt(it)?.toString().orEmpty() }.lowercase()
     return when {
         listOf("limit", "frequency", "too many", "quota").any(text::contains) -> ProviderFailure.LIMIT
         listOf("api key", "api_key", "api token", "api_token", "apikey", "unauthorized", "authentication").any(text::contains) -> ProviderFailure.KEY

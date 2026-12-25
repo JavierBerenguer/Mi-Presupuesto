@@ -24,6 +24,7 @@
     <string name="prov_test">Probar</string>
     <string name="prov_add_key">Poner clave</string>
     <string name="prov_change_key">Cambiar clave</string>
+    <string name="prov_remove">Quitar</string>
     <string name="prov_remove_key">Quitar clave</string>
     <string name="prov_remove_title">Quitar la clave de %1$s</string>
     <string name="prov_remove_text">Se borrará también para la web. Podrás volver a ponerla cuando quieras.</string>

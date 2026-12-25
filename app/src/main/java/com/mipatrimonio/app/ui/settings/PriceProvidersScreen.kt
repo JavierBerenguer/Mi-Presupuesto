@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -144,12 +146,12 @@ private fun ProviderItem(
             val use = stringResource(R.string.prov_use, provider.label)
             Switch(checked = row.active, onCheckedChange = onActive, enabled = free, modifier = Modifier.semantics { contentDescription = use })
         }
-        FlowRow(verticalArrangement = Arrangement.Center) {
-            if (row.active) TextButton(onClick = onTest, enabled = free) { Text(stringResource(R.string.prov_test)) }
-            if (provider.key != ProviderKey.NONE) TextButton(onClick = onKey, enabled = free) {
-                Text(stringResource(if (row.hasKey) R.string.prov_change_key else R.string.prov_add_key))
+        FlowRow(Modifier.offset(x = -ACTION_PADDING), verticalArrangement = Arrangement.Center) {
+            if (row.active) Action(R.string.prov_test, free, onTest)
+            if (provider.key != ProviderKey.NONE) {
+                Action(if (row.hasKey) R.string.prov_change_key else R.string.prov_add_key, free, onKey)
             }
-            if (row.hasKey) TextButton(onClick = onRemoveKey, enabled = free) { Text(stringResource(R.string.prov_remove_key)) }
+            if (row.hasKey) Action(R.string.prov_remove, free, onRemoveKey)
             onUp?.let {
                 IconButton(onClick = it, enabled = free) {
                     Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.prov_move_up, provider.label))
@@ -162,6 +164,13 @@ private fun ProviderItem(
             }
         }
     }
+}
+
+private val ACTION_PADDING = 8.dp
+
+@Composable
+private fun Action(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = ACTION_PADDING)) { Text(stringResource(label)) }
 }
 
 @Composable

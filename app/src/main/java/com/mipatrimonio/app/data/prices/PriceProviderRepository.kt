@@ -111,7 +111,7 @@ class PriceProviderRepository(
 
     private suspend fun save(withKey: Boolean = false, changes: (ProviderSettings) -> Map<DataProvider, ProviderSetting>) = mutex.withLock {
         val client = authProvider() ?: throw ProviderSettingsException(ProviderError.SESSION)
-        val changed = changes(state.value.settings)
+        val changed = changes(read())   // lo que no cambia se envía como esté ahora, también si lo tocó la web
         val timestamp = now().atOffset(ZoneOffset.UTC).toString()
         val rows = changed.map { (provider, setting) ->
             JSONObject().put("proveedor", provider.id).put("activo", setting.active).put("orden", setting.order)

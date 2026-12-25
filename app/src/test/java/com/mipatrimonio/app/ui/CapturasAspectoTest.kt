@@ -67,6 +67,16 @@ import com.mipatrimonio.app.data.importer.ImportedKind
 import com.mipatrimonio.app.data.importer.ImportIssue
 import com.mipatrimonio.app.data.importer.ImportRowStatus
 import com.mipatrimonio.app.data.importer.PlannedImportRow
+import com.mipatrimonio.app.data.prices.DataProvider
+import com.mipatrimonio.app.data.prices.ProviderFailure
+import com.mipatrimonio.app.data.prices.ProviderSecret
+import com.mipatrimonio.app.data.prices.ProviderSetting
+import com.mipatrimonio.app.data.prices.ProviderSettings
+import com.mipatrimonio.app.data.prices.ProviderStatus
+import com.mipatrimonio.app.data.prices.ProvidersState
+import com.mipatrimonio.app.ui.settings.PriceProvidersContent
+import com.mipatrimonio.app.ui.settings.ProviderScreenState
+import com.mipatrimonio.app.ui.settings.buildPriceProvidersState
 import com.mipatrimonio.app.ui.budgets.BudgetList
 import com.mipatrimonio.app.ui.budgets.BudgetDetail
 import com.mipatrimonio.app.ui.budgets.BudgetsUiState
@@ -267,6 +277,24 @@ class CapturasAspectoTest {
     @Test fun tradeRepublicSinNovedades() = captureTradeRepublic("TradeRepublic_sin_novedades", new = false)
     @Test fun tradeRepublicAvisos() = captureTradeRepublic("TradeRepublic_avisos", warnings = true)
     @Test fun tradeRepublicOculto() = captureTradeRepublic("TradeRepublic_oculto", hidden = true)
+
+    @Test fun proveedoresOscuro() = captureProviders("Proveedores_oscuro")
+    @Test fun proveedoresClaro() = captureProviders("Proveedores_claro", dark = false)
+    @Test fun proveedoresLetraGrande() = captureProviders("Proveedores_letra_grande", fontScale = 1.3f)
+
+    private fun captureProviders(name: String, dark: Boolean = true, fontScale: Float = 1f) {
+        val secret = ProviderSecret("clave-que-no-se-ve")
+        val data = ProvidersState(
+            ProviderSettings(mapOf(
+                DataProvider.MORNINGSTAR to ProviderSetting(false, 1),
+                DataProvider.EODHD to ProviderSetting(true, 3, secret),
+            )),
+            mapOf(DataProvider.YAHOO to ProviderStatus(null), DataProvider.EODHD to ProviderStatus(ProviderFailure.LIMIT)),
+        )
+        capture(name, dark, fontScale, null, title = R.string.prov_title) {
+            PriceProvidersContent(buildPriceProvidersState(data, ProviderScreenState(loading = false)))
+        }
+    }
 
     private fun captureBudgets(
         name: String,
