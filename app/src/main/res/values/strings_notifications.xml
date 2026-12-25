@@ -3,7 +3,7 @@
     <string name="notif_settings_title">Notificaciones bancarias</string>
     <string name="notif_proposals_title">Propuestas pendientes</string>
     <string name="notif_access_title">Acceso a notificaciones</string>
-    <string name="notif_access_explanation">Si activas el acceso, Mi Patrimonio podrá leer localmente las notificaciones de las aplicaciones bancarias que autorices y crear apuntes automáticamente. Puedes configurar el registro para cada aplicación. Nunca se envía nada fuera de tu dispositivo.</string>
+    <string name="notif_access_explanation">Si activas el acceso, Mi Patrimonio podrá leer localmente las notificaciones de las aplicaciones bancarias que autorices y crear apuntes automáticamente. Puedes configurar el registro para cada aplicación. Todo se queda en tu dispositivo si no inicias sesión en Sincronización. Si la inicias, los apuntes creados se guardan también en tu Supabase.</string>
     <string name="notif_access_enabled">Acceso concedido</string>
     <string name="notif_access_disabled">Acceso no concedido</string>
     <string name="notif_enable_access">Abrir ajustes para activar</string>
