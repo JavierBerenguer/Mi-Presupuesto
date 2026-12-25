@@ -8,7 +8,9 @@ import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncResumenEntity
+import com.mipatrimonio.app.data.prices.PriceProviderRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
+import com.mipatrimonio.app.data.prices.ReservePrices
 import com.mipatrimonio.app.ui.home.EvolutionSeries
 import com.mipatrimonio.app.ui.home.buildEvolutionSeries
 import com.mipatrimonio.app.ui.home.toInvestmentSummary
@@ -70,7 +72,9 @@ class InvestmentMovementSyncRepositoryTest {
             null, yesterday.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().toString(), "yahoo"))
         db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("p", today.toString(), "6", "Fondos", downloadedAt.toString())))
         val home = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
-        val gateway = SyncPortfolioGateway(sync, PriceRefreshRepository({ null }, db = db))
+        val gateway = SyncPortfolioGateway(sync, ReservePrices({ error("Sin red") }, MemoryTextStore()).let { reserves ->
+            PriceRefreshRepository({ null }, db, PriceProviderRepository({ null }, MemoryTextStore(), reserves), reserves)
+        })
         val portfolio = (gateway.summary.first() as PortfolioSummaryResult.Success).summary
         assertEquals(1_200L, portfolio.total.valueMinor)
         assertEquals(portfolio.total.valueMinor, home.toInvestmentSummary().valueMinor)

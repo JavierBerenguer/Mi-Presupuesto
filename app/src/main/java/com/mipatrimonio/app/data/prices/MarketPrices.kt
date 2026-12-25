@@ -1,6 +1,7 @@
 package com.mipatrimonio.app.data.prices
 
 import com.mipatrimonio.app.data.sync.encodePathSegment
+import java.io.IOException
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.DayOfWeek
@@ -17,8 +18,8 @@ data class SourcedPrice(val price: BigDecimal, val source: String)
 
 // Una fuente nueva define aquí su destino y lector; series() decide cuándo consultarla.
 // Una alternativa debe cotizar en la moneda del producto; una fuente principal nueva también exige ampliar productos_fuente_check en la base.
-enum class PriceSource(val id: String, val host: String, val fixedCurrency: String? = null) {
-    YAHOO("yahoo", "query1.finance.yahoo.com") {
+enum class PriceSource(val provider: DataProvider, val fixedCurrency: String? = null) {
+    YAHOO(DataProvider.YAHOO) {
         override fun url(code: String, instant: Instant, days: Long): String {
             val end = instant.epochSecond
             return "https://$host/v8/finance/chart/${encodePathSegment(code)}?period1=${end - days * 86400}&period2=$end&interval=1d"
@@ -26,7 +27,7 @@ enum class PriceSource(val id: String, val host: String, val fixedCurrency: Stri
 
         override fun read(body: String) = parseYahoo(body)
     },
-    MORNINGSTAR("morningstar", "lt.morningstar.com", "EUR") {
+    MORNINGSTAR(DataProvider.MORNINGSTAR, "EUR") {
         override fun url(code: String, instant: Instant, days: Long): String {
             val today = instant.atZone(ZoneOffset.UTC).toLocalDate()
             return "https://$host/api/rest.svc/timeseries_price/t92wz0sj7c?currencyId=EUR&idtype=Morningstar&frequency=daily&startDate=${today.minusDays(days)}&endDate=$today&outputType=COMPACTJSON&id=${encodePathSegment(code + "]2]0]FOESP\$\$ALL")}"
@@ -34,12 +35,15 @@ enum class PriceSource(val id: String, val host: String, val fixedCurrency: Stri
 
         override fun read(body: String) = parseMorningstar(body)
     },
-    COINGECKO("coingecko", "api.coingecko.com", "EUR") {
+    COINGECKO(DataProvider.COINGECKO, "EUR") {
         override fun url(code: String, instant: Instant, days: Long) =
             "https://$host/api/v3/coins/${encodePathSegment(code)}/market_chart?vs_currency=eur&days=$days&interval=daily"
 
         override fun read(body: String) = parseCoinGecko(body)
     };
+
+    val id = provider.id
+    val host = provider.host
 
     abstract fun url(code: String, instant: Instant, days: Long): String
     abstract fun read(body: String): Map<LocalDate, BigDecimal>
@@ -57,6 +61,7 @@ data class MarketProduct(
     val backup: String? = null,
     val backupCurrency: String = "EUR",
     val productClass: String = "",
+    val type: String = "",
 )
 
 fun MarketProduct.series(): ProductSeries = ProductSeries(
@@ -64,6 +69,20 @@ fun MarketProduct.series(): ProductSeries = ProductSeries(
     if (source == PriceSource.MORNINGSTAR && code.startsWith("0P")) listOf(SeriesKey(PriceSource.YAHOO, "$code.F")) else emptyList(),
     backup?.let { SeriesKey(PriceSource.YAHOO, it) },
 )
+
+/** Descarga y lee una serie; cualquier fallo llega como [ProviderException], sin direcciones ni claves. */
+internal suspend fun MarketHttp.series(
+    source: PriceSource, code: String, instant: Instant, days: Long, secret: ProviderSecret?,
+): Map<LocalDate, BigDecimal> = closes(source.url(code, instant, days), source.provider, secret, source::read)
+
+internal suspend fun MarketHttp.closes(
+    url: String, provider: DataProvider, secret: ProviderSecret?, read: (String) -> Map<LocalDate, BigDecimal>,
+): Map<LocalDate, BigDecimal> {
+    val body = try { get(url, provider, secret) } catch (error: MarketHttpException) {
+        throw ProviderException(failureOf(error.status), error.status)
+    } catch (_: IOException) { throw ProviderException(ProviderFailure.NETWORK) }
+    return runCatching { read(body) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw ProviderException(failureOf(body))
+}
 
 internal fun positiveDecimal(value: Any?): BigDecimal? = runCatching {
     if (value == null || value == JSONObject.NULL) null else BigDecimal(value.toString()).takeIf { it.signum() > 0 }
@@ -127,7 +146,7 @@ private val BACKUP_DIFFERENCE = BigDecimal("0.03")
 private val SINGLE_SOURCE_JUMP = BigDecimal("0.15")
 private const val RATE_LOOKBACK_DAYS = 5L
 
-private fun isPence(currency: String) = currency == "GBp" || currency == "GBX"
+internal fun isPence(currency: String) = currency == "GBp" || currency == "GBX"
 fun normalizedCurrency(currency: String): String = if (isPence(currency)) "GBP" else currency.uppercase(Locale.ROOT)
 
 fun normalizedQuote(date: LocalDate, price: BigDecimal, currency: String, source: String): MarketQuote =

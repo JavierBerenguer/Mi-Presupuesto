@@ -41,25 +41,17 @@ class RumboPanelCache(private val noBackupFilesDir: File) {
     fun write(profileId: String, html: String, uploadedAt: String?, downloadedAt: Long): RumboPanel {
         directory.mkdirs()
         val current = read(profileId)
-        if (current?.html != html) writeAtomically(htmlFile(profileId), html)
+        if (current?.html != html) htmlFile(profileId).writeAtomically(html.toByteArray())
         val metadata = JSONObject()
             .put("uploaded_at", uploadedAt ?: JSONObject.NULL)
             .put("downloaded_at", downloadedAt)
             .toString()
-        writeAtomically(metadataFile(profileId), metadata)
+        metadataFile(profileId).writeAtomically(metadata.toByteArray())
         return RumboPanel(html, uploadedAt, downloadedAt)
     }
 
     private fun htmlFile(profileId: String) = directory.resolve("${safeId(profileId)}.html")
     private fun metadataFile(profileId: String) = directory.resolve("${safeId(profileId)}.metadata.json")
-
-    private fun writeAtomically(target: File, contents: String) {
-        val temporary = File(target.parentFile, "${target.name}.tmp")
-        temporary.writeText(contents, Charsets.UTF_8)
-        check(temporary.renameTo(target) || run { target.delete() && temporary.renameTo(target) }) {
-            "No se pudo guardar el panel"
-        }
-    }
 
     private fun safeId(value: String): String {
         require(value.matches(SAFE_ID)) { "El perfil sincronizado no es válido" }

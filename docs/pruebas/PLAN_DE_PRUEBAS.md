@@ -3,7 +3,7 @@
 Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificaciones reales o tu opinión. Lo mantiene Claude. Marca `[x]` lo que funcione. Si algo falla, escribe debajo **qué hiciste, qué esperabas y qué pasó** (con una captura si puedes).
 
 **Versiones:**
-- **App:** v1.24.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.24.0). La última verificada es la v1.20.1.
+- **App:** v1.26.0 (https://github.com/JavierBerenguer/Mi-Presupuesto/releases/tag/v1.26.0). La última verificada es la v1.20.1.
 - **Web:** la de `D:\XX_Claude\App - Rea - Rumbo\rumbo-main`. Cierra la que tengas abierta y haz doble clic en `Crear acceso directo.bat`: desde entonces la abres con el icono «Mi Patrimonio» del Escritorio.
 - **Antes de empezar:** instala la app, sincroniza, abre la web una vez con conexión y vuelve a sincronizar el móvil. Las carteras y la comparación las publica la web.
 
@@ -22,7 +22,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 1.7. La ganancia de Inversiones «desde el inicio» es la misma que la de Inicio y la de la web.
 - [ ] 1.8. Con el ojo activado, Rentabilidad enseña solo porcentajes.
 - [ ] 1.9. Con la letra del teléfono en grande, ninguna cifra ni pestaña sale cortada.
-- [ ] 1.19. **Periodos** (en la próxima versión, no en la 1.24.0): Inversiones tiene 1S, 1M, 3M, 6M, Año, 1A y Máx, en Valor y en Rentabilidad.
+- [ ] 1.19. **Periodos** (nuevo en la 1.25.0): Inversiones tiene 1S, 1M, 3M, 6M, Año, 1A y Máx, en Valor y en Rentabilidad.
 
 **Presupuestos** (AF, AH)
 - [ ] 1.10. Un presupuesto con un gasto y un ingreso en el mes (por ejemplo, estudios): lo gastado es la diferencia, y es la misma cifra en la lista, en el detalle y en la web.
@@ -35,7 +35,7 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 
 **Números**
 - [ ] 1.15. En cualquier pantalla, los importes salen como «1 234.56 €».
-- [ ] 1.16. Edita un apunte sin cambiar el importe: sigue igual. Escribe «12.5» en uno y «12,5» en otro: los dos valen 12.50 €.
+- [ ] 1.20. **Proveedores de datos**: al actualizar la app sigues con la sesión abierta. En Más › Ajustes › Proveedores de datos sale la clave que pusiste en la web, y un cambio en un lado se ve en el otro.
 - [ ] 1.17. **Private equity:** al anotar una compra o una venta de Apollo o EQT, la app te pide las unidades.
 - [ ] 1.18. En **Inicio**, el aviso de notificaciones solo sale si hay estructuras o comercios sin definir.
 
@@ -60,36 +60,13 @@ Solo lo que **te toca probar a ti**: lo que necesita tu móvil, tus notificacion
 - [ ] 3.7. **Copia en la nube** (Y, Z): envía una y comprueba la fecha. Con «Restaurar desde la nube» llega a la vista previa; puedes cancelar ahí.
 
 ## 4. Web
-**Cartera y aspecto nuevo** (AE13 a AE19)
-- [ ] 4.1. Recorre la web en claro y en oscuro: todo se lee bien y las cifras son las de antes.
-- [ ] 4.2. **Cartera:** Todas, Trade Republic, Neverless y Equito. Las tres suman lo de Todas.
-- [ ] 4.3. **Cartera › Comparar:** marca varios índices a la vez, en Todas y en cada cartera. Compara porcentajes y no contradice a la cabecera.
-- [ ] 4.4. **Cartera › Posiciones:** ordena, busca, exporta y abre el archivo en Excel. Abre un producto y pulsa **atrás**: vuelves a la lista como estaba.
-- [ ] 4.5. Abre la web en el móvil: nada se sale de la pantalla.
-- [ ] 4.23. **Rendimiento:** «¿Y si lo hubieras metido todo en un indexado?» compara porcentajes. Con el mismo periodo, son los de Cartera › Comparar en Todas.
+Lo demás lo pasa Claude con un guion y una copia de tus datos, sin tocar los de verdad: 20 puntos bien el 25/12.
 
-**Ventana propia** (nuevo)
-- [ ] 4.6. Abre la web con el icono del Escritorio: sale en su ventana, sin terminal. La primera vez, Brave enseña un aviso suyo: ciérralo como prefieras.
-- [ ] 4.7. Con la ventana abierta, otro doble clic en el icono la trae al frente. Ciérrala y ábrela: conserva el tamaño.
-
-**Día a día** (AE1 a AE12)
-- [ ] 4.8. **Resumen del mes**, en un mes cerrado: Ingresos, Gastos y Ahorro son los del móvil.
-- [ ] 4.9. **Categorías y Presupuestos:** crea o cambia uno. Tras sincronizar, el móvil enseña lo mismo.
-- [ ] 4.10. Abre un presupuesto en la web, cámbialo en el móvil y sincroniza. Al guardar en la web avisa y no pisa lo del móvil.
-- [ ] 4.11. **Categorías:** elige una en la lista y otra en la gráfica, y abre sus apuntes.
-- [ ] 4.12. **Apuntes:** cambia uno en la web (título, categoría o importe). Tras sincronizar, el móvil lo enseña cambiado.
-
-**Patrimonio e Inversiones** (nuevo del 24/12)
-- [ ] 4.13. **Resumen › Evolución del patrimonio:** pasa por todas las opciones. Los selectores no se mueven y el texto sale debajo.
-- [ ] 4.14. **Fondo de emergencia:** al cambiarlo por meses, elige tu gasto medio «Sin invertir» o «Invirtiendo» y se rellena solo.
-- [ ] 4.15. **Composición y reparto:** elige cartera, región, país y sector; pulsa un cuadrado y mira qué productos lo forman. Mueve la próxima aportación y comprueba que el consejo te cuadra.
+- [ ] 4.7. **Ventana propia:** con ella abierta, otro doble clic en el icono la trae al frente. Ciérrala y ábrela: conserva el tamaño.
+- [ ] 4.12. **De la web al móvil:** cambia en la web un apunte y un presupuesto. Tras sincronizar, el móvil los enseña cambiados.
 - [ ] 4.16. **Private equity:** cambia el tipo de Apollo y EQT, y anota en Rendimientos los porcentajes mensuales de Trade Republic. El valor queda como el de su app.
-- [ ] 4.17. **Números:** los importes salen como «1 234.56 €», y «1.5» y «1,5» se entienden igual al escribir.
-- [ ] 4.18. **Alquiler periódico** (Inmuebles, deudas y otros, botón en la tarjeta del inmueble): pon importe, retención, día 1, desde y cuenta, y mira los meses antes de guardar: los ya anotados salen como «Se salta». **Antes del 1 de enero, borra la orden permanente de Equito en la app.**
+- [ ] 4.20. **Ajustes › Proveedores**: regístrate gratis en EODHD, pon la clave en «Añadir proveedor» y comprueba que sale «Funciona».
 - [ ] 4.19. El primer día que abras la web en enero, el alquiler de enero está anotado una sola vez en la web y en el móvil.
-- [ ] 4.20. **Mover a otra cartera** (en la ficha del producto): pasa unidades de Trade Republic a Neverless. Cambian las dos carteras y el total sigue igual. Puedes borrar el traspaso después.
-- [ ] 4.21. **Evolución del patrimonio** con la hipoteca u otra deuda: el total es lo que tienes menos lo que debes.
-- [ ] 4.22. **Copias y exportar:** recupera una copia reciente y comprueba que la cartera queda como en esa fecha.
 
 ---
 
