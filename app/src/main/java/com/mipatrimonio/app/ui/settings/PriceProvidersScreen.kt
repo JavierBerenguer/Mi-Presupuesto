@@ -201,7 +201,8 @@ internal fun KeyDialog(
     options: List<DataProvider>, busy: Boolean, error: ProviderError?,
     onSave: (DataProvider, String) -> Unit, onDismiss: () -> Unit,
 ) {
-    var provider by rememberSaveable { mutableStateOf(options.first()) }
+    var chosen by rememberSaveable { mutableStateOf(options.first()) }
+    val provider = chosen.takeIf(options::contains) ?: options.first()
     var key by remember(provider) { mutableStateOf("") }   // al girar o cambiar de proveedor se vuelve a escribir
     val links = LocalUriHandler.current
     AlertDialog(
@@ -211,7 +212,7 @@ internal fun KeyDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (options.size > 1) DropdownField(
                     label = stringResource(R.string.prov_provider), options = options, selected = provider,
-                    optionLabel = { it.label }, onSelected = { if (it != null) provider = it },
+                    optionLabel = { it.label }, onSelected = { if (it != null) chosen = it },
                 )
                 Text(provider.detail(), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { runCatching { links.openUri(provider.website) } }) { Text(stringResource(R.string.prov_register)) }

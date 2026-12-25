@@ -40,7 +40,7 @@ class EncryptedFile(private val file: File) : TextStore {
         file.writeAtomically(cipher.iv + encrypted)
     }
 
-    override fun clear() { if (file.exists()) file.delete() }
+    override fun clear() = file.deleteWithTemporary()
 
     private fun cipher(mode: Int, iv: ByteArray? = null): Cipher = Cipher.getInstance(TRANSFORMATION).apply {
         if (mode == Cipher.ENCRYPT_MODE) init(mode, key()) else init(mode, key(), GCMParameterSpec(128, iv))
