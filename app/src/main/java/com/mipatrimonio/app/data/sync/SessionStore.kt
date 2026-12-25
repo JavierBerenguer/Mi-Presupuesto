@@ -3,6 +3,7 @@ package com.mipatrimonio.app.data.sync
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -16,9 +17,16 @@ interface SessionStore {
 }
 
 class AndroidKeystoreSessionStore(context: Context) : SessionStore {
-    private val file = context.noBackupFilesDir.resolve("sync_session.bin")
+    private val file = EncryptedFile(context.noBackupFilesDir.resolve("sync_session.bin"))
 
-    override suspend fun readRefreshToken(): String? = runCatching {
+    override suspend fun readRefreshToken(): String? = file.read()
+    override suspend fun writeRefreshToken(token: String) = file.write(token)
+    override suspend fun clear() = file.clear()
+}
+
+/** Texto cifrado con una clave que no sale del almacén seguro del móvil ni entra en sus copias. */
+class EncryptedFile(private val file: File) : TextStore {
+    override fun read(): String? = runCatching {
         if (!file.exists()) return null
         val bytes = file.readBytes()
         require(bytes.size > IV_SIZE)
@@ -26,13 +34,13 @@ class AndroidKeystoreSessionStore(context: Context) : SessionStore {
             .doFinal(bytes.copyOfRange(IV_SIZE, bytes.size)).toString(Charsets.UTF_8)
     }.getOrNull()
 
-    override suspend fun writeRefreshToken(token: String) {
+    override fun write(text: String) {
         val cipher = cipher(Cipher.ENCRYPT_MODE)
-        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        file.writeBytes(cipher.iv + encrypted)
+        val encrypted = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
+        file.writeAtomically(cipher.iv + encrypted)
     }
 
-    override suspend fun clear() { if (file.exists()) file.delete() }
+    override fun clear() = file.deleteWithTemporary()
 
     private fun cipher(mode: Int, iv: ByteArray? = null): Cipher = Cipher.getInstance(TRANSFORMATION).apply {
         if (mode == Cipher.ENCRYPT_MODE) init(mode, key()) else init(mode, key(), GCMParameterSpec(128, iv))

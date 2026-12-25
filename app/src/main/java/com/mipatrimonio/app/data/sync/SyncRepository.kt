@@ -13,6 +13,8 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -42,6 +44,8 @@ class SyncRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val today: () -> LocalDate = LocalDate::now,
     private val onOutboxEnqueued: () -> Unit = {},
+    /** Lo que otros guardan de la cuenta, como las claves de los proveedores. */
+    private val forgetAccount: () -> Unit = {},
 ) {
     private val dao = db.syncDao()
     private val ledgerSync = LedgerSync(db, settings, clock)
@@ -77,6 +81,7 @@ class SyncRepository(
         val session = client.signIn(email.trim(), password)
         settings.setSyncConfiguration(projectUrl, publishableKey)
         settings.setSyncEmail(session.email ?: email.trim())
+        forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
         auth = client
         synchronize()
         return session
@@ -86,9 +91,11 @@ class SyncRepository(
 
     suspend fun authenticatedClient(): SyncAuthClient? = configuredAuth()?.takeIf { it.hasSession() }
 
-    suspend fun signOut() {
+    /** Una vez empezado termina, aunque se salga de la pantalla: a medias dejaría datos de la cuenta. */
+    suspend fun signOut() = withContext(NonCancellable) {
         configuredAuth()?.signOut()
         auth = null
+        forgetAccount()
         RumboPanelCacheRegistry.clearAll(persistedRumboPanelDirectory())
         db.withTransaction {
             dao.clearOutbox(); dao.clearResumen(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()

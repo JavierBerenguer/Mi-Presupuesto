@@ -41,9 +41,9 @@ class DestinoTest {
     }
 
     @Test
-    fun `ajustes contiene solo los destinos de configuracion bancaria`() {
+    fun `ajustes contiene la configuracion bancaria, la sincronizacion y los proveedores`() {
         assertEquals(
-            listOf(Rutas.NOTIFICACIONES, Rutas.AUTOMATIZACION_NOTIFICACIONES, Rutas.PROPUESTAS, Rutas.SINCRONIZACION),
+            listOf(Rutas.NOTIFICACIONES, Rutas.AUTOMATIZACION_NOTIFICACIONES, Rutas.PROPUESTAS, Rutas.SINCRONIZACION, Rutas.PROVEEDORES),
             SecondaryMenuDestination.at(MenuLocation.AJUSTES).map { it.route },
         )
     }
