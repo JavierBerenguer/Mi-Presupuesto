@@ -1,5 +1,7 @@
 package com.mipatrimonio.app.data.prices
 
+import com.mipatrimonio.app.data.sync.MemoryTextStore
+import com.mipatrimonio.app.data.sync.PlainTextFile
 import java.io.File
 import java.io.IOException
 import java.math.BigDecimal
@@ -7,7 +9,11 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,11 +31,6 @@ class ReservePricesTest {
     private val secret = ProviderSecret("clave-secreta-de-prueba")
     private val eodhd = "[{\"date\":\"$today\",\"close\":105}]"
     private val alpha = "{\"Time Series (Daily)\":{\"$today\":{\"4. close\":\"104\"}}}"
-
-    private class MemoryLog(var text: String? = null, val broken: Boolean = false) : ReserveLog {
-        override fun read() = text
-        override fun write(text: String) { if (broken) throw IOException("bloqueado"); this.text = text }
-    }
 
     private class FakeMarket(val answer: (DataProvider) -> String) : MarketHttp {
         val asked = mutableListOf<Pair<DataProvider, String>>()
@@ -53,15 +54,15 @@ class ReservePricesTest {
             ".AS" to (".AS" to ".AMS"), ".F" to (".F" to ".FRK")) +
             listOf(".MC", ".BR", ".SW", ".VI", ".LS").associateWith { it to null }
         cases.forEach { (suffix, expected) ->
-            assertEquals("ABC" + expected.first, reserveSymbol(DataProvider.EODHD, "ABC$suffix", ReserveKind.STOCK))
-            assertEquals(expected.second?.let { "ABC$it" }, reserveSymbol(DataProvider.ALPHAVANTAGE, "ABC$suffix", ReserveKind.STOCK))
+            assertEquals("ABC" + expected.first, ReserveSource.EODHD.symbol("ABC$suffix", ReserveKind.STOCK))
+            assertEquals(expected.second?.let { "ABC$it" }, ReserveSource.ALPHAVANTAGE.symbol("ABC$suffix", ReserveKind.STOCK))
         }
         for (code in listOf("ABC.L", "ABC.MI", "ABC.TO", "USD=X", "ES=F", "^GSPC", "ABC?x=1", "ABC/DEF", "A%2FC", "A\n", "ÁBC")) {
-            assertNull(code, reserveSymbol(DataProvider.EODHD, code, ReserveKind.STOCK))
-            assertNull(code, reserveSymbol(DataProvider.ALPHAVANTAGE, code, ReserveKind.STOCK))
+            assertNull(code, ReserveSource.EODHD.symbol(code, ReserveKind.STOCK))
+            assertNull(code, ReserveSource.ALPHAVANTAGE.symbol(code, ReserveKind.STOCK))
         }
-        assertEquals("USD", reserveSymbol(DataProvider.FRANKFURTER, "USDEUR=X", ReserveKind.CURRENCY))
-        assertNull(reserveSymbol(DataProvider.FRANKFURTER, "ABC", ReserveKind.STOCK))
+        assertEquals("USD", ReserveSource.FRANKFURTER.symbol("USDEUR=X", ReserveKind.CURRENCY))
+        assertNull(ReserveSource.FRANKFURTER.symbol("ABC", ReserveKind.STOCK))
     }
 
     @Test fun `cinco dias laborables y filtro del quince por ciento`() {
@@ -79,7 +80,7 @@ class ReservePricesTest {
 
     @Test fun `la primera que pone al dia el precio evita preguntar a la siguiente`() = runTest {
         val market = FakeMarket { if (it == DataProvider.EODHD) eodhd else alpha }
-        val found = ReservePrices(market, MemoryLog()).stock("ABC.DE", settings(DataProvider.EODHD, DataProvider.ALPHAVANTAGE))
+        val found = ReservePrices(market, MemoryTextStore()).stock("ABC.DE", settings(DataProvider.EODHD, DataProvider.ALPHAVANTAGE))
         assertEquals(mapOf(today to SourcedPrice(BigDecimal("105"), "eodhd")), found)
         assertEquals(listOf(DataProvider.EODHD), market.asked.map { it.first })
         assertTrue(market.asked.single().second.startsWith("https://eodhd.com/api/eod/ABC.XETRA?"))
@@ -87,14 +88,14 @@ class ReservePricesTest {
 
     @Test fun `si la primera no da un cierre valido se pregunta a la siguiente`() = runTest {
         val market = FakeMarket { if (it == DataProvider.EODHD) "[{\"date\":\"$today\",\"close\":500}]" else alpha }
-        val found = ReservePrices(market, MemoryLog()).stock("ABC.DE", settings(DataProvider.EODHD, DataProvider.ALPHAVANTAGE))
+        val found = ReservePrices(market, MemoryTextStore()).stock("ABC.DE", settings(DataProvider.EODHD, DataProvider.ALPHAVANTAGE))
         assertEquals("alphavantage", found.getValue(today).source)
         assertEquals(2, market.asked.size)
     }
 
     @Test fun `apagada o sin clave no se consulta`() = runTest {
         val market = FakeMarket { eodhd }
-        val reserves = ReservePrices(market, MemoryLog())
+        val reserves = ReservePrices(market, MemoryTextStore())
         assertTrue(reserves.stock("ABC", ProviderSettings()).isEmpty())
         val off = ProviderSettings(mapOf(DataProvider.EODHD to ProviderSetting(false, 0, secret)))
         assertTrue(reserves.stock("ABC", off).isEmpty())
@@ -103,7 +104,7 @@ class ReservePricesTest {
 
     @Test fun `una consulta por simbolo y dia, y el resultado se reutiliza`() = runTest {
         val market = FakeMarket { eodhd }
-        val log = MemoryLog()
+        val log = MemoryTextStore()
         val first = ReservePrices(market, log).stock("ABC", settings(DataProvider.EODHD))
         assertEquals(first, ReservePrices(market, log).stock("ABC", settings(DataProvider.EODHD)))
         assertEquals(1, market.asked.size)
@@ -115,7 +116,7 @@ class ReservePricesTest {
         for ((provider, limit) in listOf(DataProvider.EODHD to 20, DataProvider.ALPHAVANTAGE to 25)) {
             val market = FakeMarket { throw IOException("sin red") }
             val failures = mutableListOf<ProviderFailure?>()
-            val reserves = ReservePrices(market, MemoryLog())
+            val reserves = ReservePrices(market, MemoryTextStore())
             repeat(limit + 1) { reserves.stock("ABC", settings(provider), failures = failures) }
             assertEquals(limit, market.asked.size)
             assertEquals(List(limit) { ProviderFailure.NETWORK } + ProviderFailure.LIMIT, failures)
@@ -125,7 +126,7 @@ class ReservePricesTest {
     @Test fun `un 402 agota el dia y un 429 no`() = runTest {
         for ((status, calls) in listOf(402 to 1, 429 to 3)) {
             val market = FakeMarket { throw MarketHttpException(status) }
-            val reserves = ReservePrices(market, MemoryLog())
+            val reserves = ReservePrices(market, MemoryTextStore())
             listOf("ABC", "DEF", "GHI").forEach { reserves.stock(it, settings(DataProvider.EODHD)) }
             assertEquals(calls, market.asked.size)
         }
@@ -133,19 +134,48 @@ class ReservePricesTest {
 
     @Test fun `sin poder anotar la consulta no se pregunta y un registro danado empieza de cero`() = runTest {
         val market = FakeMarket { eodhd }
-        assertTrue(ReservePrices(market, MemoryLog(broken = true)).stock("ABC", settings(DataProvider.EODHD)).isEmpty())
+        assertTrue(ReservePrices(market, MemoryTextStore(broken = true)).stock("ABC", settings(DataProvider.EODHD)).isEmpty())
         assertTrue(market.asked.isEmpty())
         for (text in listOf("{\"dia\":", "[]", "", "{\"dia\":\"$today\",\"series\":3}")) {
-            assertEquals(1, ReservePrices(market, MemoryLog(text)).stock("ABC", settings(DataProvider.EODHD)).size)
+            assertEquals(1, ReservePrices(market, MemoryTextStore(text)).stock("ABC", settings(DataProvider.EODHD)).size)
         }
+    }
+
+    @Test fun `una consulta cortada a mitad cuenta, pero se puede repetir hoy`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val log = MemoryTextStore()
+        val held = object : MarketHttp {
+            override suspend fun get(url: String): String { entered.complete(Unit); awaitCancellation() }
+        }
+        val job = launch { ReservePrices(held, log).stock("ABC", settings(DataProvider.EODHD)) }
+        entered.await()
+        job.cancel()
+        job.join()
+        assertEquals(1, JSONObject(log.text!!).getJSONObject("consultas").getInt("eodhd"))
+        assertEquals(1, ReservePrices(FakeMarket { eodhd }, log).stock("ABC", settings(DataProvider.EODHD)).size)
+    }
+
+    @Test fun `con el precio de hoy no se pregunta`() = runTest {
+        val market = FakeMarket { eodhd }
+        val found = ReservePrices(market, MemoryTextStore()).complete("ABC", ReserveKind.STOCK, today, hundred, settings(DataProvider.EODHD), today) { _, _ -> }
+        assertTrue(found.isEmpty() && market.asked.isEmpty())
+    }
+
+    @Test fun `al cerrar sesion solo queda la cuenta de consultas`() = runTest {
+        val log = MemoryTextStore()
+        val reserves = ReservePrices(FakeMarket { eodhd }, log)
+        reserves.stock("ABC", settings(DataProvider.EODHD))
+        reserves.clear()
+        assertFalse("ABC" in log.text!!)
+        assertEquals(1, JSONObject(log.text!!).getJSONObject("consultas").getInt("eodhd"))
     }
 
     @Test fun `el registro en archivo se sustituye`() {
         val file = File.createTempFile("consultas", ".json")
         try {
-            FileReserveLog(file).write("uno")
-            FileReserveLog(file).write("dos")
-            assertEquals("dos", FileReserveLog(file).read())
+            PlainTextFile(file).write("uno")
+            PlainTextFile(file).write("dos")
+            assertEquals("dos", PlainTextFile(file).read())
         } finally { file.delete() }
     }
 

@@ -73,11 +73,15 @@ fun MarketProduct.series(): ProductSeries = ProductSeries(
 /** Descarga y lee una serie; cualquier fallo llega como [ProviderException], sin direcciones ni claves. */
 internal suspend fun MarketHttp.series(
     source: PriceSource, code: String, instant: Instant, days: Long, secret: ProviderSecret?,
+): Map<LocalDate, BigDecimal> = closes(source.url(code, instant, days), source.provider, secret, source::read)
+
+internal suspend fun MarketHttp.closes(
+    url: String, provider: DataProvider, secret: ProviderSecret?, read: (String) -> Map<LocalDate, BigDecimal>,
 ): Map<LocalDate, BigDecimal> {
-    val body = try { get(source.url(code, instant, days), source.provider, secret) } catch (error: MarketHttpException) {
+    val body = try { get(url, provider, secret) } catch (error: MarketHttpException) {
         throw ProviderException(failureOf(error.status), error.status)
     } catch (_: IOException) { throw ProviderException(ProviderFailure.NETWORK) }
-    return runCatching { source.read(body) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw ProviderException(failureOf(body))
+    return runCatching { read(body) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw ProviderException(failureOf(body))
 }
 
 internal fun positiveDecimal(value: Any?): BigDecimal? = runCatching {
@@ -142,7 +146,7 @@ private val BACKUP_DIFFERENCE = BigDecimal("0.03")
 private val SINGLE_SOURCE_JUMP = BigDecimal("0.15")
 private const val RATE_LOOKBACK_DAYS = 5L
 
-private fun isPence(currency: String) = currency == "GBp" || currency == "GBX"
+internal fun isPence(currency: String) = currency == "GBp" || currency == "GBX"
 fun normalizedCurrency(currency: String): String = if (isPence(currency)) "GBP" else currency.uppercase(Locale.ROOT)
 
 fun normalizedQuote(date: LocalDate, price: BigDecimal, currency: String, source: String): MarketQuote =

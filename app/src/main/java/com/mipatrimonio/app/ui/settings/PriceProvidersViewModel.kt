@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.prices.DataProvider
 import com.mipatrimonio.app.data.prices.PriceProviderRepository
 import com.mipatrimonio.app.data.prices.ProviderError
-import com.mipatrimonio.app.data.prices.ProviderKey
 import com.mipatrimonio.app.data.prices.ProviderSettingsException
 import com.mipatrimonio.app.data.prices.ProviderStatus
 import com.mipatrimonio.app.data.prices.ProvidersState
@@ -22,18 +21,15 @@ import kotlinx.coroutines.launch
 data class ProviderRow(val provider: DataProvider, val active: Boolean, val hasKey: Boolean, val status: ProviderStatus?)
 
 data class PriceProvidersUiState(
-    val loading: Boolean = true,
     val main: List<ProviderRow> = emptyList(),
     val reserves: List<ProviderRow> = emptyList(),
     val addable: List<DataProvider> = emptyList(),
-    val busy: DataProvider? = null,
-    val error: ProviderError? = null,
-    /** Proveedores entre los que se está poniendo una clave; vacío, sin diálogo. */
-    val keyDialog: List<DataProvider> = emptyList(),
+    val screen: ProviderScreenState = ProviderScreenState(),
 )
 
-internal data class ProviderScreenState(
+data class ProviderScreenState(
     val loading: Boolean = true, val busy: DataProvider? = null, val error: ProviderError? = null,
+    /** Proveedores entre los que se está poniendo una clave; vacío, sin diálogo. */
     val keyDialog: List<DataProvider> = emptyList(),
 )
 
@@ -42,11 +38,10 @@ internal fun buildPriceProvidersState(data: ProvidersState, screen: ProviderScre
     fun row(provider: DataProvider) =
         ProviderRow(provider, settings[provider].active, settings[provider].secret != null, data.statuses[provider])
     return PriceProvidersUiState(
-        loading = screen.loading,
         main = DataProvider.entries.filter { !it.reserve }.map(::row),
         reserves = settings.reserves().filter(settings::available).map(::row),
         addable = DataProvider.entries.filterNot(settings::available),
-        busy = screen.busy, error = screen.error, keyDialog = screen.keyDialog,
+        screen = screen,
     )
 }
 
@@ -57,8 +52,9 @@ class PriceProvidersViewModel(private val repository: PriceProviderRepository) :
 
     init {
         viewModelScope.launch {
-            repository.load()
+            repository.restore()
             screen.update { it.copy(loading = false) }
+            repository.load()
         }
     }
 
@@ -76,7 +72,7 @@ class PriceProvidersViewModel(private val repository: PriceProviderRepository) :
     }
 
     fun openKeyDialog(providers: List<DataProvider>) =
-        screen.update { it.copy(keyDialog = providers.filter { p -> p.key != ProviderKey.NONE }, error = null) }
+        screen.update { it.copy(keyDialog = providers, error = null) }
     fun closeKeyDialog() = screen.update { it.copy(keyDialog = emptyList(), error = null) }
 
     fun saveKey(provider: DataProvider, key: String) = run(provider) {

@@ -31,7 +31,7 @@ class RestrictedMarketHttp(
         if (secret == null) return fetch(uri, emptyMap())
         require(provider.key != ProviderKey.NONE) { "El proveedor no usa clave" }
         try {
-            if (provider == DataProvider.COINGECKO) return fetch(uri, mapOf(provider.keyField to secret.value))
+            if (provider.keyInHeader) return fetch(uri, mapOf(provider.keyField to secret.value))
             val value = URLEncoder.encode(secret.value, "UTF-8")
             return fetch(URI("$url&${provider.keyField}=$value"), emptyMap())
         } catch (error: MarketHttpException) {

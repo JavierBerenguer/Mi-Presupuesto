@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.sync.MemoryTextStore
 import com.mipatrimonio.app.data.sync.SessionStore
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncConnectionException
@@ -14,7 +15,9 @@ import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,24 +35,14 @@ class PriceProviderRepositoryTest {
     private val now = Instant.parse("2026-12-18T20:00:00Z")
     private val today = "2026-12-18"
 
-    private class MemoryStore(var text: String? = null) : ProviderSettingsStore {
-        override fun read() = text
-        override fun write(text: String) { this.text = text }
-        override fun clear() { text = null }
-    }
-
-    private class MemoryLog : ReserveLog {
-        private var text: String? = null
-        override fun read() = text
-        override fun write(text: String) { this.text = text }
-    }
-
     /** Imita la tabla: mezcla por proveedor y descarta en silencio lo más antiguo. */
     private inner class Cloud {
         val rows = linkedMapOf<String, JSONObject>()
         val posts = mutableListOf<JSONObject>()
         val uploaded = mutableListOf<JSONObject>()
         var offline = false
+        var hold: CompletableDeferred<Unit>? = null
+        val held = CompletableDeferred<Unit>()
         var status = 200
         var products = "[]"
         var shared = "[]"
@@ -73,8 +66,9 @@ class PriceProviderRepositoryTest {
             override suspend fun clear() = Unit
         })
 
-        private fun providers(request: SyncHttpRequest): SyncHttpResponse {
+        private suspend fun providers(request: SyncHttpRequest): SyncHttpResponse {
             if (status != 200) return SyncHttpResponse(status, "Failing row contains ($key)")
+            hold?.let { held.complete(Unit); it.await() }
             if (request.method == "GET") return SyncHttpResponse(200, JSONArray(rows.values.toList()).toString())
             val accepted = JSONArray()
             val sent = JSONArray(request.body)
@@ -100,15 +94,16 @@ class PriceProviderRepositoryTest {
     }
 
     private val cloud = Cloud()
-    private val store = MemoryStore()
+    private val store = MemoryTextStore()
     private val market = FakeMarket { provider, _ -> if (provider == DataProvider.EODHD) eodhd("105") else throw IOException("sin red") }
     private fun eodhd(price: String) = """[{"date":"$today","close":$price}]"""
     private fun yahoo(date: String, price: String): String {
         val seconds = LocalDate.parse(date).atTime(12, 0).toEpochSecond(ZoneOffset.UTC)
         return """{"chart":{"result":[{"timestamp":[$seconds],"indicators":{"quote":[{"close":[$price]}]}}]}}"""
     }
+    private val reserves = ReservePrices(market, MemoryTextStore())
     private fun repository(signedIn: Boolean = true) =
-        PriceProviderRepository({ cloud.client.takeIf { signedIn } }, store, ReservePrices(market, MemoryLog()), market) { now }
+        PriceProviderRepository({ cloud.client.takeIf { signedIn } }, store, reserves, market) { now }
 
     private suspend fun errorOf(action: suspend () -> Unit): ProviderError? =
         (runCatching { action() }.exceptionOrNull() as? ProviderSettingsException)?.error
@@ -168,6 +163,20 @@ class PriceProviderRepositoryTest {
         assertNull(repository.state.value.settings[DataProvider.EODHD].secret)
     }
 
+    @Test fun `cerrar sesion no espera a la red y descarta lo que llegue despues`() = runTest {
+        val repository = repository()
+        repository.setKey(DataProvider.EODHD, key)
+        val answer = CompletableDeferred<Unit>().also { cloud.hold = it }
+        val reading = launch { repository.load() }
+        cloud.held.await()
+        repository.clear()
+        assertNull(store.text)
+        answer.complete(Unit)
+        reading.join()
+        assertNull(store.text)
+        assertNull(repository.state.value.settings[DataProvider.EODHD].secret)
+    }
+
     @Test fun `sin tabla, sin sesion o sin conexion valen los ajustes conocidos`() = runTest {
         cloud.status = 404
         assertEquals(ProviderSettings(), repository().load())
@@ -183,7 +192,7 @@ class PriceProviderRepositoryTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
         return try {
-            PriceRefreshRepository({ cloud.client }, db, market, { now }, repository).refresh() to
+            PriceRefreshRepository({ cloud.client }, db, repository, reserves, market) { now }.refresh() to
                 db.syncDao().observePrecios().first().singleOrNull()?.precioEur
         } finally { db.close() }
     }
@@ -208,6 +217,32 @@ class PriceProviderRepositoryTest {
         assertEquals("105", refresh(repository).second)
         cloud.shared = "[]"
         assertNull(refresh(repository()).second)
+    }
+
+    @Test fun `con el principal apagado y un precio reciente no se pregunta`() = runTest {
+        cloud.products = """[{"id":"p","tipo":"etf","fuente":"yahoo","codigo":"ABC.DE","moneda":"EUR","extra":{}}]"""
+        val repository = repository()
+        repository.setKey(DataProvider.EODHD, key)
+        repository.setActive(DataProvider.YAHOO, false)
+        market.asked.clear()
+        for ((date, asked) in listOf("2026-12-17" to 0, "2026-12-10" to 1)) {
+            cloud.shared = """[{"producto_id":"p","fecha":"$date","precio":100,"moneda":"EUR"}]"""
+            refresh(repository)
+            assertEquals(asked, market.asked.size)
+        }
+    }
+
+    @Test fun `en peniques o sin la serie de comparacion no se piden reservas`() = runTest {
+        val repository = repository()
+        repository.setKey(DataProvider.EODHD, key)
+        cloud.shared = """[{"producto_id":"p","fecha":"2026-12-10","precio":100,"moneda":"GBP"}]"""
+        cloud.products = """[{"id":"p","tipo":"etf","fuente":"yahoo","codigo":"ABC","moneda":"GBp","extra":{}}]"""
+        market.asked.clear()
+        refresh(repository)
+        cloud.products = """[{"id":"p","tipo":"etf","fuente":"yahoo","codigo":"ABC.DE","moneda":"EUR","extra":{"respaldo":"XYZ"}}]"""
+        market.answer = { _, url -> if ("ABC.DE" in url) yahoo(today, "100") else throw IOException("sin red") }
+        assertEquals(1, refresh(repository).first.failedProducts)
+        assertFalse(DataProvider.EODHD in market.asked)
     }
 
     @Test fun `el cambio de divisa se completa con Frankfurter`() = runTest {

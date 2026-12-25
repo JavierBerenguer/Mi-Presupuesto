@@ -4,29 +4,25 @@ import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncConnectionException
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import com.mipatrimonio.app.data.sync.SyncSessionExpiredException
+import com.mipatrimonio.app.data.sync.TextStore
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-
-/** Últimos ajustes conocidos, cifrados porque llevan las claves. */
-interface ProviderSettingsStore {
-    fun read(): String?
-    fun write(text: String)
-    fun clear()
-}
 
 enum class ProviderError { SESSION, CONNECTION, CHANGED_ELSEWHERE, REJECTED, INVALID_KEY }
 class ProviderSettingsException(val error: ProviderError) : Exception("No se pudieron guardar los proveedores: $error")
 
-/** null: sin comprobar. */
+/** Sin fallo, funciona; lo que no se ha comprobado no tiene estado. */
 data class ProviderStatus(val failure: ProviderFailure?)
 data class ProvidersState(
     val settings: ProviderSettings = ProviderSettings(),
@@ -36,36 +32,51 @@ data class ProvidersState(
 /** Ajustes de `proveedores_datos`, que comparte la web: gana la edición más reciente. */
 class PriceProviderRepository(
     private val authProvider: suspend () -> SyncAuthClient?,
-    private val store: ProviderSettingsStore,
-    val reserves: ReservePrices,
+    /** Cifrado: lleva las claves. */
+    private val store: TextStore,
+    private val reserves: ReservePrices,
     private val market: MarketHttp = RestrictedMarketHttp(),
     private val now: () -> Instant = Instant::now,
 ) {
-    private val mutex = Mutex()
-    private val mutableState = MutableStateFlow(ProvidersState())
+    private val mutex = Mutex()   // lecturas y cambios en la nube, de uno en uno
+    private val lock = Any()      // lo guardado en el móvil; con él nunca se espera a la red
+    private var generation = 0
     private var restored = false
+    private val mutableState = MutableStateFlow(ProvidersState())
     val state: StateFlow<ProvidersState> = mutableState.asStateFlow()
+
+    /** Los últimos ajustes conocidos, sin salir a la red. */
+    suspend fun restore() = withContext(Dispatchers.IO) { readStored() }
 
     /** Sin conexión, sin sesión o sin la tabla valen los últimos conocidos y, si no hay, los de fábrica. */
     suspend fun load(): ProviderSettings = mutex.withLock { read() }
 
     private suspend fun read(): ProviderSettings {
-        if (!restored) {
-            restored = true
-            runCatching { store.read()?.let(ProviderSettings::fromJson) }.getOrNull()?.let(::apply)
-        }
+        restore()
+        val started = currentGeneration()
         try {
             val client = authProvider()
             val response = client?.authorized(SyncHttpRequest("GET", "$TABLE?select=proveedor,activo,clave,orden&deleted_at=is.null"))
-            if (response != null && response.status in 200..299) accept(ProviderSettings.fromJson(response.body))
+            if (response != null && response.status in 200..299) accept(ProviderSettings.fromJson(response.body), started)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { /* sigue lo último conocido */ }
         return state.value.settings
     }
 
+    private fun currentGeneration() = synchronized(lock) { generation }
+
+    private fun readStored() = synchronized(lock) {
+        if (restored) return@synchronized
+        restored = true
+        runCatching { store.read()?.let(ProviderSettings::fromJson) }.getOrNull()?.let(::apply)
+    }
+
     private fun apply(settings: ProviderSettings) = mutableState.update { it.copy(settings = settings) }
-    private fun accept(settings: ProviderSettings) {
+
+    /** Lo pedido antes de cerrar sesión se descarta: es de la cuenta que se fue. */
+    private fun accept(settings: ProviderSettings, started: Int) = synchronized(lock) {
+        if (started != generation) return@synchronized
         apply(settings)
         runCatching { store.write(settings.toJson()) }
     }
@@ -83,6 +94,7 @@ class PriceProviderRepository(
     suspend fun setKey(provider: DataProvider, text: String) {
         val secret = ProviderSecret(text.trim())
         if (provider.key == ProviderKey.NONE || !KEY.matches(secret.value)) throw ProviderSettingsException(ProviderError.INVALID_KEY)
+        authProvider() ?: throw ProviderSettingsException(ProviderError.SESSION)
         val failure = check(provider, secret)
         if (failure == ProviderFailure.KEY) throw ProviderSettingsException(ProviderError.INVALID_KEY)
         save(withKey = true) { mapOf(provider to it[provider].copy(active = true, secret = secret)) }
@@ -101,9 +113,9 @@ class PriceProviderRepository(
 
     private suspend fun check(provider: DataProvider, secret: ProviderSecret?): ProviderFailure? = try {
         val instant = now()
-        val source = PriceSource.entries.firstOrNull { it.provider == provider }
-        if (source == null) reserves.test(provider, secret, instant.atZone(ZoneOffset.UTC).toLocalDate())
-        else market.series(source, TEST_CODES.getValue(source), instant, TEST_DAYS, secret)
+        val reserve = ReserveSource.of(provider)
+        if (reserve != null) reserves.test(reserve, secret, instant.atZone(ZoneOffset.UTC).toLocalDate())
+        else PriceSource.entries.first { it.provider == provider }.let { market.series(it, TEST_CODES.getValue(it), instant, TEST_DAYS, secret) }
         null
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -111,6 +123,7 @@ class PriceProviderRepository(
 
     private suspend fun save(withKey: Boolean = false, changes: (ProviderSettings) -> Map<DataProvider, ProviderSetting>) = mutex.withLock {
         val client = authProvider() ?: throw ProviderSettingsException(ProviderError.SESSION)
+        val started = currentGeneration()
         val changed = changes(read())   // lo que no cambia se envía como esté ahora, también si lo tocó la web
         val timestamp = now().atOffset(ZoneOffset.UTC).toString()
         val rows = changed.map { (provider, setting) ->
@@ -133,14 +146,18 @@ class PriceProviderRepository(
             read()
             throw ProviderSettingsException(ProviderError.CHANGED_ELSEWHERE)
         }
-        accept(state.value.settings.with(changed))
+        accept(state.value.settings.with(changed), started)
     }
 
-    /** Al cerrar sesión no queda ninguna clave en el móvil. */
-    suspend fun clear() = mutex.withLock {
-        runCatching { store.clear() }
-        restored = true
-        mutableState.value = ProvidersState()
+    /** Al cerrar sesión no queda ninguna clave en el móvil. No espera a la red. */
+    fun clear() {
+        synchronized(lock) {
+            generation++
+            restored = true
+            runCatching { store.clear() }
+            mutableState.value = ProvidersState()
+        }
+        runCatching { reserves.clear() }
     }
 
     private companion object {

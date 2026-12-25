@@ -3,7 +3,6 @@ package com.mipatrimonio.app.data.sync
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import com.mipatrimonio.app.data.prices.ProviderSettingsStore
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -26,7 +25,7 @@ class AndroidKeystoreSessionStore(context: Context) : SessionStore {
 }
 
 /** Texto cifrado con una clave que no sale del almacén seguro del móvil ni entra en sus copias. */
-class EncryptedFile(private val file: File) : ProviderSettingsStore {
+class EncryptedFile(private val file: File) : TextStore {
     override fun read(): String? = runCatching {
         if (!file.exists()) return null
         val bytes = file.readBytes()
@@ -38,7 +37,7 @@ class EncryptedFile(private val file: File) : ProviderSettingsStore {
     override fun write(text: String) {
         val cipher = cipher(Cipher.ENCRYPT_MODE)
         val encrypted = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
-        file.writeBytes(cipher.iv + encrypted)
+        file.writeAtomically(cipher.iv + encrypted)
     }
 
     override fun clear() { if (file.exists()) file.delete() }

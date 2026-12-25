@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +63,7 @@ fun PriceProvidersScreen(
     viewModel: PriceProvidersViewModel = appViewModel { c -> PriceProvidersViewModel(c.priceProviders) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    if (state.loading) {
+    if (state.screen.loading) {
         LoadingBox()
         return
     }
@@ -70,8 +71,8 @@ fun PriceProvidersScreen(
         state, onActive = viewModel::setActive, onTest = viewModel::test, onMove = viewModel::move,
         onRemoveKey = viewModel::removeKey, onOpenKeyDialog = viewModel::openKeyDialog,
     )
-    if (state.keyDialog.isNotEmpty()) {
-        KeyDialog(state.keyDialog, state.busy != null, state.error, viewModel::saveKey, viewModel::closeKeyDialog)
+    if (state.screen.keyDialog.isNotEmpty()) {
+        KeyDialog(state.screen.keyDialog, state.screen.busy != null, state.screen.error, viewModel::saveKey, viewModel::closeKeyDialog)
     }
 }
 
@@ -90,7 +91,7 @@ internal fun PriceProvidersContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(stringResource(R.string.prov_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        state.error?.takeIf { state.keyDialog.isEmpty() }?.let {
+        state.screen.error?.takeIf { state.screen.keyDialog.isEmpty() }?.let {
             Text(stringResource(it.text()), color = MaterialTheme.colorScheme.error)
         }
 
@@ -98,7 +99,7 @@ internal fun PriceProvidersContent(
         fun rows(rows: List<ProviderRow>, sortable: Boolean) = rows.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             ProviderItem(
-                row, busy = state.busy, onActive = { onActive(row.provider, it) }, onTest = { onTest(row.provider) },
+                row, busy = state.screen.busy, onActive = { onActive(row.provider, it) }, onTest = { onTest(row.provider) },
                 onKey = { onOpenKeyDialog(listOf(row.provider)) }, onRemoveKey = { removing = row.provider },
                 onUp = { onMove(row.provider, -1) }.takeIf { sortable && index > 0 },
                 onDown = { onMove(row.provider, 1) }.takeIf { sortable && index < rows.lastIndex },
@@ -109,7 +110,7 @@ internal fun PriceProvidersContent(
             Text(stringResource(R.string.prov_reserve_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows(state.reserves, sortable = true)
             if (state.addable.isNotEmpty()) {
-                OutlinedButton(onClick = { onOpenKeyDialog(state.addable) }, modifier = Modifier.fillMaxWidth(), enabled = state.busy == null) {
+                OutlinedButton(onClick = { onOpenKeyDialog(state.addable) }, modifier = Modifier.fillMaxWidth(), enabled = state.screen.busy == null) {
                     Text(stringResource(R.string.prov_add))
                 }
             }
@@ -200,8 +201,8 @@ internal fun KeyDialog(
     options: List<DataProvider>, busy: Boolean, error: ProviderError?,
     onSave: (DataProvider, String) -> Unit, onDismiss: () -> Unit,
 ) {
-    var provider by remember(options) { mutableStateOf(options.first()) }
-    var key by remember { mutableStateOf("") }   // no se guarda al girar la pantalla: es una clave
+    var provider by rememberSaveable { mutableStateOf(options.first()) }
+    var key by remember(provider) { mutableStateOf("") }   // al girar o cambiar de proveedor se vuelve a escribir
     val links = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },

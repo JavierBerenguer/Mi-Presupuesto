@@ -1,8 +1,7 @@
 package com.mipatrimonio.app.data.prices
 
+import com.mipatrimonio.app.data.sync.TextStore
 import com.mipatrimonio.app.data.sync.encodePathSegment
-import java.io.File
-import java.io.IOException
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -25,42 +24,47 @@ private val SYMBOL = Regex("[A-Z0-9][A-Z0-9-]{0,29}(?:\\.[A-Z]{1,5})?")
 private val YAHOO_CURRENCY = Regex("([A-Z]{3})EUR=X")
 private val MAX_JUMP = BigDecimal("0.15")
 
-/** El código de Yahoo en el idioma de la reserva, o null si no cubre ese mercado. */
-fun reserveSymbol(provider: DataProvider, code: String, kind: ReserveKind): String? = when (provider) {
-    DataProvider.FRANKFURTER -> if (kind != ReserveKind.CURRENCY) null
-    else YAHOO_CURRENCY.matchEntire(code)?.groupValues?.get(1)?.takeIf { it != "EUR" }
-    DataProvider.EODHD, DataProvider.ALPHAVANTAGE -> if (kind != ReserveKind.STOCK || !SYMBOL.matches(code)) null else {
-        val base = code.substringBefore('.')
-        val suffixes = SUFFIXES[code.removePrefix(base)]
-        val suffix = if (provider == DataProvider.EODHD) suffixes?.first else suffixes?.second
-        suffix?.let { base + it }
-    }
-    else -> null
-}
-
-internal fun reserveUrl(provider: DataProvider, symbol: String, from: LocalDate): String {
-    val code = encodePathSegment(symbol)
-    return "https://${provider.host}" + when (provider) {
-        DataProvider.EODHD -> "/api/eod/$code?fmt=json&period=d&from=$from"
-        DataProvider.ALPHAVANTAGE -> "/query?function=TIME_SERIES_DAILY&symbol=$code&outputsize=compact"
-        DataProvider.FRANKFURTER -> "/v1/$from..?base=$code&symbols=EUR"
-        else -> error("No es un proveedor de reserva")
-    }
-}
-
-internal fun readReserve(provider: DataProvider, body: String): Map<LocalDate, BigDecimal> {
-    val rows = when (provider) {
-        DataProvider.EODHD -> JSONArray(body).let { rows ->
+/** Cómo se pregunta a cada reserva y cómo se lee lo que contesta. */
+enum class ReserveSource(val provider: DataProvider, val testSymbol: String) {
+    EODHD(DataProvider.EODHD, "AAPL.US") {
+        override fun symbol(code: String, kind: ReserveKind) = stockSymbol(code, kind) { it.first }
+        override fun path(symbol: String, from: LocalDate) = "/api/eod/$symbol?fmt=json&period=d&from=$from"
+        override fun rows(body: String) = JSONArray(body).let { rows ->
             (0 until rows.length()).mapNotNull(rows::optJSONObject).map { it.optString("date") to it.opt("close") }
         }
-        DataProvider.ALPHAVANTAGE -> JSONObject(body).getJSONObject("Time Series (Daily)").byDate("4. close")
-        DataProvider.FRANKFURTER -> JSONObject(body).getJSONObject("rates").byDate("EUR")
-        else -> error("No es un proveedor de reserva")
-    }
-    return rows.mapNotNull { (date, value) ->
+    },
+    ALPHAVANTAGE(DataProvider.ALPHAVANTAGE, "IBM") {
+        override fun symbol(code: String, kind: ReserveKind) = stockSymbol(code, kind) { it.second }
+        override fun path(symbol: String, from: LocalDate) = "/query?function=TIME_SERIES_DAILY&symbol=$symbol&outputsize=compact"
+        override fun rows(body: String) = JSONObject(body).getJSONObject("Time Series (Daily)").byDate("4. close")
+    },
+    FRANKFURTER(DataProvider.FRANKFURTER, "USD") {
+        override fun symbol(code: String, kind: ReserveKind) =
+            YAHOO_CURRENCY.matchEntire(code)?.groupValues?.get(1)?.takeIf { kind == ReserveKind.CURRENCY && it != "EUR" }
+        override fun path(symbol: String, from: LocalDate) = "/v1/$from..?base=$symbol&symbols=EUR"
+        override fun rows(body: String) = JSONObject(body).getJSONObject("rates").byDate("EUR")
+    };
+
+    /** El código de Yahoo en el idioma de la reserva, o null si no cubre ese mercado. */
+    abstract fun symbol(code: String, kind: ReserveKind): String?
+    protected abstract fun path(symbol: String, from: LocalDate): String
+    protected abstract fun rows(body: String): List<Pair<String, Any?>>
+
+    fun url(symbol: String, from: LocalDate) = "https://${provider.host}" + path(encodePathSegment(symbol), from)
+    fun read(body: String): Map<LocalDate, BigDecimal> = rows(body).mapNotNull { (date, value) ->
         val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return@mapNotNull null
         positiveDecimal(value)?.let { day to it }
     }.toMap()
+
+    companion object {
+        fun of(provider: DataProvider): ReserveSource? = entries.firstOrNull { it.provider == provider }
+    }
+}
+
+private fun stockSymbol(code: String, kind: ReserveKind, suffix: (Pair<String, String?>) -> String?): String? {
+    if (kind != ReserveKind.STOCK || !SYMBOL.matches(code)) return null
+    val base = code.substringBefore('.')
+    return SUFFIXES[code.removePrefix(base)]?.let(suffix)?.let { base + it }
 }
 
 private fun JSONObject.byDate(field: String): List<Pair<String, Any?>> =
@@ -98,78 +102,83 @@ fun filterReserve(
     return result
 }
 
-/** Lo consultado hoy: evita pasar del cupo gratuito y repetir la misma pregunta. */
-interface ReserveLog {
-    fun read(): String?
-    fun write(text: String)
-}
+/**
+ * Pregunta a las reservas sin pasar del cupo gratuito ni repetir la misma pregunta en el día.
+ * [log] guarda cuántas consultas van y lo que han contestado.
+ */
+class ReservePrices(private val market: MarketHttp, private val log: TextStore) {
+    private val mutex = Mutex()   // de una en una
+    private val lock = Any()      // el registro; con él nunca se espera a la red
+    private var generation = 0
 
-class FileReserveLog(private val file: File) : ReserveLog {
-    override fun read(): String? = if (file.exists()) file.readText() else null
-    override fun write(text: String) {
-        val temporary = File(file.path + ".tmp")
-        temporary.writeText(text)
-        if (!temporary.renameTo(file) && !(file.delete() && temporary.renameTo(file))) throw IOException("No se pudo guardar el registro de consultas")
-    }
-}
+    private class Day(val json: JSONObject) {
+        private val counts = json.getJSONObject(COUNTS)
+        private val answers = json.getJSONObject(ANSWERS)
 
-class ReservePrices(private val market: MarketHttp, private val log: ReserveLog) {
-    private val mutex = Mutex()
-
-    private class Day(val date: LocalDate, val json: JSONObject) {
-        fun series(provider: DataProvider): JSONObject = child("series", provider)
-        fun extra(provider: DataProvider): Int = json.getJSONObject("otras").optInt(provider.id)
-        fun addExtra(provider: DataProvider) { json.getJSONObject("otras").put(provider.id, extra(provider) + 1) }
-        fun exhausted(provider: DataProvider) = json.getJSONObject("agotados").optBoolean(provider.id)
-        fun exhaust(provider: DataProvider) { json.getJSONObject("agotados").put(provider.id, true) }
-        private fun child(name: String, provider: DataProvider): JSONObject = json.getJSONObject(name).let { parent ->
-            parent.optJSONObject(provider.id) ?: JSONObject().also { parent.put(provider.id, it) }
+        /** Cuenta la consulta antes de hacerla: también gasta cupo si falla o se cancela. */
+        fun spend(provider: DataProvider) {
+            val count = counts.optInt(provider.id)
+            if (count >= limit(provider)) throw ProviderException(ProviderFailure.LIMIT)
+            counts.put(provider.id, count + 1)
         }
+        fun exhaust(provider: DataProvider) { counts.put(provider.id, limit(provider)) }
+        fun answer(provider: DataProvider, symbol: String): Map<LocalDate, BigDecimal>? =
+            answers.optJSONObject(provider.id)?.optJSONObject(symbol)?.let { saved ->
+                saved.keys().asSequence().associate { LocalDate.parse(it) to BigDecimal(saved.getString(it)) }
+            }
+        fun save(provider: DataProvider, symbol: String, values: Map<LocalDate, BigDecimal>) {
+            val saved = answers.optJSONObject(provider.id) ?: JSONObject().also { answers.put(provider.id, it) }
+            saved.put(symbol, JSONObject().also { json -> values.forEach { (date, price) -> json.put(date.toString(), price.toPlainString()) } })
+        }
+        private fun limit(provider: DataProvider) = provider.dailyLimit ?: Int.MAX_VALUE
     }
 
-    private fun load(today: LocalDate): Day {
-        val saved = log.read()?.let { text -> runCatching { JSONObject(text) }.getOrNull() }
-            ?.takeIf { it.optString("dia") == today.toString() && SECTIONS.all { name -> it.optJSONObject(name) != null } }
-        return Day(today, saved ?: JSONObject().put("dia", today.toString()).also { json -> SECTIONS.forEach { json.put(it, JSONObject()) } })
+    private fun saved(): JSONObject? = log.read()?.let { text -> runCatching { JSONObject(text) }.getOrNull() }
+        ?.takeIf { it.optJSONObject(COUNTS) != null && it.optJSONObject(ANSWERS) != null }
+
+    private fun <T> onDay(today: LocalDate, action: Day.() -> T): T = synchronized(lock) {
+        val day = Day(saved()?.takeIf { it.optString("dia") == today.toString() }
+            ?: JSONObject().put("dia", today.toString()).put(COUNTS, JSONObject()).put(ANSWERS, JSONObject()))
+        val before = day.json.toString()
+        day.action().also { if (day.json.toString() != before) log.write(day.json.toString()) }
     }
 
-    private fun Day.reserveAttempt(provider: DataProvider) {
-        val limit = provider.dailyLimit ?: Int.MAX_VALUE
-        if (exhausted(provider) || series(provider).length() + extra(provider) >= limit) throw ProviderException(ProviderFailure.LIMIT)
+    /** Al cerrar sesión solo queda cuántas consultas van hoy. */
+    fun clear() = synchronized(lock) {
+        generation++
+        saved()?.let { log.write(it.put(ANSWERS, JSONObject()).toString()) } ?: log.clear()
     }
 
-    private suspend fun ask(provider: DataProvider, symbol: String, from: LocalDate, secret: ProviderSecret?): Map<LocalDate, BigDecimal> {
-        if (provider == DataProvider.ALPHAVANTAGE) delay(ALPHAVANTAGE_PAUSE_MS)
-        val body = try { market.get(reserveUrl(provider, symbol, from), provider, secret) } catch (error: MarketHttpException) {
-            throw ProviderException(failureOf(error.status), error.status)
-        } catch (_: IOException) { throw ProviderException(ProviderFailure.NETWORK) }
-        return runCatching { readReserve(provider, body) }.getOrNull()?.takeIf { it.isNotEmpty() }
-            ?: throw ProviderException(failureOf(body))
+    private suspend fun ask(source: ReserveSource, symbol: String, from: LocalDate, secret: ProviderSecret?, today: LocalDate): Map<LocalDate, BigDecimal> {
+        onDay(today) { spend(source.provider) }
+        if (source == ReserveSource.ALPHAVANTAGE) delay(ALPHAVANTAGE_PAUSE_MS)
+        return try { market.closes(source.url(symbol, from), source.provider, secret, source::read) } catch (error: ProviderException) {
+            if (error.status == 402) onDay(today) { exhaust(source.provider) }
+            throw error
+        }
     }
 
     /** Una consulta de prueba, que también cuenta en el cupo del día. */
-    suspend fun test(provider: DataProvider, secret: ProviderSecret?, today: LocalDate) = mutex.withLock {
-        val day = load(today)
-        day.reserveAttempt(provider)
-        day.addExtra(provider)
-        log.write(day.json.toString())
-        try { ask(provider, TEST_SYMBOLS.getValue(provider), today.minusDays(10), secret) } catch (error: ProviderException) {
-            if (error.status == 402) { day.exhaust(provider); log.write(day.json.toString()) }
-            throw error
-        }
-        Unit
+    suspend fun test(source: ReserveSource, secret: ProviderSecret?, today: LocalDate) {
+        mutex.withLock { ask(source, source.testSymbol, today.minusDays(10), secret, today) }
     }
+
+    private fun sources(settings: ProviderSettings) = settings.reserves().filter(settings::usable).mapNotNull(ReserveSource::of)
+
+    fun covers(code: String, kind: ReserveKind, settings: ProviderSettings) = sources(settings).any { it.symbol(code, kind) != null }
 
     /** Pregunta por orden y solo hasta que una reserva pone al día el precio. */
     suspend fun complete(
         code: String, kind: ReserveKind, last: LocalDate, reference: BigDecimal,
         settings: ProviderSettings, today: LocalDate, report: (DataProvider, ProviderFailure?) -> Unit,
     ): Map<LocalDate, SourcedPrice> = mutex.withLock {
+        if (last >= today) return emptyMap()
         val found = mutableListOf<Pair<DataProvider, Map<LocalDate, BigDecimal>>>()
-        for (provider in settings.reserves().filter(settings::usable)) {
-            val symbol = reserveSymbol(provider, code, kind) ?: continue
+        for (source in sources(settings)) {
+            val provider = source.provider
+            val symbol = source.symbol(code, kind) ?: continue
             val values = try {
-                consult(provider, symbol, last.plusDays(1), settings[provider].secret, today, report)
+                consult(source, symbol, last.plusDays(1), settings[provider].secret, today) { report(provider, null) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: ProviderException) {
@@ -184,36 +193,23 @@ class ReservePrices(private val market: MarketHttp, private val log: ReserveLog)
     }
 
     private suspend fun consult(
-        provider: DataProvider, symbol: String, from: LocalDate, secret: ProviderSecret?, today: LocalDate,
-        report: (DataProvider, ProviderFailure?) -> Unit,
+        source: ReserveSource, symbol: String, from: LocalDate, secret: ProviderSecret?, today: LocalDate, onAnswer: () -> Unit,
     ): Map<LocalDate, BigDecimal> {
-        val day = load(today)
-        val series = day.series(provider)
-        series.optJSONObject(symbol)?.let { saved ->
-            return saved.keys().asSequence().associate { LocalDate.parse(it) to BigDecimal(saved.getString(it)) }
-        }
-        day.reserveAttempt(provider)
-        series.put(symbol, JSONObject())
-        log.write(day.json.toString())
-        val values = try { ask(provider, symbol, from, secret) } catch (error: ProviderException) {
-            if (error.failure == ProviderFailure.NETWORK) {   // cuenta para el cupo, pero se podrá reintentar hoy
-                series.remove(symbol)
-                day.addExtra(provider)
-            }
-            if (error.status == 402) day.exhaust(provider)
-            log.write(day.json.toString())
+        val started = synchronized(lock) { generation }
+        fun keep(values: Map<LocalDate, BigDecimal>) = onDay(today) { if (started == generation) save(source.provider, symbol, values) }
+        onDay(today) { answer(source.provider, symbol) }?.let { return it }
+        val values = try { ask(source, symbol, from, secret, today) } catch (error: ProviderException) {
+            // Sin conexión o cortada a mitad, se podrá volver a preguntar hoy; lo demás ya es una respuesta.
+            if (error.failure != ProviderFailure.NETWORK) keep(emptyMap())
             throw error
         }
-        report(provider, null)
-        val recent = values.filterKeys { it >= from }
-        series.put(symbol, JSONObject().also { json -> recent.forEach { (date, price) -> json.put(date.toString(), price.toPlainString()) } })
-        log.write(day.json.toString())
-        return recent
+        onAnswer()
+        return values.filterKeys { it >= from }.also(::keep)
     }
 
     private companion object {
-        val SECTIONS = listOf("series", "otras", "agotados")
+        const val COUNTS = "consultas"
+        const val ANSWERS = "series"
         const val ALPHAVANTAGE_PAUSE_MS = 600L
-        val TEST_SYMBOLS = mapOf(DataProvider.EODHD to "AAPL.US", DataProvider.ALPHAVANTAGE to "IBM", DataProvider.FRANKFURTER to "USD")
     }
 }

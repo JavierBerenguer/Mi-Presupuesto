@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.SessionStore
+import com.mipatrimonio.app.data.sync.MemoryTextStore
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import com.mipatrimonio.app.data.sync.SyncHttpResponse
@@ -60,7 +61,10 @@ class PriceRefreshRepositoryTest {
     private fun repository(
         authProvider: suspend () -> SyncAuthClient?, market: MarketHttp, now: () -> Instant,
         database: AppDatabase = db,
-    ) = PriceRefreshRepository(authProvider, database, market, now)
+    ): PriceRefreshRepository {   // como en la app, con los ajustes de fábrica
+        val reserves = ReservePrices(market, MemoryTextStore())
+        return PriceRefreshRepository(authProvider, database, PriceProviderRepository(authProvider, MemoryTextStore(), reserves, market, now), reserves, market, now)
+    }
 
     @Test fun `guarda precio convertido aunque falle subida y conserva anterior si falla descarga`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)

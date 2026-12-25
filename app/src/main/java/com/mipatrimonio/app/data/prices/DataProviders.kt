@@ -8,19 +8,22 @@ enum class ProviderKey { NONE, OPTIONAL, REQUIRED }
 /** Mismo catálogo que rumbo-main/app/proveedores.py; el orden es el de fábrica. */
 enum class DataProvider(
     val id: String, val label: String, val host: String, val website: String,
-    val key: ProviderKey = ProviderKey.NONE, val keyField: String = "",
-    val reserve: Boolean = false, val dailyLimit: Int? = null,
+    val key: ProviderKey = ProviderKey.NONE, val keyField: String = "", val keyInHeader: Boolean = false,
+    val dailyLimit: Int? = null,
 ) {
     YAHOO("yahoo", "Yahoo Finance", "query1.finance.yahoo.com", "https://finance.yahoo.com/"),
     MORNINGSTAR("morningstar", "Morningstar", "lt.morningstar.com", "https://www.morningstar.com/"),
     COINGECKO("coingecko", "CoinGecko", "api.coingecko.com", "https://www.coingecko.com/en/api",
-        ProviderKey.OPTIONAL, "x-cg-demo-api-key"),
+        ProviderKey.OPTIONAL, "x-cg-demo-api-key", keyInHeader = true),
     EODHD("eodhd", "EODHD", "eodhd.com", "https://eodhd.com/",
-        ProviderKey.REQUIRED, "api_token", reserve = true, dailyLimit = 20),
+        ProviderKey.REQUIRED, "api_token", dailyLimit = 20),
     ALPHAVANTAGE("alphavantage", "Alpha Vantage", "www.alphavantage.co", "https://www.alphavantage.co/support/#api-key",
-        ProviderKey.REQUIRED, "apikey", reserve = true, dailyLimit = 25),
-    FRANKFURTER("frankfurter", "Frankfurter", "api.frankfurter.dev", "https://frankfurter.dev/", reserve = true),
+        ProviderKey.REQUIRED, "apikey", dailyLimit = 25),
+    FRANKFURTER("frankfurter", "Frankfurter", "api.frankfurter.dev", "https://frankfurter.dev/"),
     ;
+
+    /** Solo se consulta si falla el principal. */
+    val reserve: Boolean get() = ReserveSource.of(this) != null
 
     companion object {
         fun of(id: String): DataProvider? = entries.firstOrNull { it.id == id }
