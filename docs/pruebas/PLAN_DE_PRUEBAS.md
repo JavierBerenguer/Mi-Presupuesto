@@ -65,6 +65,7 @@ Lo demás lo pasa Claude con un guion y una copia de tus datos, sin tocar los de
 - [ ] 4.7. **Ventana propia:** con ella abierta, otro doble clic en el icono la trae al frente. Ciérrala y ábrela: conserva el tamaño.
 - [ ] 4.12. **De la web al móvil:** cambia en la web un apunte y un presupuesto. Tras sincronizar, el móvil los enseña cambiados.
 - [ ] 4.16. **Private equity:** cambia el tipo de Apollo y EQT, y anota en Rendimientos los porcentajes mensuales de Trade Republic. El valor queda como el de su app.
+- [ ] 4.20. **Ajustes › Proveedores** (sin publicar aún): regístrate gratis en EODHD, pon la clave en «Añadir proveedor» y comprueba que sale «Funciona».
 - [ ] 4.19. El primer día que abras la web en enero, el alquiler de enero está anotado una sola vez en la web y en el móvil.
 
 ---
