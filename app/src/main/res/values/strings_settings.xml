@@ -14,7 +14,8 @@
     <string name="aj_about">Acerca de</string>
     <string name="aj_version">Versión %1$s</string>
     <string name="aj_unknown_version">desconocida</string>
-    <string name="aj_privacy">Tus datos se guardan en este dispositivo. Si inicias sesión en Sincronización, también en tu Supabase.</string>
+    <string name="aj_privacy_local">Tus datos se guardan solo en este dispositivo.</string>
+    <string name="aj_privacy_synced">Tus datos se guardan en este dispositivo y en tu Supabase.</string>
     <string name="aj_change_currency_title">Cambiar divisa principal</string>
     <string name="aj_change_currency_message">La divisa principal pasará a ser %1$s. Los importes en otras divisas no se convierten y quedan excluidos de los totales.</string>
 

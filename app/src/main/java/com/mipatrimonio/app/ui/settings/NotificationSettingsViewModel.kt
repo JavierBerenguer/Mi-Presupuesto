@@ -8,10 +8,12 @@ import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.notifications.AuthorizationRule
 import com.mipatrimonio.app.domain.notifications.AutoConfirmMode
 import com.mipatrimonio.app.domain.notifications.NotificationAccountMapping
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -21,11 +23,13 @@ data class NotificationSettingsUiState(
     val activeAccounts: List<Account> = emptyList(),
     val mappings: List<NotificationAccountMapping> = emptyList(),
     val errorMessage: String? = null,
+    val signedIn: Boolean = false,
 )
 
 class NotificationSettingsViewModel(
     private val notifications: NotificationRepository,
     ledger: LedgerRepository,
+    signedIn: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
     private val errorMessage = MutableStateFlow<String?>(null)
 
@@ -34,13 +38,15 @@ class NotificationSettingsViewModel(
         notifications.accountMappings,
         ledger.accounts,
         errorMessage,
-    ) { rules, mappings, accounts, error ->
+        signedIn,
+    ) { rules, mappings, accounts, error, session ->
         NotificationSettingsUiState(
             isLoading = false,
             rules = rules,
             activeAccounts = accounts.filter { !it.archived && it.useInApp },
             mappings = mappings,
             errorMessage = error,
+            signedIn = session,
         )
     }.stateIn(
         scope = viewModelScope,

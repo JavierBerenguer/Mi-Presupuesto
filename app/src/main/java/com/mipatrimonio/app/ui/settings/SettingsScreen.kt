@@ -109,7 +109,7 @@ fun SettingsScreen(
                         versionName.ifBlank { stringResource(R.string.aj_unknown_version) },
                     ),
                 )
-                Text(stringResource(R.string.aj_privacy))
+                Text(stringResource(if (state.signedIn) R.string.aj_privacy_synced else R.string.aj_privacy_local))
             }
         }
     }

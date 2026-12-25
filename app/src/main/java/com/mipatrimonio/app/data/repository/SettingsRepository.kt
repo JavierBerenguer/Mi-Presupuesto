@@ -37,7 +37,10 @@ data class Settings(
     val syncAccountShareSupported: Boolean = false,
     /** Puerta de T-139: apagada por defecto, ni se envían ni se reciben apuntes, transferencias, categorías y presupuestos. */
     val syncLedgerEnabled: Boolean = false,
-)
+) {
+    /** El correo se guarda al iniciar sesión en Sincronización y se borra al cerrarla. */
+    val signedIn: Boolean get() = syncEmail != null
+}
 
 class SettingsRepository(private val store: DataStore<Preferences>) {
     constructor(context: Context) : this(context.applicationContext.settingsStore)
