@@ -11,13 +11,18 @@ import com.mipatrimonio.app.data.export.CsvExportRepository
 import com.mipatrimonio.app.data.export.CsvExportService
 import com.mipatrimonio.app.data.importer.ImportFileStore
 import com.mipatrimonio.app.data.importer.TradeRepublicImportRepository
+import com.mipatrimonio.app.data.prices.FileReserveLog
+import com.mipatrimonio.app.data.prices.PriceProviderRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
+import com.mipatrimonio.app.data.prices.ReservePrices
+import com.mipatrimonio.app.data.prices.RestrictedMarketHttp
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.work.RecurringReminderScheduler
 import com.mipatrimonio.app.data.sync.AndroidKeystoreSessionStore
+import com.mipatrimonio.app.data.sync.EncryptedFile
 import com.mipatrimonio.app.data.sync.SupabaseHttpTransport
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncRepository
@@ -56,8 +61,16 @@ class AppContainer(context: Context) {
         database, settings, ledger,
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
+        onSignOut = { priceProviders.clear() },
     )
-    val prices = PriceRefreshRepository(authProvider = sync::authenticatedClient, db = database)
+    private val marketHttp = RestrictedMarketHttp()
+    val priceProviders: PriceProviderRepository = PriceProviderRepository(
+        authProvider = sync::authenticatedClient,
+        store = EncryptedFile(context.applicationContext.noBackupFilesDir.resolve("proveedores.bin")),
+        reserves = ReservePrices(marketHttp, FileReserveLog(context.applicationContext.noBackupFilesDir.resolve("consultas_reserva.json"))),
+        market = marketHttp,
+    )
+    val prices = PriceRefreshRepository(sync::authenticatedClient, database, marketHttp, providers = priceProviders)
     val neverless = NeverlessRepository(database, settings, sync)
     val cloudBackup = CloudBackupRepository(
         settings = settings,

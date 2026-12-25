@@ -2,6 +2,7 @@ package com.mipatrimonio.app.ui.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
@@ -40,6 +41,7 @@ object Rutas {
     const val CUENTAS = "cuentas"
     const val CATEGORIAS = "categorias"
     const val NOTIFICACIONES = "notificaciones"
+    const val PROVEEDORES = "proveedores-de-datos"
     const val PROPUESTAS = "propuestas"
     const val AUTOMATIZACION_NOTIFICACIONES = "automatizacion-notificaciones"
     const val AUTOMATIZACION_NOTIFICACIONES_ROUTE = "$AUTOMATIZACION_NOTIFICACIONES?tab={tab}"
@@ -85,6 +87,7 @@ enum class SecondaryMenuDestination(
     AUTOMATIZACION(Rutas.AUTOMATIZACION_NOTIFICACIONES, R.string.aj_notification_automation, Icons.Filled.Tune, MenuLocation.AJUSTES),
     PROPUESTAS(Rutas.PROPUESTAS, R.string.aj_pending_proposals, Icons.Filled.Schedule, MenuLocation.AJUSTES),
     SINCRONIZACION(Rutas.SINCRONIZACION, R.string.sync_title, Icons.Filled.Sync, MenuLocation.AJUSTES),
+    PROVEEDORES(Rutas.PROVEEDORES, R.string.prov_title, Icons.AutoMirrored.Filled.ShowChart, MenuLocation.AJUSTES),
     ;
 
     companion object {

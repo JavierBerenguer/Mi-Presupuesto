@@ -26,6 +26,7 @@ class PriceRefreshRepository(
     private val db: AppDatabase,
     private val market: MarketHttp = RestrictedMarketHttp(),
     private val now: () -> Instant = Instant::now,
+    private val providers: PriceProviderRepository? = null,
 ) {
     suspend fun refresh(): PriceRefreshResult {
         val client = authProvider() ?: return PriceRefreshResult()
@@ -39,16 +40,23 @@ class PriceRefreshRepository(
         }.map(::normalizedCurrency).filter { it != "EUR" }.distinct()
         val keys = products.flatMap { it.series().all }.toSet() +
             currencies.map(::fxKey)
+        val settings = providers?.load() ?: ProviderSettings()
         val refreshTime = now()
-        val downloaded = downloadSeries(keys, refreshTime)
-        val rates = currencies.associateWith { downloaded[fxKey(it)].orEmpty() }
-        val uploadFrom = refreshTime.atZone(ZoneOffset.UTC).toLocalDate().minusDays(UPLOAD_DAYS)
+        val today = refreshTime.atZone(ZoneOffset.UTC).toLocalDate()
+        val downloaded = downloadSeries(keys.filterTo(mutableSetOf()) { settings.usable(it.source.provider) }, refreshTime, settings)
+        val mainRates = currencies.associateWith { downloaded[fxKey(it)].orEmpty() }
+        val reserve = providers?.let { ReserveRun(client, it, settings, today) }
+        val rates = reserve?.completeRates(mainRates) ?: mainRates
+        val failed = mutableSetOf<String>()
+        val mainQuotes = products.associateWith { mainQuotes(it, downloaded, rates, failed) }
+        val quotes = reserve?.completeQuotes(mainQuotes) ?: mainQuotes
+        val uploadFrom = today.minusDays(UPLOAD_DAYS)
         val timestamp = refreshTime.atOffset(ZoneOffset.UTC).toString()
         val fxRows = rates.flatMap { (currency, values) -> values.filterKeys { it >= uploadFrom }.map { (date, rate) ->
             JSONObject().put("moneda", currency).put("fecha", date.toString()).put("tipo", rate)
                 .put("editado_en", timestamp).put("editado_por", "movil")
         } }
-        val built = buildPriceRows(products, downloaded, rates, uploadFrom, timestamp)
+        val built = buildPriceRows(quotes, rates, uploadFrom, timestamp, failed)
         db.withTransaction {
             if (db.priceClearGeneration() == clearGeneration && authProvider() === client && client.hasSession()) {
                 val existing = dao.allPrecios().associateBy(SyncPrecioEntity::productoId)
@@ -78,53 +86,131 @@ class PriceRefreshRepository(
         val quoteCurrencies: Map<String, Set<String>>,
     )
 
+    /** Cierres del proveedor principal; sin la serie de comparación no se da por bueno ninguno. */
+    private fun mainQuotes(
+        product: MarketProduct, downloaded: Map<SeriesKey, Map<LocalDate, BigDecimal>>,
+        rates: Map<String, Map<LocalDate, BigDecimal>>, failed: MutableSet<String>,
+    ): List<MarketQuote> {
+        val series = product.series()
+        val mainValues = downloaded[series.principal].orEmpty()
+        val principal = combineSeries(series.principal.source, mainValues, series.alternatives.map { it to downloaded[it].orEmpty() })
+        val backup = series.backup?.let { downloaded[it] }.orEmpty()
+        val missingComparisonRate = series.backup != null && (
+            principal.any { (date, value) -> euroValue(normalizedQuote(date, value.price, product.currency, value.source), rates) == null } ||
+                backup.any { (date, value) -> euroValue(normalizedQuote(date, value, product.backupCurrency, PriceSource.YAHOO.id), rates) == null }
+            )
+        if ((series.backup != null && backup.isEmpty()) || missingComparisonRate) {
+            failed += product.id
+            return emptyList()
+        }
+        return acceptedQuotes(principal, backup, product, rates)
+    }
+
     private fun buildPriceRows(
-        products: List<MarketProduct>, downloaded: Map<SeriesKey, Map<LocalDate, BigDecimal>>,
-        rates: Map<String, Map<LocalDate, BigDecimal>>, uploadFrom: LocalDate, timestamp: String,
+        quotesByProduct: Map<MarketProduct, List<MarketQuote>>, rates: Map<String, Map<LocalDate, BigDecimal>>,
+        uploadFrom: LocalDate, timestamp: String, failed: MutableSet<String>,
     ): BuiltPrices {
-        val failed = mutableSetOf<String>()
         val localPrices = mutableListOf<SyncPrecioEntity>()
         val quoteCurrencies = mutableMapOf<String, Set<String>>()
-        val rows = products.flatMap { product ->
-            val series = product.series()
-            val mainValues = downloaded[series.principal].orEmpty()
-            val principal = combineSeries(series.principal.source, mainValues, series.alternatives.map { it to downloaded[it].orEmpty() })
-            val backup = series.backup?.let { downloaded[it] }.orEmpty()
-            val missingComparisonRate = series.backup != null && (
-                principal.any { (date, value) -> euroValue(normalizedQuote(date, value.price, product.currency, value.source), rates) == null } ||
-                    backup.any { (date, value) -> euroValue(normalizedQuote(date, value, product.backupCurrency, PriceSource.YAHOO.id), rates) == null }
-                )
-            if ((series.backup != null && backup.isEmpty()) || missingComparisonRate) {
-                failed += product.id
-                emptyList()
-            } else {
-                val quotes = acceptedQuotes(principal, backup, product, rates)
-                quotes.asReversed().firstNotNullOfOrNull { quote ->
-                    if (quote.date < uploadFrom) return@firstNotNullOfOrNull null
-                    euroValue(quote, rates)?.let { value -> quote to value }
-                }?.let { (quote, value) ->
-                    localPrices += SyncPrecioEntity(product.id, quote.date.toString(), value.toPlainString(), product.productClass, timestamp)
-                }
-                if (quotes.none { it.date >= uploadFrom }) failed += product.id
-                quoteCurrencies[product.id] = quotes.map { it.currency }.filter { it != "EUR" }.toSet()
-                quotes.filter { it.date >= uploadFrom }.map { quote -> JSONObject().put("producto_id", product.id).put("fecha", quote.date.toString())
-                    .put("precio", quote.price).put("moneda", quote.currency).put("fuente", quote.source)
-                    .put("descargado_en", timestamp).put("editado_en", timestamp).put("editado_por", "movil") }
+        val rows = quotesByProduct.flatMap { (product, quotes) ->
+            quotes.asReversed().firstNotNullOfOrNull { quote ->
+                if (quote.date < uploadFrom) return@firstNotNullOfOrNull null
+                euroValue(quote, rates)?.let { value -> quote to value }
+            }?.let { (quote, value) ->
+                localPrices += SyncPrecioEntity(product.id, quote.date.toString(), value.toPlainString(), product.productClass, timestamp)
             }
+            if (quotes.none { it.date >= uploadFrom }) failed += product.id
+            quoteCurrencies[product.id] = quotes.map { it.currency }.filter { it != "EUR" }.toSet()
+            quotes.filter { it.date >= uploadFrom }.map { quote -> JSONObject().put("producto_id", product.id).put("fecha", quote.date.toString())
+                .put("precio", quote.price).put("moneda", quote.currency).put("fuente", quote.source)
+                .put("descargado_en", timestamp).put("editado_en", timestamp).put("editado_por", "movil") }
         }
         return BuiltPrices(rows, localPrices, failed, quoteCurrencies)
     }
 
-    private suspend fun downloadSeries(keys: Set<SeriesKey>, refreshTime: Instant): Map<SeriesKey, Map<LocalDate, BigDecimal>> = coroutineScope {
+    /** Las reservas de una actualización: solo donde el principal falla o se ha quedado atrás. */
+    private class ReserveRun(
+        private val client: SyncAuthClient, private val providers: PriceProviderRepository,
+        private val settings: ProviderSettings, private val today: LocalDate,
+    ) {
+        private val deadline = System.nanoTime() + RESERVE_TIMEOUT_MS * 1_000_000
+
+        private fun covers(code: String, kind: ReserveKind) =
+            settings.reserves().any { settings.usable(it) && reserveSymbol(it, code, kind) != null }
+
+        private suspend fun ask(code: String, kind: ReserveKind, last: LocalDate, reference: BigDecimal): Map<LocalDate, SourcedPrice> {
+            val remaining = (deadline - System.nanoTime()) / 1_000_000
+            if (remaining <= 0) return emptyMap()
+            return withTimeoutOrNull(remaining) {
+                providers.reserves.complete(code, kind, last, reference, settings, today, providers::report)
+            }.orEmpty()
+        }
+
+        suspend fun completeRates(rates: Map<String, Map<LocalDate, BigDecimal>>): Map<String, Map<LocalDate, BigDecimal>> {
+            val pending = rates.filter { (currency, values) ->
+                covers(fxKey(currency).code, ReserveKind.CURRENCY) && (values.isEmpty() || isStale(values.keys.max(), today))
+            }
+            val shared = lastShared("tipos_cambio", "moneda", "tipo", pending.filterValues { it.isEmpty() }.keys)
+            return rates + pending.mapNotNull { (currency, values) ->
+                val (last, reference) = values.maxByOrNull { it.key }?.toPair() ?: shared[currency]?.let { it.date to it.price } ?: return@mapNotNull null
+                currency to values + ask(fxKey(currency).code, ReserveKind.CURRENCY, last, reference).mapValues { it.value.price }
+            }
+        }
+
+        suspend fun completeQuotes(quotes: Map<MarketProduct, List<MarketQuote>>): Map<MarketProduct, List<MarketQuote>> {
+            val pending = quotes.filter { (product, values) ->
+                product.source == PriceSource.YAHOO && product.type in STOCK_TYPES && normalizedCurrency(product.currency) == product.currency.uppercase() &&
+                    covers(product.code, ReserveKind.STOCK) && (values.isEmpty() || isStale(values.last().date, today))
+            }
+            val shared = lastShared("precios", "producto_id", "precio", pending.filterValues { it.isEmpty() }.keys.map { it.id })
+            return quotes + pending.mapNotNull { (product, values) ->
+                val currency = normalizedCurrency(product.currency)
+                val last = (values.lastOrNull() ?: shared[product.id])?.takeIf { it.currency == currency } ?: return@mapNotNull null
+                product to values + ask(product.code, ReserveKind.STOCK, last.date, last.price)
+                    .map { (date, value) -> MarketQuote(date, value.price, currency, value.source) }
+            }
+        }
+
+        /** Si el principal no responde, la referencia es el último dato compartido con la web. */
+        private suspend fun lastShared(table: String, key: String, value: String, ids: Collection<String>): Map<String, MarketQuote> {
+            if (ids.isEmpty()) return emptyMap()
+            val fields = if (table == "precios") "$key,fecha,$value,moneda" else "$key,fecha,$value"
+            return try {
+                val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/$table?select=$fields&$key=in.(${ids.joinToString(",")})" +
+                    "&fecha=gte.${today.minusDays(REFERENCE_DAYS)}&order=fecha.desc"))
+                if (response.status !in 200..299) return emptyMap()
+                val rows = JSONArray(response.body)
+                val result = mutableMapOf<String, MarketQuote>()
+                for (index in 0 until rows.length()) {
+                    val row = rows.optJSONObject(index) ?: continue
+                    val date = runCatching { LocalDate.parse(row.optString("fecha")) }.getOrNull() ?: continue
+                    val price = positiveDecimal(row.opt(value)) ?: continue
+                    result.putIfAbsent(row.optString(key), MarketQuote(date, price, row.optString("moneda"), "compartido"))
+                }
+                result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { emptyMap() }
+        }
+    }
+
+    private suspend fun downloadSeries(
+        keys: Set<SeriesKey>, refreshTime: Instant, settings: ProviderSettings,
+    ): Map<SeriesKey, Map<LocalDate, BigDecimal>> = coroutineScope {
         val permits = Semaphore(MAX_DOWNLOADS)
         val jobs = keys.associateWith { key ->
             async {
                 permits.withPermit {
+                    val provider = key.source.provider
                     try {
-                        val body = market.get(key.source.url(key.code, refreshTime, DOWNLOAD_DAYS))
-                        key.source.read(body)
+                        market.series(key.source, key.code, refreshTime, DOWNLOAD_DAYS, settings[provider].secret)
+                            .also { providers?.report(provider, null) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
+                    } catch (error: ProviderException) {
+                        // Que falte un producto no es un fallo del proveedor.
+                        if (error.failure != ProviderFailure.NO_DATA) providers?.report(provider, error.failure)
+                        emptyMap()
                     } catch (_: Exception) { emptyMap() }
                 }
             }
@@ -157,6 +243,7 @@ class PriceRefreshRepository(
                     productClass = if (extra?.has("clase") == true && !extra.isNull("clase"))
                         extra.textOrEmpty("clase").trim().ifEmpty { "Otros" }
                     else DEFAULT_CLASSES[row.textOrEmpty("tipo").trim().lowercase()] ?: "Otros",
+                    type = row.textOrEmpty("tipo").trim().lowercase(),
                 )
             }
             offset += page.length()
@@ -224,6 +311,9 @@ class PriceRefreshRepository(
         const val DOWNLOAD_TIMEOUT_MS = 60_000L
         const val BATCH_SIZE = 100
         const val MAX_ROW_REJECTIONS = 5
+        const val RESERVE_TIMEOUT_MS = 60_000L
+        const val REFERENCE_DAYS = 60L
+        val STOCK_TYPES = setOf("accion", "etf")
     }
 }
 

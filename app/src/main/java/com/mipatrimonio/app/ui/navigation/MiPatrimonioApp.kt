@@ -41,6 +41,7 @@ import com.mipatrimonio.app.ui.settings.CategoriesScreen
 import com.mipatrimonio.app.ui.settings.NotificationSettingsScreen
 import com.mipatrimonio.app.ui.settings.NotificationDiagnosticsScreen
 import com.mipatrimonio.app.ui.settings.PendingProposalsScreen
+import com.mipatrimonio.app.ui.settings.PriceProvidersScreen
 import com.mipatrimonio.app.ui.settings.SettingsScreen
 import com.mipatrimonio.app.ui.recurring.RecurringFormScreen
 import com.mipatrimonio.app.ui.recurring.RecurringListScreen
@@ -118,6 +119,7 @@ private fun titleFor(route: String?, destino: Destino?): Int = when {
     route == Rutas.CATEGORIAS -> R.string.nav_categorias
     route == Rutas.NOTIFICACIONES -> R.string.notif_settings_title
     route == Rutas.PROPUESTAS -> R.string.notif_proposals_title
+    route == Rutas.PROVEEDORES -> R.string.prov_title
     route == Rutas.AUTOMATIZACION_NOTIFICACIONES || route == Rutas.AUTOMATIZACION_NOTIFICACIONES_ROUTE -> R.string.auto_title
     route == Rutas.ENSENAR_NOTIFICACION -> R.string.auto_teach
     route == Rutas.CONFIGURAR_REGLA -> R.string.auto_configure_merchant
@@ -203,6 +205,7 @@ private fun AppNavHost(
         }
         composable(Rutas.DIAGNOSTICO_NOTIFICACIONES) { NotificationDiagnosticsScreen() }
         composable(Rutas.PROPUESTAS) { PendingProposalsScreen() }
+        composable(Rutas.PROVEEDORES) { PriceProvidersScreen() }
         composable(
             Rutas.AUTOMATIZACION_NOTIFICACIONES_ROUTE,
             arguments = listOf(navArgument("tab") {

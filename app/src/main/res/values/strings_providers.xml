@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prov_title">Proveedores de datos</string>
+    <string name="prov_intro">De dónde salen los precios de tus inversiones. Los cambios valen también en la web.</string>
+    <string name="prov_main">Principales</string>
+    <string name="prov_reserve">De reserva</string>
+    <string name="prov_reserve_note">Solo se consultan si falla el principal, en este orden.</string>
+    <string name="prov_covers_yahoo">Acciones, ETF, fondos y cambio de divisas</string>
+    <string name="prov_covers_morningstar">Fondos y planes de pensiones</string>
+    <string name="prov_covers_coingecko">Criptomonedas</string>
+    <string name="prov_covers_stocks">Acciones y ETF</string>
+    <string name="prov_covers_currencies">Cambio de divisas</string>
+    <string name="prov_daily_limit">%1$s · %2$d consultas gratis al día</string>
+    <string name="prov_with_key">Con clave</string>
+    <string name="prov_status_off">Apagado</string>
+    <string name="prov_status_unknown">Sin comprobar</string>
+    <string name="prov_status_checking">Comprobando…</string>
+    <string name="prov_status_ok">Funciona</string>
+    <string name="prov_status_key">Falla: la clave no vale</string>
+    <string name="prov_status_limit">Falla: límite de consultas agotado</string>
+    <string name="prov_status_network">Falla: sin conexión</string>
+    <string name="prov_status_no_data">Falla: no ha devuelto precios</string>
+    <string name="prov_status_refused">Falla: no acepta la consulta</string>
+    <string name="prov_test">Probar</string>
+    <string name="prov_add_key">Poner clave</string>
+    <string name="prov_change_key">Cambiar clave</string>
+    <string name="prov_remove_key">Quitar clave</string>
+    <string name="prov_remove_title">Quitar la clave de %1$s</string>
+    <string name="prov_remove_text">Se borrará también para la web. Podrás volver a ponerla cuando quieras.</string>
+    <string name="prov_add">Añadir proveedor</string>
+    <string name="prov_provider">Proveedor</string>
+    <string name="prov_key">Clave</string>
+    <string name="prov_key_note">Se comprueba antes de guardarla. La usan el móvil y la web, y no sale en las copias.</string>
+    <string name="prov_register">Conseguir una clave gratuita</string>
+    <string name="prov_check_and_save">Comprobar y guardar</string>
+    <string name="prov_use">Usar %1$s</string>
+    <string name="prov_move_up">Usar antes %1$s</string>
+    <string name="prov_move_down">Usar después %1$s</string>
+    <string name="prov_error_session">Inicia sesión en Sincronización para cambiar los proveedores.</string>
+    <string name="prov_error_connection">Sin conexión. No se ha guardado el cambio.</string>
+    <string name="prov_error_changed">Este proveedor se ha cambiado desde la web. Revísalo y vuelve a intentarlo.</string>
+    <string name="prov_error_rejected">La nube no ha aceptado el cambio.</string>
+    <string name="prov_error_key">La clave no vale. Revísala y vuelve a probar.</string>
+</resources>

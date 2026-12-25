@@ -42,6 +42,7 @@ class SyncRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val today: () -> LocalDate = LocalDate::now,
     private val onOutboxEnqueued: () -> Unit = {},
+    private val onSignOut: suspend () -> Unit = {},
 ) {
     private val dao = db.syncDao()
     private val ledgerSync = LedgerSync(db, settings, clock)
@@ -89,6 +90,7 @@ class SyncRepository(
     suspend fun signOut() {
         configuredAuth()?.signOut()
         auth = null
+        onSignOut()
         RumboPanelCacheRegistry.clearAll(persistedRumboPanelDirectory())
         db.withTransaction {
             dao.clearOutbox(); dao.clearResumen(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
