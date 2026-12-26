@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="menu_wealth">Patrimonio</string>
     <string name="nav_presupuesto">Presupuesto</string>
     <string name="nav_cartera">Inversiones</string>
     <string name="nav_menu">Menú</string>

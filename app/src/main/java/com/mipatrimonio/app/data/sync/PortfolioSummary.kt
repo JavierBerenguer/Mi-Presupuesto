@@ -47,6 +47,7 @@ data class PortfolioSummary(
     /** Vacío si solo hay una cartera o el ordenador aún no las publica. */
     val portfolios: List<Portfolio> = emptyList(),
     val comparison: PortfolioComparison? = null,
+    val detail: PortfolioDetail? = null,
 )
 /** Una cartera es el resumen de lo que hay en un mismo bróker. */
 data class Portfolio(val name: String, val summary: PortfolioSummary)
@@ -114,7 +115,10 @@ object PortfolioSummaryParser {
             comparison = totalJson.validComparison(series, series?.optJSONArray("fechas"), root.validIndices()),
         )
         // Las carteras son un añadido: si vienen mal, el total se sigue viendo.
-        summary.copy(portfolios = runCatching { root.portfolios(summary, series) }.getOrDefault(emptyList()))
+        summary.copy(
+            portfolios = runCatching { root.portfolios(summary, series) }.getOrDefault(emptyList()),
+            detail = PortfolioDetailParser.parse(root.optJSONObject("detalle")),
+        )
     }.fold(
         onSuccess = { PortfolioSummaryResult.Success(it) },
         onFailure = { PortfolioSummaryResult.Error(it.message ?: "El resumen de las inversiones está incompleto") },

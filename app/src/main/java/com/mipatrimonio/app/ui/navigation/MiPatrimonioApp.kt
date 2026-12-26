@@ -37,6 +37,9 @@ import com.mipatrimonio.app.ui.categories.CategoryDetailScreen
 import com.mipatrimonio.app.ui.components.BottomNavBar
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
 import com.mipatrimonio.app.ui.home.HomeScreen
+import com.mipatrimonio.app.ui.wealth.EmergencyFundScreen
+import com.mipatrimonio.app.ui.wealth.MonthScreen
+import com.mipatrimonio.app.ui.wealth.MilestonesScreen
 import com.mipatrimonio.app.ui.portfolio.PortfolioScreen
 import com.mipatrimonio.app.ui.portfolio.ProductDetailScreen
 import com.mipatrimonio.app.ui.portfolio.RumboPanelScreen
@@ -211,6 +214,7 @@ private fun AppNavHost(
             HomeScreen(
                 onOpenAccounts = { navController.navigate(Rutas.CUENTAS) },
                 onOpenPortfolio = { navController.navigateMain(Destino.Cartera) },
+                onOpenFund = { navController.navigateMain(Destino.Fondo) },
                 onOpenSync = { navController.navigate(Rutas.SINCRONIZACION) },
                 onOpenAutomation = { undefined ->
                     navController.navigate(Rutas.automatizacionNotificaciones(
@@ -234,6 +238,15 @@ private fun AppNavHost(
             )
         }
         composable(Destino.Presupuesto.ruta) { BudgetsScreen() }
+        composable(Destino.Mes.ruta) {
+            MonthScreen(onConnect = { navController.navigate(Rutas.SINCRONIZACION) })
+        }
+        composable(Destino.Fondo.ruta) {
+            EmergencyFundScreen(onConnect = { navController.navigate(Rutas.SINCRONIZACION) })
+        }
+        composable(Destino.Hitos.ruta) {
+            MilestonesScreen(onConnect = { navController.navigate(Rutas.SINCRONIZACION) })
+        }
         composable(Destino.Cartera.ruta) {
             PortfolioScreen(
                 onConnect = { navController.navigate(Rutas.SINCRONIZACION) },

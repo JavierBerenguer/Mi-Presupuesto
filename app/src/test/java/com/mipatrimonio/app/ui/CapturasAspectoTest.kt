@@ -1,12 +1,12 @@
 package com.mipatrimonio.app.ui
 
-import com.mipatrimonio.app.data.repository.UndefinedAutomation
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -16,11 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -28,51 +30,33 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.mipatrimonio.app.data.importer.ImportExecutionReport
-import com.mipatrimonio.app.data.sync.ExposureFraction
-import com.mipatrimonio.app.data.sync.PortfolioComparison
-import com.mipatrimonio.app.data.sync.PortfolioIndex
-import com.mipatrimonio.app.data.sync.PortfolioExposure
-import com.mipatrimonio.app.data.sync.Portfolio
-import com.mipatrimonio.app.data.sync.PortfolioClass
-import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
-import com.mipatrimonio.app.data.sync.PortfolioProduct
-import com.mipatrimonio.app.data.sync.PortfolioSummary
-import com.mipatrimonio.app.data.sync.PortfolioTotal
-import com.mipatrimonio.app.domain.model.Account
-import com.mipatrimonio.app.domain.model.AccountType
-import com.mipatrimonio.app.domain.model.Budget
-import com.mipatrimonio.app.domain.model.BudgetCategoryRule
-import com.mipatrimonio.app.domain.model.BudgetPeriod
-import com.mipatrimonio.app.domain.model.Category
-import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.domain.calc.BudgetCalculator
-import com.mipatrimonio.app.domain.calc.CategoryBreakdown
-import com.mipatrimonio.app.domain.calc.PortfolioFlow
-import com.mipatrimonio.app.data.importer.CsvTable
+import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.importer.CsvRow
-import com.mipatrimonio.app.data.importer.NeverlessPlan
-import com.mipatrimonio.app.data.importer.NeverlessPreview
-import com.mipatrimonio.app.data.importer.NeverlessOperation
-import com.mipatrimonio.app.data.importer.NeverlessWarning
-import com.mipatrimonio.app.data.importer.NeverlessIssue
-import com.mipatrimonio.app.data.importer.TradeRepublicImportPlan
-import com.mipatrimonio.app.data.importer.ImportedMovement
-import com.mipatrimonio.app.data.importer.ImportedKind
+import com.mipatrimonio.app.data.importer.CsvTable
+import com.mipatrimonio.app.data.importer.ImportExecutionReport
 import com.mipatrimonio.app.data.importer.ImportIssue
 import com.mipatrimonio.app.data.importer.ImportRowStatus
+import com.mipatrimonio.app.data.importer.ImportedKind
+import com.mipatrimonio.app.data.importer.ImportedMovement
+import com.mipatrimonio.app.data.importer.NeverlessIssue
+import com.mipatrimonio.app.data.importer.NeverlessOperation
+import com.mipatrimonio.app.data.importer.NeverlessPlan
+import com.mipatrimonio.app.data.importer.NeverlessPreview
+import com.mipatrimonio.app.data.importer.NeverlessWarning
 import com.mipatrimonio.app.data.importer.PlannedImportRow
+import com.mipatrimonio.app.data.importer.TradeRepublicImportPlan
 import com.mipatrimonio.app.data.prices.DataProvider
 import com.mipatrimonio.app.data.prices.ProviderFailure
 import com.mipatrimonio.app.data.prices.ProviderSecret
@@ -80,44 +64,72 @@ import com.mipatrimonio.app.data.prices.ProviderSetting
 import com.mipatrimonio.app.data.prices.ProviderSettings
 import com.mipatrimonio.app.data.prices.ProviderStatus
 import com.mipatrimonio.app.data.prices.ProvidersState
-import com.mipatrimonio.app.ui.settings.PriceProvidersContent
-import com.mipatrimonio.app.ui.settings.ProviderScreenState
-import com.mipatrimonio.app.ui.settings.buildPriceProvidersState
-import com.mipatrimonio.app.ui.budgets.BudgetList
-import com.mipatrimonio.app.ui.budgets.BudgetDetail
-import com.mipatrimonio.app.ui.budgets.BudgetsUiState
-import com.mipatrimonio.app.ui.categories.CategoriesBreakdownState
-import com.mipatrimonio.app.ui.categories.CategoryBreakdownContent
-import com.mipatrimonio.app.ui.categories.CategoryDetailContent
-import com.mipatrimonio.app.ui.importer.NeverlessImportContent
-import com.mipatrimonio.app.ui.importer.NeverlessImportUiState
-import com.mipatrimonio.app.ui.importer.TradeRepublicImportContent
-import com.mipatrimonio.app.ui.importer.TradeRepublicImportUiState
+import com.mipatrimonio.app.data.repository.UndefinedAutomation
+import com.mipatrimonio.app.data.sync.ExposureFraction
+import com.mipatrimonio.app.data.sync.Portfolio
+import com.mipatrimonio.app.data.sync.PortfolioClass
+import com.mipatrimonio.app.data.sync.PortfolioComparison
+import com.mipatrimonio.app.data.sync.PortfolioDetailParser
+import com.mipatrimonio.app.data.sync.PortfolioExposure
+import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
+import com.mipatrimonio.app.data.sync.PortfolioIndex
+import com.mipatrimonio.app.data.sync.PortfolioProduct
+import com.mipatrimonio.app.data.sync.PortfolioSummary
+import com.mipatrimonio.app.data.sync.PortfolioTotal
+import com.mipatrimonio.app.domain.calc.BudgetCalculator
+import com.mipatrimonio.app.domain.calc.CategoryBreakdown
+import com.mipatrimonio.app.domain.calc.PortfolioFlow
+import com.mipatrimonio.app.domain.model.Account
+import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.domain.model.Budget
+import com.mipatrimonio.app.domain.model.BudgetCategoryRule
+import com.mipatrimonio.app.domain.model.BudgetPeriod
+import com.mipatrimonio.app.domain.model.Category
+import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.usecase.Period
-import com.mipatrimonio.app.ui.components.BottomNavBar
-import com.mipatrimonio.app.ui.importer.ImportMenuScreen
-import com.mipatrimonio.app.ui.navigation.AppMenu
-import com.mipatrimonio.app.ui.navigation.MenuSyncStatus
-import com.mipatrimonio.app.ui.components.SecondaryTopBar
+import com.mipatrimonio.app.ui.budgets.BudgetDetail
+import com.mipatrimonio.app.ui.budgets.BudgetList
+import com.mipatrimonio.app.ui.budgets.BudgetsUiState
+import com.mipatrimonio.app.ui.categories.CategoriesBreakdownState
+import com.mipatrimonio.app.ui.categories.CategoryBreakdownContent
+import com.mipatrimonio.app.ui.categories.CategoryDetailContent
 import com.mipatrimonio.app.ui.common.formatDecimal
-import com.mipatrimonio.app.R
+import com.mipatrimonio.app.ui.components.BottomNavBar
+import com.mipatrimonio.app.ui.components.SecondaryTopBar
 import com.mipatrimonio.app.ui.home.HomeContent
+import com.mipatrimonio.app.ui.home.LiquidityCushion
 import com.mipatrimonio.app.ui.home.buildHomeState
+import com.mipatrimonio.app.ui.importer.ImportMenuScreen
+import com.mipatrimonio.app.ui.importer.NeverlessImportContent
+import com.mipatrimonio.app.ui.importer.NeverlessImportUiState
+import com.mipatrimonio.app.ui.importer.TradeRepublicImportContent
+import com.mipatrimonio.app.ui.importer.TradeRepublicImportUiState
+import com.mipatrimonio.app.ui.navigation.AppMenu
 import com.mipatrimonio.app.ui.navigation.Destino
+import com.mipatrimonio.app.ui.navigation.MenuSyncStatus
 import com.mipatrimonio.app.ui.portfolio.PortfolioContent
+import com.mipatrimonio.app.ui.portfolio.PortfolioPeriod
 import com.mipatrimonio.app.ui.portfolio.PortfolioStatus
 import com.mipatrimonio.app.ui.portfolio.PortfolioUiState
-import com.mipatrimonio.app.ui.portfolio.PortfolioPeriod
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioEvolution
 import com.mipatrimonio.app.ui.portfolio.signedPercent
+import com.mipatrimonio.app.ui.settings.PriceProvidersContent
+import com.mipatrimonio.app.ui.settings.ProviderScreenState
+import com.mipatrimonio.app.ui.settings.buildPriceProvidersState
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
+import com.mipatrimonio.app.ui.wealth.EmergencyFundContent
+import com.mipatrimonio.app.ui.wealth.MilestonesContent
+import com.mipatrimonio.app.ui.wealth.MonthContent
+import com.mipatrimonio.app.ui.wealth.WealthContent
+import com.mipatrimonio.app.ui.wealth.WealthState
 import java.io.File
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -162,6 +174,111 @@ class CapturasAspectoTest {
     @Test fun inicioOculto() = captureHome("Inicio_oculto", hidden = true)
     @Test fun inicioPerdidas() = captureHome("Inicio_perdidas", loss = true)
     @Test fun inicioSinInversiones() = captureHome("Inicio_sin_inversiones", withInvestments = false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h1540dp-mdpi")
+    fun mesOscuro() = captureWealth("Mes_oscuro", Destino.Mes)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1800dp-mdpi")
+    fun mesLetraGrande() = captureWealth("Mes_letra_grande", Destino.Mes, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "w390dp-h960dp-mdpi")
+    fun fondoOscuro() = captureWealth("Fondo_oscuro", Destino.Fondo)
+
+    @Test
+    @Config(qualifiers = "w390dp-h960dp-mdpi")
+    fun fondoClaro() = captureWealth("Fondo_claro", Destino.Fondo, dark = false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h1380dp-mdpi")
+    fun hitosOscuro() = captureWealth("Hitos_oscuro", Destino.Hitos)
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun patrimonioSinDatos() = captureWealth("Patrimonio_sin_datos", Destino.Mes, includeDetail = false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h1380dp-mdpi")
+    fun arrastrarLaProyeccionNoAbreElMenu() {
+        val state = WealthState(summary(false).copy(detail = wealthDetail()), hidden = false, refreshing = false, failed = false)
+        lateinit var drawer: DrawerState
+        compose.setContent {
+            MiPatrimonioTheme {
+                drawer = rememberDrawerState(DrawerValue.Closed)
+                AppMenu(drawer, Destino.Hitos.ruta, null, onNavigate = {}) {
+                    WealthContent(R.string.wealth_milestones_projection, state, onConnect = {}, onRefresh = {}) { shown, amounts ->
+                        MilestonesContent(shown, amounts)
+                    }
+                }
+            }
+        }
+        // La zona accesible de la barra sobresale 10 dp por cada lado: el arrastre empieza ya dentro.
+        compose.onNodeWithContentDescription("Años").performScrollTo()
+            .performTouchInput { swipeRight(startX = left + 24.dp.toPx()) }
+        compose.runOnIdle { assertTrue(drawer.isClosed) }
+        compose.onNodeWithContentDescription("Evolución del patrimonio y de las aportaciones")
+            .performScrollTo().performTouchInput { swipeRight() }
+        compose.runOnIdle { assertTrue(drawer.isClosed) }
+    }
+
+    private fun captureWealth(
+        name: String,
+        destination: Destino,
+        dark: Boolean = true,
+        fontScale: Float = 1f,
+        includeDetail: Boolean = true,
+    ) {
+        val summary = summary(loss = false).copy(detail = if (includeDetail) wealthDetail() else null)
+        val state = WealthState(summary, hidden = false, refreshing = false, failed = false)
+        val cushion = LiquidityCushion(858_000L, 138_300L, 188_300L, BigDecimal("6.2"), BigDecimal("4.6"))
+        val title = when (destination) {
+            Destino.Fondo -> R.string.wealth_fund
+            Destino.Hitos -> R.string.wealth_milestones_projection
+            else -> R.string.wealth_month
+        }
+        capture(name, dark, fontScale, destination, before = {
+            val expected = when {
+                !includeDetail -> "Abre Mi Patrimonio en el ordenador para que lleguen estos datos."
+                destination == Destino.Fondo -> "6.2 meses"
+                destination == Destino.Hitos -> "Siguiente hito"
+                else -> "Cambio en lo que va de mes"
+            }
+            compose.onAllNodesWithText(expected).onFirst().assertExists()
+        }) {
+            WealthContent(title, state, onConnect = {}, onRefresh = {}) { shown, amounts ->
+                when (destination) {
+                    Destino.Fondo -> EmergencyFundContent(shown, amounts, cushion, "EUR")
+                    Destino.Hitos -> MilestonesContent(shown, amounts)
+                    else -> MonthContent(shown, amounts)
+                }
+            }
+        }
+    }
+
+    private fun wealthDetail() = requireNotNull(PortfolioDetailParser.parse(JSONObject("""
+        {
+          "version": 1, "fecha": "2026-12-23", "patrimonio": 38650,
+          "nombres": {"corriente":"Cuenta corriente", "monetario":"Fondo monetario", "mundo":"Fondo Mundo"},
+          "mes": [
+            {"mes":"2026-10","inicio":37000,"fin":37650,"ahorro":500,"mercado":150,"nuevo":0,
+             "compras":0,"ventas":0,"rendimientos":0,"rentabilidad":0.004,"componentes":[]},
+            {"mes":"2026-11","inicio":37650,"fin":37800,"ahorro":400,"mercado":-250,"nuevo":0,
+             "compras":0,"ventas":0,"rendimientos":0,"rentabilidad":-0.007,"componentes":[]},
+            {"mes":"2026-12","inicio":37800,"fin":38650,"ahorro":500,"mercado":450,"nuevo":-100,
+             "compras":500,"ventas":0,"rendimientos":20,"rentabilidad":0.012,
+             "componentes":[
+               {"id":"mundo","inicio":14510,"fin":15460,"ahorro":0,"mercado":450,"nuevo":0,"compras":500,"ventas":0},
+               {"id":"fuera_cuentas","inicio":0,"fin":-100,"ahorro":0,"mercado":0,"nuevo":-100,"compras":0,"ventas":0}
+             ]}
+          ],
+          "fondo":{"liquidez":8580,"cuentas":[{"id":"corriente","valor":5200},{"id":"monetario","valor":3380}],
+                   "objetivo":{"importe":8300,"modo":"meses","meses":6,"gastoMensual":1383.33}},
+          "hitos":[{"importe":25000,"fecha":"2025-03-15"},{"importe":50000,"fecha":null},{"importe":100000,"fecha":null}],
+          "proyeccion":{"valor":38650,"aportado":33200,"ritmoMensual":537}
+        }
+    """.trimIndent())))
 
     @Test
     @Config(qualifiers = "w390dp-h960dp-mdpi")

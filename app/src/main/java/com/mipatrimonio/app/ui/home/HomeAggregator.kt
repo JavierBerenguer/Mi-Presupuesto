@@ -260,11 +260,9 @@ fun buildHomeState(
 private fun LiquidityCushion.withPendingRoundUp(pendingMinor: Long): LiquidityCushion {
     if (pendingMinor == 0L) return this
     val displayedCash = Math.subtractExact(liquidCashMinor, pendingMinor)
-    val withoutInvesting = BigDecimal.valueOf(displayedCash)
-        .divide(BigDecimal.valueOf(averageLivingExpenseMinor), 1, RoundingMode.HALF_UP)
-    val continuing = if (averageTotalExpenseMinor <= 0L) null else BigDecimal.valueOf(displayedCash)
-        .divide(BigDecimal.valueOf(averageTotalExpenseMinor), 1, RoundingMode.HALF_UP)
-        .takeIf { it.compareTo(withoutInvesting) != 0 }
+    val withoutInvesting = monthsCovered(displayedCash, averageLivingExpenseMinor) ?: return this
+    val continuing = monthsCovered(displayedCash, averageTotalExpenseMinor)
+        ?.takeIf { it.compareTo(withoutInvesting) != 0 }
     return copy(
         liquidCashMinor = displayedCash,
         coveredMonthsWithoutInvesting = withoutInvesting,
@@ -371,15 +369,18 @@ internal fun liquidityCushion(
                 AccountShare.applyShare(balancesByAccount.getValue(account.id).balanceMinor, account.shareBasisPoints),
             )
         }
-    val coveredWithoutInvesting = BigDecimal.valueOf(liquidCash)
-        .divide(BigDecimal.valueOf(averageLivingExpense), 1, RoundingMode.HALF_UP)
-    val coveredContinuing = if (averageTotalExpense <= 0L) null else
-        BigDecimal.valueOf(liquidCash).divide(BigDecimal.valueOf(averageTotalExpense), 1, RoundingMode.HALF_UP)
-            .takeIf { it.compareTo(coveredWithoutInvesting) != 0 }
+    val coveredWithoutInvesting = monthsCovered(liquidCash, averageLivingExpense) ?: return null
+    val coveredContinuing = monthsCovered(liquidCash, averageTotalExpense)
+        ?.takeIf { it.compareTo(coveredWithoutInvesting) != 0 }
     return LiquidityCushion(
         liquidCash, averageLivingExpense, averageTotalExpense, coveredWithoutInvesting, coveredContinuing,
     )
 }
+
+internal fun monthsCovered(liquidityMinor: Long, monthlyExpenseMinor: Long): BigDecimal? =
+    monthlyExpenseMinor.takeIf { it > 0L }?.let {
+        liquidityMinor.toBigDecimal().divide(it.toBigDecimal(), 1, RoundingMode.HALF_UP)
+    }
 
 private fun averageExpense(series: List<MonthTotals>, months: Int): Long {
     val totalExpense = series.fold(0L) { sum, month -> Math.addExact(sum, month.expenseMinor) }

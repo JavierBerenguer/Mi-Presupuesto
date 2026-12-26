@@ -27,6 +27,21 @@ class ChartMathTest {
     }
 
     @Test
+    fun `dos lineas colocan el mismo importe a la misma altura`() {
+        val values = listOf(-100L, 50L, 100L)
+        val contributions = listOf(50L, 100L, 150L)
+        val scale = lineScale(values + contributions)
+        val plottedValues = linePoints(values, width = 200f, height = 100f, scale = scale)
+        val plottedContributions = linePoints(contributions, width = 200f, height = 100f, scale = scale)
+        val zeroY = zeroAxisY(values, height = 100f, scale = scale)
+
+        assertEquals(plottedValues[1].y, plottedContributions.first().y, TOLERANCE)
+        assertEquals(plottedValues.last().y, plottedContributions[1].y, TOLERANCE)
+        assertTrue(plottedValues.first().y > zeroY)
+        assertTrue(plottedContributions.first().y < zeroY)
+    }
+
+    @Test
     fun `linea con valores iguales no divide por cero`() {
         val nonZero = linePoints(listOf(5L, 5L, 5L), width = 100f, height = 80f)
         val zero = linePoints(listOf(0L, 0L), width = 100f, height = 80f)

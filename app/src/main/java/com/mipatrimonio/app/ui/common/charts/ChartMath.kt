@@ -7,30 +7,32 @@ import kotlin.math.roundToInt
 
 internal data class ChartOffset(val x: Float, val y: Float)
 
-internal fun linePoints(values: List<Long>, width: Float, height: Float): List<ChartOffset> {
+internal fun linePoints(
+    values: List<Long>,
+    width: Float,
+    height: Float,
+    scale: LineScale = lineScale(values),
+): List<ChartOffset> {
     if (values.isEmpty()) return emptyList()
 
     val safeWidth = width.finiteNonNegative()
     val safeHeight = height.finiteNonNegative()
-    val range = lineScale(values)
     return values.mapIndexed { index, value ->
         val x = if (values.size == 1) {
             safeWidth / 2f
         } else {
             safeWidth * index / (values.size - 1)
         }
-        val y = safeHeight * (1f - ratio(BigInteger.valueOf(value).subtract(range.minimum), range.span))
+        val y = safeHeight * scale.fractionFromTop(value)
         ChartOffset(x = x, y = y.coerceIn(0f, safeHeight))
     }
 }
 
-internal fun zeroAxisY(values: List<Long>, height: Float): Float {
+internal fun zeroAxisY(values: List<Long>, height: Float, scale: LineScale = lineScale(values)): Float {
     val safeHeight = height.finiteNonNegative()
     if (values.isEmpty()) return safeHeight
 
-    val range = lineScale(values)
-    val zeroRatio = ratio(range.minimum.negate(), range.span)
-    return (safeHeight * (1f - zeroRatio)).coerceIn(0f, safeHeight)
+    return (safeHeight * scale.fractionFromTop(0L)).coerceIn(0f, safeHeight)
 }
 
 internal fun nearestIndex(x: Float, count: Int, width: Float): Int {

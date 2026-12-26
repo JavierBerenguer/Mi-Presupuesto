@@ -1,0 +1,223 @@
+package com.mipatrimonio.app.ui.wealth
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import com.mipatrimonio.app.R
+import com.mipatrimonio.app.data.sync.PortfolioMilestone
+import com.mipatrimonio.app.data.sync.PortfolioProjection
+import com.mipatrimonio.app.data.sync.PortfolioSummary
+import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.common.compactAmount
+import com.mipatrimonio.app.ui.common.formatDate
+import com.mipatrimonio.app.ui.common.formatDecimal
+import com.mipatrimonio.app.ui.common.charts.ChartPoint
+import com.mipatrimonio.app.ui.common.charts.ChartSeries
+import com.mipatrimonio.app.ui.common.charts.LineChart
+import com.mipatrimonio.app.ui.components.SectionCard
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
+
+private val projectionMonthFormat = DateTimeFormatter.ofPattern("MM/yy")
+
+@Composable
+internal fun MilestonesScreen(
+    onConnect: () -> Unit,
+    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings) },
+) {
+    WealthPage(R.string.wealth_milestones_projection, viewModel, onConnect) { summary, amounts ->
+        MilestonesContent(summary, amounts)
+    }
+}
+
+@Composable
+internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts) {
+    val detail = summary.detail
+    if (detail == null || (detail.milestones.isNullOrEmpty() && detail.projection == null)) {
+        MissingWealthBlock()
+        return
+    }
+    val milestones = detail.milestones
+    if (milestones.isNullOrEmpty()) {
+        SectionCard(title = stringResource(R.string.wealth_milestones)) {
+            WealthNote(stringResource(R.string.wealth_missing_block))
+        }
+    } else {
+        MilestonesCard(milestones, detail.netWorthMinor, amounts)
+    }
+    val projection = detail.projection
+    if (projection == null) {
+        SectionCard(title = stringResource(R.string.wealth_projection)) {
+            WealthNote(stringResource(R.string.wealth_missing_block))
+        }
+    } else {
+        ProjectionCard(projection, detail.date, amounts)
+    }
+}
+
+@Composable
+private fun MilestonesCard(milestones: List<PortfolioMilestone>, netWorthMinor: Long?, amounts: WealthAmounts) {
+    val next = milestones.indexOfFirst { it.date == null }
+    SectionCard(title = stringResource(R.string.wealth_milestones)) {
+        WealthRows {
+            milestones.forEachIndexed { index, milestone ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                val date = milestone.date
+                val note = when {
+                    date != null -> stringResource(R.string.wealth_milestone_achieved, formatDate(date))
+                    netWorthMinor != null -> stringResource(
+                        R.string.wealth_milestone_remaining, amounts.money(Math.subtractExact(milestone.amountMinor, netWorthMinor)),
+                    )
+                    else -> stringResource(R.string.wealth_milestone_pending)
+                }
+                WealthRow(
+                    note, amounts.money(milestone.amountMinor),
+                    note = if (index == next) stringResource(R.string.wealth_milestone_next) else null,
+                    valueColor = if (index == next) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectionCard(projection: PortfolioProjection, date: LocalDate?, amounts: WealthAmounts) {
+    var years by rememberSaveable { mutableIntStateOf(15) }
+    var rateSteps by rememberSaveable { mutableIntStateOf(14) }
+    var monthlySelection by rememberSaveable { mutableIntStateOf(-1) }
+    val monthlySteps = if (monthlySelection < 0) initialMonthlySteps(projection.monthlyPaceMinor) else monthlySelection
+    val monthlyMinor = monthlySteps * MONTHLY_STEP_MINOR
+    val ratePercent = rateSteps.toBigDecimal().divide(2.toBigDecimal())
+    val points = remember(projection, years, ratePercent, monthlyMinor) {
+        projectWealth(projection, years, ratePercent.movePointLeft(2), monthlyMinor)
+    }
+    val duration = pluralStringResource(R.plurals.wealth_projection_duration, years, years)
+    val end = points.last()
+    SectionCard(title = stringResource(R.string.wealth_projection)) {
+        ProjectionSlider(R.string.wealth_projection_years, duration, years, 1..40) { years = it }
+        ProjectionSlider(
+            R.string.wealth_projection_rate,
+            stringResource(R.string.wealth_percent, formatDecimal(ratePercent, 1)),
+            rateSteps,
+            0..30,
+        ) { rateSteps = it }
+        if (amounts.hidden) {
+            WealthRow(stringResource(R.string.wealth_projection_monthly), amounts.money(monthlyMinor))
+            WealthNote(stringResource(R.string.wealth_amounts_hidden_chart))
+        } else {
+            ProjectionSlider(
+                R.string.wealth_projection_monthly, amounts.money(monthlyMinor), monthlySteps, 0..MAX_MONTHLY_STEPS,
+            ) { monthlySelection = it }
+            ProjectionGraph(points, date, amounts)
+        }
+        Text(stringResource(
+            R.string.wealth_projection_summary,
+            amounts.money(projection.valueMinor), duration, amounts.money(end.valueMinor),
+            amounts.money(end.contributedMinor), amounts.money(end.marketMinor),
+        ))
+        WealthNote(stringResource(R.string.wealth_projection_caveat))
+    }
+}
+
+@Composable
+private fun ProjectionSlider(
+    @StringRes label: Int,
+    valueLabel: String,
+    value: Int,
+    range: IntRange,
+    onValueChange: (Int) -> Unit,
+) {
+    val title = stringResource(label)
+    Column {
+        WealthRow(title, valueLabel)
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.roundToInt()) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = range.last - range.first - 1,
+            // Con hasta 60 pasos, las marcas solo ensucian la barra.
+            colors = SliderDefaults.colors(activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+                contentDescription = title
+                stateDescription = valueLabel
+            },
+        )
+    }
+}
+
+@Composable
+private fun ProjectionGraph(points: List<ProjectionPoint>, date: LocalDate?, amounts: WealthAmounts) {
+    val value = stringResource(R.string.wealth_projection_value)
+    val contributed = stringResource(R.string.wealth_projection_contributed)
+    val colors = MaterialTheme.colorScheme
+    val firstMonth = date?.let { YearMonth.from(it) }
+    val labelTemplate = stringResource(R.string.wealth_projection_relative_date)
+    val chartPoints = remember(points, firstMonth, labelTemplate) {
+        points.mapIndexed { index, point ->
+            val label = firstMonth?.plusMonths(index.toLong())?.format(projectionMonthFormat)
+                ?: String.format(labelTemplate, index)
+            ChartPoint(label, point.valueMinor)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ChartLegend(value, colors.primary)
+        ChartLegend(contributed, colors.tertiary, dashed = true)
+    }
+    LineChart(
+        points = chartPoints,
+        formatValue = { amounts.money(it) },
+        description = stringResource(R.string.wealth_projection_chart),
+        emptyText = stringResource(R.string.wealth_missing_block),
+        formatAxis = { compactAmount(it, WEALTH_CURRENCY) },
+        overlay = ChartSeries(contributed, points.map(ProjectionPoint::contributedMinor), colors.tertiary),
+        primaryLabel = value,
+    )
+}
+
+@Composable
+internal fun ChartLegend(label: String, color: Color, dashed: Boolean = false) {
+    Row(
+        Modifier.padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(width = 20.dp, height = 8.dp)) {
+            drawLine(
+                color, Offset(0f, center.y), Offset(size.width, center.y),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())) else null,
+            )
+        }
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
