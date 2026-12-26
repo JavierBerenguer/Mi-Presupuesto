@@ -1,5 +1,12 @@
 package com.mipatrimonio.app.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.test.performTextReplacement
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.sync.SyncRepository
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -110,11 +117,15 @@ import com.mipatrimonio.app.ui.importer.TradeRepublicImportUiState
 import com.mipatrimonio.app.ui.navigation.AppMenu
 import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.navigation.MenuSyncStatus
+import com.mipatrimonio.app.ui.portfolio.AllocationCard
+import com.mipatrimonio.app.ui.portfolio.OperationsContent
+import com.mipatrimonio.app.ui.portfolio.PerformanceContent
 import com.mipatrimonio.app.ui.portfolio.PortfolioContent
 import com.mipatrimonio.app.ui.portfolio.PortfolioPeriod
 import com.mipatrimonio.app.ui.portfolio.PortfolioStatus
 import com.mipatrimonio.app.ui.portfolio.PortfolioUiState
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioEvolution
+import com.mipatrimonio.app.ui.portfolio.investmentOperations
 import com.mipatrimonio.app.ui.portfolio.signedPercent
 import com.mipatrimonio.app.ui.settings.PriceProvidersContent
 import com.mipatrimonio.app.ui.settings.ProviderScreenState
@@ -123,8 +134,8 @@ import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.wealth.EmergencyFundContent
 import com.mipatrimonio.app.ui.wealth.MilestonesContent
 import com.mipatrimonio.app.ui.wealth.MonthContent
-import com.mipatrimonio.app.ui.wealth.WealthContent
-import com.mipatrimonio.app.ui.wealth.WealthState
+import com.mipatrimonio.app.ui.components.WealthContent
+import com.mipatrimonio.app.ui.components.WealthState
 import java.io.File
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -222,6 +233,141 @@ class CapturasAspectoTest {
             .performScrollTo().performTouchInput { swipeRight() }
         compose.runOnIdle { assertTrue(drawer.isClosed) }
     }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1500dp-mdpi")
+    fun operacionesOscuro() {
+        var opened: String? = null
+        captureOperations("Operaciones_oscuro", onOpen = { opened = it }) {
+            compose.onNodeWithText("Traspaso · Fondo Europa → Fondo Mundo").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals("product:p2", opened) }
+            compose.onNodeWithText("Alquiler · Piso en alquiler").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals("m2", opened) }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h1900dp-mdpi")
+    fun operacionesLetraGrande() = captureOperations("Operaciones_letra_grande", fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "w390dp-h1900dp-mdpi")
+    fun aportacionesOscuro() = captureOperations("Aportaciones_oscuro") {
+        compose.onNodeWithText("Aportaciones").performClick()
+        compose.onNodeWithText("Aportaciones por mes").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h2400dp-mdpi")
+    fun aportacionesLetraGrande() = captureOperations("Aportaciones_letra_grande", fontScale = 1.3f) {
+        compose.onNodeWithText("Aportaciones").performClick()
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1000dp-mdpi")
+    fun operacionesOculto() = captureOperations("Aportaciones_oculto", hidden = true) {
+        compose.onNodeWithText("Aportaciones").performClick()
+        compose.onNodeWithText("Muestra los importes para ver la gráfica.").assertExists()
+        assertTrue(compose.onAllNodesWithText("€", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1700dp-mdpi")
+    fun rendimientoOscuro() = capturePerformance("Rendimiento_oscuro")
+
+    @Test
+    @Config(qualifiers = "w390dp-h1700dp-mdpi")
+    fun rendimientoClaro() = capturePerformance("Rendimiento_claro", dark = false)
+
+    @Test
+    @Config(qualifiers = "w320dp-h5200dp-mdpi")
+    fun rendimientoLetraGrande() = capturePerformance("Rendimiento_letra_grande", fontScale = 1.3f) {
+        compose.onAllNodesWithText("Por producto").fetchSemanticsNodes().indices.forEach {
+            compose.onAllNodesWithText("Por producto")[it].performScrollTo().performClick()
+        }
+        compose.onNodeWithText("Más detalles").performScrollTo().performClick()
+        compose.onAllNodesWithText("ya vendido").onFirst().assertExists()
+        compose.onAllNodesWithText("Mayor caída").onFirst().assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h900dp-mdpi")
+    fun rendimientoSinHistorial() = capturePerformance(
+        "Rendimiento_sin_historial",
+        detail = """{"version":1,"fecha":"2026-12-23","nombres":{},"patrimonio":0}""",
+    ) {
+        compose.onNodeWithText("Todavía no hay cobros anotados.").assertExists()
+        compose.onNodeWithText("Ningún producto tiene comisión anual anotada.").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1250dp-mdpi")
+    fun repartoOscuro() = captureAllocation("Reparto_oscuro")
+
+    @Test
+    @Config(qualifiers = "w320dp-h1900dp-mdpi")
+    fun repartoLetraGrande() = captureAllocation("Reparto_letra_grande", fontScale = 1.3f) {
+        val field = compose.onNodeWithText("Importe")
+        field.performTextReplacement("1000,5")
+        compose.onNodeWithText("Escribe cuánto vas a aportar.").assertDoesNotExist()
+        field.performTextReplacement("x")
+        compose.onNodeWithText("Escribe cuánto vas a aportar.").assertExists()
+        field.performTextReplacement("600")
+    }
+
+    private fun captureAllocation(name: String, fontScale: Float = 1f, before: () -> Unit = {}) {
+        val detail = investmentDetail()
+        capture(name, true, fontScale, Destino.Cartera, before) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                AllocationCard(requireNotNull(detail.allocation), 537_00L, hidden = false)
+            }
+        }
+    }
+
+    private fun capturePerformance(
+        name: String, dark: Boolean = true, fontScale: Float = 1f, detail: String = INVESTMENT_DETAIL, before: () -> Unit = {},
+    ) {
+        val summary = summary(loss = false).let { base ->
+            base.copy(detail = investmentDetail(detail), products = base.products.map { if (it.id == "p3") it.copy(type = "Inmueble") else it })
+        }
+        val state = WealthState(summary, hidden = false, refreshing = false, failed = false)
+        capture(name, dark, fontScale, Destino.Rendimiento, before) {
+            WealthContent(R.string.perf_title, state, onConnect = {}, onRefresh = {}) { shown, amounts ->
+                PerformanceContent(shown, amounts, onOpenPortfolio = {})
+            }
+        }
+    }
+
+    private fun captureOperations(
+        name: String, fontScale: Float = 1f, hidden: Boolean = false, onOpen: (String) -> Unit = {}, before: () -> Unit = {},
+    ) {
+        val state = WealthState(summary(loss = false).copy(detail = investmentDetail()), hidden, refreshing = false, failed = false)
+        fun product(id: String, title: String, type: String) =
+            SyncProductoEntity(id, "perfil", title, null, type, "EUR", null, null, "2026-01-01T00:00:00Z")
+        fun movement(id: String, productId: String, type: String, day: String, amount: Long, units: String, destination: String? = null) =
+            SyncMovimientoEntity(
+                id, "perfil", productId, LocalDate.parse(day).toEpochDay(), type, units, amount, null,
+                SyncRepository.accountIdToRemoteId("a"), "app", null, null, "2026-01-01T00:00:00Z", destinoId = destination,
+            )
+        val operations = investmentOperations(
+            listOf(
+                movement("m1", "p1", "compra", "2026-12-15", 500_00L, "1.3342"),
+                movement("m2", "p3", "dividendo", "2026-12-05", 38_40L, "0"),
+                movement("m3", "p2", "traspaso", "2026-12-02", 773_00L, "20.51", destination = "p1"),
+                movement("m4", "p4", "comision", "2026-11-28", 1_00L, "0"),
+                movement("m5", "p4", "venta", "2026-11-28", 1_204_55L, "3"),
+                movement("m6", "borrado", "compra", "2026-11-03", 50_00L, "0.5"),
+            ),
+            listOf(
+                product("p1", "Fondo Mundo", "fondo"), product("p2", "Fondo Europa", "fondo"),
+                product("p3", "Piso en alquiler", "inmueble"), product("p4", "Acciones tecnología", "accion"),
+            ),
+            listOf(Account("a", "Bróker", AccountType.INVERSION, "EUR", 0, false, 1)),
+        )
+        capture(name, true, fontScale, Destino.Operaciones, before) { OperationsContent(state, operations, {}, {}, onOpen) }
+    }
+
+    private fun investmentDetail(json: String = INVESTMENT_DETAIL) = requireNotNull(PortfolioDetailParser.parse(JSONObject(json)))
 
     private fun captureWealth(
         name: String,
@@ -714,7 +860,6 @@ class CapturasAspectoTest {
                 state = state,
                 onConnect = {},
                 onOpenProduct = {},
-                onOpenRumboPanel = {},
                 onRefresh = {},
                 onSelectPeriod = { period.value = it },
                 onBuy = {},
@@ -866,3 +1011,62 @@ class CapturasAspectoTest {
         return PortfolioProduct(id, name, type, value, contributed, gain, rate, null, BigDecimal(units), null, BigDecimal(weight))
     }
 }
+
+/** Cifras inventadas de Operaciones, Rendimiento y reparto objetivo. */
+private const val INVESTMENT_DETAIL = """
+{
+  "version": 1, "fecha": "2026-12-23", "patrimonio": 38650,
+  "nombres": {"p1":"Fondo Mundo", "p2":"Fondo Europa", "p3":"Piso en alquiler", "p4":"Acciones tecnología"},
+  "aportaciones": {
+    "meses": ["2025-09","2026-01","2026-02","2026-04","2026-05","2026-07","2026-10","2026-12"],
+    "total": [900,600,450,700,300,520,410,500],
+    "productos": [
+      {"id":"p1","importes":[900,600,0,700,0,520,0,500]},
+      {"id":"p2","importes":[0,0,450,0,300,0,410,0]}
+    ],
+    "lista": [
+      {"fecha":"2026-12-15","id":"p1","importe":500,"valor":508.4},
+      {"fecha":"2026-10-06","id":"p2","importe":410,"valor":396.15},
+      {"fecha":"2026-10-01","id":"p4","importe":120,"valor":null}
+    ]
+  },
+  "anual": {
+    "anos": [2023,2024,2025,2026], "parcial": [true,false,false,true], "cartera": [0.041,-0.062,0.118,0.0913],
+    "productos": [
+      {"id":"p1","valores":[0.041,-0.062,0.131,0.102],"desde":["2023-04-05",null,null,null],"vendido":[false,false,false,false]},
+      {"id":"p4","valores":[null,0.21,-0.034,null],"desde":[null,"2024-02-12",null,null],"vendido":[false,false,false,true]}
+    ]
+  },
+  "indexado": {
+    "tuTir": 0.0874,
+    "referencias": [
+      {"id":"mundo","nombre":"MSCI World","detalle":"ETF de unas 1 400 empresas de 23 países, en euros.","tir":0.1012,"aviso":null},
+      {"id":"sp500","nombre":"S&P 500","detalle":"ETF de las 500 mayores empresas de EE. UU., en euros.","tir":0.1265,"aviso":"Tienes aportaciones anteriores a los precios de esta referencia."}
+    ],
+    "riesgo": [
+      {"nombre":"Mi cartera","real":true,"rentTotal":0.194,"cagr":0.0874,"vol":0.112,"sharpe":0.62,"maxDD":-0.098,"desde":"2023-04-05","hasta":"2026-12-23"},
+      {"nombre":"100 % bolsa mundial","real":false,"rentTotal":0.312,"cagr":0.1012,"vol":0.141,"sharpe":null,"maxDD":-0.171,"desde":"2023-04-05","hasta":"2026-12-23"}
+    ]
+  },
+  "dividendos": {
+    "total": 1184.4, "ultimos12": 522.6, "rentabilidad": 0.0135, "porAno": [["2024",210.3],["2025",451.5],["2026",522.6]],
+    "productos": [
+      {"id":"p3","total":980.4,"ultimos12":460.8,"sobreValor":0.0795,"sobreCoste":0.0781,"cobros":24,"ultimo":"2026-12-05"},
+      {"id":"p4","total":204,"ultimos12":61.8,"sobreValor":null,"sobreCoste":0.0187,"cobros":5,"ultimo":"2026-11-20"}
+    ]
+  },
+  "comisiones": {
+    "anual": 46.38, "base": 23190, "terPonderado": 0.002,
+    "lineas": [{"nombre":"Fondo Mundo","ter":0.0012,"valor":15460,"anual":18.55},{"nombre":"Fondo Europa","ter":0.0036,"valor":7730,"anual":27.83}]
+  },
+  "reparto": {
+    "por": "clase", "vigilar": 3, "rebalancear": 7, "total": 38650,
+    "filas": [
+      {"nombre":"Renta variable","valor":30920,"ahora":80,"objetivo":70,"desviacion":10,"estado":"rebalancear","productos":["Fondo Mundo","Fondo Europa","Acciones tecnología","Fondo emergentes","Oro"]},
+      {"nombre":"Renta fija","valor":5797.5,"ahora":15,"objetivo":25,"desviacion":-10,"estado":"rebalancear","productos":["Bonos"]},
+      {"nombre":"Criptoactivos","valor":1932.5,"ahora":5,"objetivo":5,"desviacion":0,"estado":"ok","productos":["Bitcoin"]}
+    ],
+    "fuera": ["Piso en alquiler"]
+  }
+}
+"""

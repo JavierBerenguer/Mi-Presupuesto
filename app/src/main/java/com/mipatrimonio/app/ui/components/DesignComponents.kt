@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -45,8 +47,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +87,7 @@ import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.navigation.MenuIcons
 import com.mipatrimonio.app.ui.navigation.destinosCentrales
+import com.mipatrimonio.app.ui.navigation.tituloEnBarra
 import com.mipatrimonio.app.ui.theme.LargeAmountStyle
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.theme.extras
@@ -227,6 +234,26 @@ fun SectionCard(
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             title?.let { Text(it, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)) }
             content()
+        }
+    }
+}
+
+/** Título que se toca para desplegar [content]. */
+@Composable
+internal fun Disclosure(title: String, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val state = stringResource(if (expanded) R.string.cartera_exposure_expanded else R.string.cartera_exposure_collapsed)
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button) { expanded = !expanded }.semantics { stateDescription = state },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
+        }
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         }
     }
 }
@@ -436,7 +463,7 @@ fun BottomNavBar(
                         Icon(destination?.icono ?: MenuIcons.menu, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                     }
                     Text(
-                        androidx.compose.ui.res.stringResource(destination?.titulo ?: R.string.nav_menu),
+                        stringResource(destination?.let { tituloEnBarra(it, selected.area) } ?: R.string.nav_menu),
                         color = color,
                         fontSize = labelSize,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,

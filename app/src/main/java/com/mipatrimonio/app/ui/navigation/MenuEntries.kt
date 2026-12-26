@@ -25,8 +25,9 @@ internal val menuGroups = listOf(
         MenuEntry(Destino.Hitos.ruta, R.string.wealth_milestones_projection, Destino.Hitos.icono),
     )),
     MenuGroup(R.string.nav_cartera, listOf(
-        MenuEntry(Destino.Cartera.ruta, R.string.menu_portfolio, MenuIcons.cartera),
-        MenuEntry(Rutas.PANEL_RUMBO, R.string.rumbo_panel_title, MenuIcons.panel),
+        MenuEntry(Destino.Cartera.ruta, Destino.Cartera.titulo, Destino.Cartera.icono),
+        MenuEntry(Destino.Operaciones.ruta, Destino.Operaciones.titulo, Destino.Operaciones.icono),
+        MenuEntry(Destino.Rendimiento.ruta, Destino.Rendimiento.titulo, Destino.Rendimiento.icono),
     )),
     MenuGroup(R.string.menu_general, listOf(
         MenuEntry(Rutas.IMPORTAR, R.string.import_menu_title, MenuIcons.importar),

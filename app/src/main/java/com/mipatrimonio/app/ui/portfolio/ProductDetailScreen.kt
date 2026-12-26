@@ -45,6 +45,7 @@ import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.MoneyText
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.signedMoney
 import com.mipatrimonio.app.ui.components.VariationBadge
 import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.common.appViewModel

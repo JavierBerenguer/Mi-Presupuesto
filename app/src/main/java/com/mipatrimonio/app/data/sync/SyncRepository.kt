@@ -21,8 +21,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.math.BigDecimal
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -46,9 +49,12 @@ class SyncRepository(
     private val onOutboxEnqueued: () -> Unit = {},
     /** Lo que otros guardan de la cuenta, como las claves de los proveedores. */
     private val forgetAccount: () -> Unit = {},
+    private val noBackupFilesDir: File? = null,
 ) {
     private val dao = db.syncDao()
     private val ledgerSync = LedgerSync(db, settings, clock)
+    private val legacyPanelCleanup = Mutex()
+    private var legacyPanelCleared = false
     @Volatile private var auth: SyncAuthClient? = null
 
     val perfiles: Flow<List<SyncPerfilEntity>> = dao.observePerfiles()
@@ -96,7 +102,7 @@ class SyncRepository(
         configuredAuth()?.signOut()
         auth = null
         forgetAccount()
-        RumboPanelCacheRegistry.clearAll(persistedRumboPanelDirectory())
+        clearLegacyPanel(force = true)
         db.withTransaction {
             dao.clearOutbox(); dao.clearResumen(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
             dao.clearCursors(); dao.clearFingerprints()
@@ -111,12 +117,8 @@ class SyncRepository(
 
     suspend fun selectProfile(id: String) = settings.setSyncProfile(id)
 
-    internal suspend fun downloadRumboPanel(profileId: String): SyncHttpResponse? {
-        val client = configuredAuth() ?: return null
-        return client.authorized(SyncHttpRequest("GET", rumboPanelPath(client.userId(), profileId)))
-    }
-
     suspend fun synchronize() {
+        clearLegacyPanel()
         val client = configuredAuth() ?: return
         dropVanishedProfiles(client)
         dao.resetOutboxAttempts()
@@ -782,10 +784,14 @@ class SyncRepository(
         return authFactory(value.syncProjectUrl, value.syncPublishableKey).also { auth = it }
     }
 
-    private fun persistedRumboPanelDirectory(): java.io.File? = runCatching {
-        val databaseFile = java.io.File(db.openHelper.writableDatabase.path)
-        databaseFile.parentFile?.parentFile?.resolve("no_backup")?.resolve("panel_rumbo")
-    }.getOrNull()
+    private suspend fun clearLegacyPanel(force: Boolean = false): Unit = legacyPanelCleanup.withLock {
+        if (force || !legacyPanelCleared) {
+            legacyPanelCleared = withContext(Dispatchers.IO) {
+                runCatching { noBackupFilesDir?.resolve("panel_rumbo")?.deleteRecursively() != false }
+                    .getOrDefault(false)
+            }
+        }
+    }
 
     private fun remoteError(response: SyncHttpResponse): Exception = when {
         response.status == 401 -> SyncSessionExpiredException()
@@ -810,6 +816,9 @@ class SyncRepository(
         private fun sha256(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 }
+
+internal fun encodePathSegment(value: String): String =
+    URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
 internal fun JSONObject.toSyncMovement(updatedAt: String = getString("updated_at")) = SyncMovimientoEntity(
     getString("id"), getString("perfil_id"), getString("producto_id"),

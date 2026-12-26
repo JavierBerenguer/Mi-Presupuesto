@@ -1,4 +1,4 @@
-package com.mipatrimonio.app.ui.wealth
+package com.mipatrimonio.app.ui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -35,14 +35,11 @@ import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.data.sync.SyncRepository
+import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.MoneyColors
-import com.mipatrimonio.app.ui.common.formatDecimal
-import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.portfolio.formatDesktopTime
-import com.mipatrimonio.app.ui.portfolio.signedMoney
-import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,12 +92,12 @@ internal data class WealthState(
 )
 
 internal class WealthAmounts(val hidden: Boolean, private val placeholder: String) {
-    fun money(minor: Long, currency: String = WEALTH_CURRENCY): String =
+    fun money(minor: Long, currency: String = Currencies.EUR): String =
         if (hidden) placeholder else MoneyMath.format(minor, currency)
 
     fun signed(minor: Long): String = when {
         hidden -> placeholder
-        else -> signedMoney(minor, WEALTH_CURRENCY)
+        else -> signedMoney(minor, Currencies.EUR)
     }
 }
 
@@ -115,7 +112,6 @@ internal fun WealthPage(
     WealthContent(title, state, onConnect, viewModel::refresh, content)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WealthContent(
     @StringRes title: Int,
@@ -126,35 +122,51 @@ internal fun WealthContent(
 ) {
     val shown = state ?: run { LoadingBox(); return }
     val amounts = WealthAmounts(shown.hidden, stringResource(R.string.common_hidden_amount))
-    PullToRefreshBox(
-        isRefreshing = shown.refreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-    ) {
+    DesktopDataRefresh(shown.refreshing, onRefresh) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(title),
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineLarge,
-                )
-                shown.summary?.let { WealthNote(desktopCaption(it.generated)) }
-            }
+            DesktopDataHeader(title, shown.summary?.generated)
             if (shown.failed) WealthNote(stringResource(R.string.wealth_sync_failed))
             if (shown.summary == null) {
-                SectionCard {
-                    Text(stringResource(R.string.cartera_no_session))
-                    Button(onClick = onConnect, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.cartera_connect))
-                    }
-                }
+                DesktopDataUnavailable(onConnect)
             } else {
                 content(shown.summary, amounts)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DesktopDataRefresh(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+    ) { content() }
+}
+
+@Composable
+internal fun DesktopDataHeader(@StringRes title: Int, generated: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(title),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.headlineLarge,
+        )
+        generated?.let { WealthNote(desktopCaption(it)) }
+    }
+}
+
+@Composable
+internal fun DesktopDataUnavailable(onConnect: () -> Unit) {
+    SectionCard {
+        Text(stringResource(R.string.cartera_no_session))
+        Button(onClick = onConnect, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.cartera_connect))
         }
     }
 }
@@ -206,9 +218,9 @@ internal fun WealthRow(
             note?.let { WealthNote(it) }
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(value, style = MaterialTheme.typography.titleMedium, color = valueColor, textAlign = TextAlign.End)
+            Text(value, style = MaterialTheme.typography.titleMedium, color = valueColor, textAlign = TextAlign.End, softWrap = false)
             valueNote?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = valueNoteColor, textAlign = TextAlign.End)
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = valueNoteColor, textAlign = TextAlign.End, softWrap = false)
             }
         }
     }
@@ -221,6 +233,5 @@ internal fun amountColor(minor: Long, hidden: Boolean): Color = when {
     else -> MoneyColors.negative
 }
 
-@Composable
-internal fun monthsLabel(months: BigDecimal): String =
-    stringResource(R.string.wealth_months, formatDecimal(months, 1))
+internal fun signedMoney(amount: Long, currency: String): String =
+    (if (amount > 0) "+" else "") + MoneyMath.format(amount, currency)

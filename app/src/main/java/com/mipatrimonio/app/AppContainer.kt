@@ -62,6 +62,7 @@ class AppContainer(context: Context) {
         authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
         forgetAccount = { priceProviders.clear() },
+        noBackupFilesDir = context.applicationContext.noBackupFilesDir,
     )
     private val marketHttp = RestrictedMarketHttp()
     private val reservePrices = ReservePrices(marketHttp, PlainTextFile(context.applicationContext.noBackupFilesDir.resolve("consultas_reserva.json")))

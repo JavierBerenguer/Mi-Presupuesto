@@ -43,6 +43,13 @@ import com.mipatrimonio.app.ui.common.charts.ChartPoint
 import com.mipatrimonio.app.ui.common.charts.ChartSeries
 import com.mipatrimonio.app.ui.common.charts.LineChart
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.MissingWealthBlock
+import com.mipatrimonio.app.ui.components.WealthAmounts
+import com.mipatrimonio.app.ui.components.WealthNote
+import com.mipatrimonio.app.ui.components.WealthPage
+import com.mipatrimonio.app.ui.components.WealthRow
+import com.mipatrimonio.app.ui.components.WealthRows
+import com.mipatrimonio.app.ui.components.WealthViewModel
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter

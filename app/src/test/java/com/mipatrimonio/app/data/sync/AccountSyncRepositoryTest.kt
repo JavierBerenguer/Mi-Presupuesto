@@ -35,6 +35,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -43,6 +44,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class AccountSyncRepositoryTest {
     @get:Rule val settingsRule = SettingsStoreRule()
+    @get:Rule val noBackupFiles = TemporaryFolder()
     private lateinit var db: AppDatabase
     private lateinit var ledger: LedgerRepository
     private lateinit var sync: SyncRepository
@@ -53,7 +55,7 @@ class AccountSyncRepositoryTest {
         ledger = LedgerRepository(db) { 1_000L }
         sync = SyncRepository(db, settingsRule.repository, ledger, { _, _ ->
             SyncAuthClient(SyncTransport { SyncHttpResponse(200, "[]") }, MemorySessionStore())
-        }, clock = { 1_000L }, today = { LocalDate.of(2026, 1, 2) })
+        }, clock = { 1_000L }, today = { LocalDate.of(2026, 1, 2) }, noBackupFilesDir = noBackupFiles.root)
     }
 
     @After fun tearDown() = db.close()
@@ -634,18 +636,35 @@ class AccountSyncRepositoryTest {
         assertEquals(0, db.syncDao().observeOutbox().first().size)
     }
 
-    @Test fun `cerrar sesion borra la cache del panel`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val cache = RumboPanelCache(context.noBackupFilesDir)
-        cache.write("profile", "<html>privado</html>", "date", 1L)
-        val directory = context.noBackupFilesDir.resolve("panel_rumbo")
-        assertTrue(directory.exists())
+    @Test fun `cerrar sesion borra el panel heredado y los precios sincronizados`() = runTest {
+        val directory = noBackupFiles.newFolder("panel_rumbo")
+        directory.resolve("profile.html").writeText("<html></html>")
         db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("p", "2026-01-01", "1", "Fondos", "2026-01-01T00:00:00Z")))
 
         sync.signOut()
 
         assertFalse(directory.exists())
         assertTrue(db.syncDao().observePrecios().first().isEmpty())
+    }
+
+    @Test fun `iniciar la sincronizacion borra solo la copia heredada aunque no haya sesion`() = runTest {
+        val directory = noBackupFiles.newFolder("panel_rumbo")
+        directory.resolve("profile.html").writeText("<html></html>")
+        directory.resolve("profile.metadata.json").writeText("{}")
+        val retained = noBackupFiles.newFile("otro_archivo")
+
+        sync.synchronize()
+        sync.synchronize()
+
+        assertFalse(directory.exists())
+        assertTrue(retained.isFile)
+    }
+
+    @Test fun `iniciar la sincronizacion y cerrar sesion permiten que no exista la copia heredada`() = runTest {
+        sync.synchronize()
+        sync.signOut()
+
+        assertFalse(noBackupFiles.root.resolve("panel_rumbo").exists())
     }
 
     @Test fun `parte patrimonio se publica solo cuando existe la columna`() = runBlocking {

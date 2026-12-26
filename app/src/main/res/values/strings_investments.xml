@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ops_title">Operaciones</string>
+    <string name="ops_register">Registro</string>
+    <string name="ops_contributions">Aportaciones</string>
+    <string name="ops_type">Tipo</string>
+    <string name="ops_all_types">Todas</string>
+    <string name="ops_product">Producto</string>
+    <string name="ops_all_products">Todos</string>
+    <string name="ops_transfer">Traspaso</string>
+    <string name="ops_adjustment">Ajuste</string>
+    <string name="ops_transfer_products">%1$s → %2$s</string>
+    <string name="ops_deleted_product">Producto eliminado</string>
+    <string name="ops_empty">Todavía no hay operaciones anotadas.</string>
+    <string name="ops_no_matches">Ninguna operación coincide con los filtros.</string>
+    <string name="ops_open">Abrir la operación</string>
+    <string name="ops_note">%1$s · %2$s</string>
+    <string name="ops_month_year">%1$s %2$d</string>
+    <string name="ops_no_date">Sin fecha</string>
+    <string name="ops_by_month">Aportaciones por mes</string>
+    <string name="ops_last_months">Últimos 12 meses</string>
+    <string name="ops_since">Desde %1$s</string>
+    <string name="ops_show_all">Ver todas</string>
+    <string name="ops_show_last">Ver los últimos 12 meses</string>
+    <string name="ops_bar">%1$s: %2$s</string>
+    <string name="ops_all_contributions">Todas las aportaciones</string>
+    <string name="ops_worth_today">Vale hoy %1$s</string>
+    <string name="ops_no_contributions">Todavía no hay aportaciones anotadas.</string>
+    <plurals name="ops_count">
+        <item quantity="one">%1$d operación · %2$s</item>
+        <item quantity="other">%1$d operaciones · %2$s</item>
+    </plurals>
+
+    <string name="inv_by_product">Por producto</string>
+    <string name="inv_no_data">—</string>
+
+    <string name="perf_title">Rendimiento</string>
+    <string name="perf_years">Rentabilidad por año</string>
+    <string name="perf_years_note">Tu cartera completa, sin el efecto de cuándo metiste el dinero.</string>
+    <string name="perf_years_partial">* Año incompleto.</string>
+    <string name="perf_years_empty">Aparecerá cuando tengas compras anotadas.</string>
+    <string name="perf_year_value">%1$s: %2$s</string>
+    <string name="perf_products_note">Tu rentabilidad en cada producto y año, desde el precio al que compraste y con comisiones.</string>
+    <string name="perf_since">desde el %1$s</string>
+    <string name="perf_sold">ya vendido</string>
+    <string name="perf_not_yet">aún no lo tenías</string>
+    <string name="perf_index">¿Y si todo hubiera ido a un indexado?</string>
+    <string name="perf_index_note">Rentabilidad anual (TIR) con tus mismas aportaciones, en las mismas fechas. Sin impuestos ni comisiones de compra.</string>
+    <string name="perf_your_portfolio">Tu cartera</string>
+    <string name="perf_open_chart">Ver la gráfica en Cartera</string>
+    <string name="perf_details">Más detalles</string>
+    <string name="perf_total">Rentabilidad</string>
+    <string name="perf_annualized">Anualizada</string>
+    <string name="perf_volatility">Volatilidad</string>
+    <string name="perf_sharpe">Sharpe</string>
+    <string name="perf_drawdown">Mayor caída</string>
+    <string name="perf_risk_help">La volatilidad mide cuánto se mueve la cartera; el Sharpe, cuánta rentabilidad sacas por cada unidad de ese movimiento: más alto, mejor. Las alternativas son hipotéticas, con pesos fijos desde el primer día. Sirve para comparar, no como pronóstico.</string>
+    <string name="perf_risk_period">Del %1$s al %2$s.</string>
+    <string name="perf_dividends">Dividendos, cupones e intereses</string>
+    <string name="perf_dividends_rent">Dividendos, cupones, intereses y alquileres</string>
+    <string name="perf_dividends_empty">Todavía no hay cobros anotados.</string>
+    <string name="perf_dividends_total">Cobrado en total</string>
+    <plurals name="perf_payments">
+        <item quantity="one">%d cobro</item>
+        <item quantity="other">%d cobros</item>
+    </plurals>
+    <string name="perf_last_12">Últimos 12 meses</string>
+    <string name="perf_month_average">Al mes, de media</string>
+    <string name="perf_yield">Rentabilidad por dividendo</string>
+    <string name="perf_yield_note">Últimos 12 meses, sobre lo que vale hoy</string>
+    <string name="perf_on_value">Sobre lo que vale</string>
+    <string name="perf_on_cost">Sobre lo que pusiste</string>
+    <string name="perf_last_payment">Último cobro: %1$s</string>
+    <string name="perf_fees">Comisiones</string>
+    <string name="perf_fees_empty">Ningún producto tiene comisión anual anotada.</string>
+    <string name="perf_fees_year">Al año</string>
+    <string name="perf_fees_month">Al mes</string>
+    <string name="perf_fees_rate">Sobre lo invertido</string>
+    <string name="perf_fee_note">%1$s sobre %2$s</string>
+    <string name="perf_fee_per_month">%1$s al mes</string>
+
+    <string name="alloc_title">Mi reparto objetivo</string>
+    <string name="alloc_worst_over">Lo que más se ha desviado: %1$s, %2$s por encima.</string>
+    <string name="alloc_worst_under">Lo que más se ha desviado: %1$s, %2$s por debajo.</string>
+    <string name="alloc_fine">Todo dentro del margen: no hace falta tocar nada.</string>
+    <plurals name="alloc_more_products">
+        <item quantity="one">%1$s y %2$d más</item>
+        <item quantity="other">%1$s y %2$d más</item>
+    </plurals>
+    <string name="alloc_target">objetivo %1$s</string>
+    <string name="alloc_ok">En su sitio</string>
+    <string name="alloc_watch">Vigilar</string>
+    <string name="alloc_rebalance">Rebalancear</string>
+    <string name="alloc_status_over">%1$s · %2$s por encima</string>
+    <string name="alloc_status_under">%1$s · %2$s por debajo</string>
+    <string name="alloc_point">%1$s punto</string>
+    <string name="alloc_points">%1$s puntos</string>
+    <string name="alloc_margin">La raya marca tu objetivo; la banda, un margen de %1$s.</string>
+    <string name="alloc_next">Tu próxima aportación</string>
+    <string name="alloc_next_note">Para acercarte al objetivo sin vender nada</string>
+    <string name="alloc_amount">Importe</string>
+    <string name="alloc_write_amount">Escribe cuánto vas a aportar.</string>
+    <string name="alloc_effect">Con esto, %1$s pasaría del %2$s al %3$s.</string>
+    <string name="alloc_excluded">No cuentan para este reparto: %1$s.</string>
+    <string name="alloc_caveat">Es una herramienta para pensar, no una recomendación de inversión.</string>
+</resources>

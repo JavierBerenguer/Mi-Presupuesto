@@ -20,6 +20,8 @@ class DestinoTest {
                 Destino.Fondo,
                 Destino.Hitos,
                 Destino.Cartera,
+                Destino.Operaciones,
+                Destino.Rendimiento,
             ),
             Destino.principales,
         )
@@ -30,6 +32,7 @@ class DestinoTest {
         val generales = listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
         val diarios = listOf(Destino.Movimientos, Destino.Categorias, Destino.Presupuesto)
         val patrimonio = listOf(Destino.Mes, Destino.Fondo, Destino.Hitos)
+        val inversiones = listOf(Destino.Cartera, Destino.Operaciones, Destino.Rendimiento)
         val expected = mapOf(
             Destino.Inicio to generales,
             Destino.Movimientos to diarios,
@@ -38,16 +41,24 @@ class DestinoTest {
             Destino.Mes to patrimonio,
             Destino.Fondo to patrimonio,
             Destino.Hitos to patrimonio,
-            Destino.Cartera to generales,
+            Destino.Cartera to inversiones,
+            Destino.Operaciones to inversiones,
+            Destino.Rendimiento to inversiones,
         )
         assertEquals(expected, Destino.entries.associateWith { destinosCentrales(it.area) })
+    }
+
+    @Test
+    fun `cartera se llama inversiones desde fuera de su area`() {
+        assertEquals(R.string.nav_cartera, tituloEnBarra(Destino.Cartera, Area.Inicio))
+        assertEquals(R.string.menu_portfolio, tituloEnBarra(Destino.Cartera, Area.Inversiones))
+        assertEquals(R.string.nav_movimientos, tituloEnBarra(Destino.Movimientos, Area.Inicio))
     }
 
     @Test
     fun `el deslizamiento solo se habilita en las entradas del menu`() {
         Destino.entries.forEach { assertTrue(isMenuRoute(it.ruta)) }
         assertTrue(isMenuRoute(Rutas.CUENTAS))
-        assertTrue(isMenuRoute(Rutas.PANEL_RUMBO))
         assertFalse(isMenuRoute(Rutas.APUNTE))
         assertFalse(isMenuRoute(Rutas.CATEGORIA))
         assertFalse(isMenuRoute(Rutas.CATEGORIAS_GESTION))
@@ -67,7 +78,7 @@ class DestinoTest {
             menuGroups.map { it.title },
         )
         assertEquals(
-            listOf(1, 5, 3, 2, 4),
+            listOf(1, 5, 3, 3, 4),
             menuGroups.map { it.entries.size },
         )
         val entries = menuGroups.flatMap { it.entries }
@@ -75,7 +86,8 @@ class DestinoTest {
             listOf(
                 "inicio", "movimientos", "categorias", "presupuestos", "cuentas", "ordenes-permanentes",
                 "patrimonio/mes", "patrimonio/fondo", "patrimonio/hitos",
-                "inversiones", "cartera/panel-rumbo", "importar", "copias-seguridad", "sincronizacion-rumbo", "ajustes",
+                "inversiones", "inversiones/operaciones", "inversiones/rendimiento",
+                "importar", "copias-seguridad", "sincronizacion-rumbo", "ajustes",
             ),
             entries.map { it.route },
         )
@@ -85,7 +97,7 @@ class DestinoTest {
                 R.string.nav_inicio, R.string.nav_movimientos, R.string.nav_categorias, R.string.menu_budgets,
                 R.string.nav_cuentas, R.string.recurring_title,
                 R.string.wealth_month, R.string.wealth_fund, R.string.wealth_milestones_projection,
-                R.string.menu_portfolio, R.string.rumbo_panel_title,
+                R.string.menu_portfolio, R.string.ops_title, R.string.perf_title,
                 R.string.import_menu_title, R.string.backup_nav_title, R.string.sync_title, R.string.nav_ajustes,
             ),
             entries.map { it.title },
