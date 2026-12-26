@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +92,9 @@ import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.domain.usecase.Period
 import com.mipatrimonio.app.ui.components.BottomNavBar
+import com.mipatrimonio.app.ui.importer.ImportMenuScreen
+import com.mipatrimonio.app.ui.navigation.AppMenu
+import com.mipatrimonio.app.ui.navigation.MenuSyncStatus
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
 import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.R
@@ -120,6 +125,24 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h2300dp-mdpi")
 class CapturasAspectoTest {
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun menuOscuro() = captureHome("Menu_oscuro", menu = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun menuClaro() = captureHome("Menu_claro", dark = false, menu = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun menuLetraGrande() = captureHome("Menu_letra_grande", fontScale = 1.3f, menu = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun importarOscuro() = capture("Importar_oscuro", true, 1f, null, title = R.string.import_menu_title) {
+        ImportMenuScreen({}, {})
+    }
+
     @get:Rule val compose = createComposeRule()
     private val today = LocalDate.of(2026, 12, 23)
 
@@ -430,6 +453,7 @@ class CapturasAspectoTest {
         loss: Boolean = false,
         withInvestments: Boolean = true,
         automation: UndefinedAutomation = UndefinedAutomation(),
+        menu: Boolean = false,
     ) {
         val state = buildHomeState(
             baseCurrency = "EUR",
@@ -446,7 +470,9 @@ class CapturasAspectoTest {
             hideAmounts = hidden,
             portfolioSummary = if (withInvestments) summary(loss) else null,
         )
-        capture(name, dark, fontScale, Destino.Inicio) { HomeContent(state, emptyList(), automation = automation) }
+        capture(name, dark, fontScale, Destino.Inicio, menu = menu) {
+            HomeContent(state, emptyList(), automation = automation)
+        }
     }
 
     private fun capturePortfolio(
@@ -545,17 +571,29 @@ class CapturasAspectoTest {
         destination: Destino?,
         before: () -> Unit = {},
         title: Int? = null,
+        menu: Boolean = false,
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 MiPatrimonioTheme(modoOscuro = dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        Column(Modifier.fillMaxSize()) {
-                            if (title != null) SecondaryTopBar(stringResource(title), {})
-                            Box(Modifier.weight(1f)) { content() }
-                            if (destination != null) BottomNavBar(destination, {})
+                        val body: @Composable () -> Unit = {
+                            Column(Modifier.fillMaxSize()) {
+                                if (title != null) SecondaryTopBar(stringResource(title), {})
+                                Box(Modifier.weight(1f)) { content() }
+                                if (destination != null) BottomNavBar(destination, {}, {}, menuOpen = menu)
+                            }
                         }
+                        if (menu) {
+                            AppMenu(
+                                rememberDrawerState(DrawerValue.Open),
+                                destination?.ruta,
+                                MenuSyncStatus(R.string.menu_sync_today, listOf("13:40")),
+                                onNavigate = {},
+                                content = body,
+                            )
+                        } else body()
                     }
                 }
             }

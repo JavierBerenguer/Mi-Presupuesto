@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_presupuesto">Presupuesto</string>
+    <string name="nav_cartera">Inversiones</string>
+    <string name="nav_menu">Menú</string>
+    <string name="menu_daily">Día a día</string>
+    <string name="menu_budgets">Presupuestos</string>
+    <string name="menu_portfolio">Cartera</string>
+    <string name="menu_general">General</string>
+    <string name="menu_sync_never">Aún sin sincronizar</string>
+    <string name="menu_sync_today">Sincronizado hoy a las %1$s</string>
+    <string name="menu_sync_yesterday">Sincronizado ayer a las %1$s</string>
+    <string name="menu_sync_date">Sincronizado el %1$s a las %2$s</string>
+</resources>

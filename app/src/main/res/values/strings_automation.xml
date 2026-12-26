@@ -23,7 +23,7 @@
     <string name="auto_no_new_merchants">No hay comercios nuevos usando la configuración general de una estructura.</string>
     <string name="auto_no_structures">Todavía no has enseñado ninguna estructura.</string>
     <string name="auto_account_needed">Esta aplicación necesita una cuenta activa asociada y con la misma divisa que la notificación.</string>
-    <string name="auto_sync_needed">Inicia sesión en Ajustes → Sincronización para registrar esta compra.</string>
+    <string name="auto_sync_needed">Inicia sesión en Menú → Sincronización para registrar esta compra.</string>
     <string name="auto_choose_product">Elegir producto</string>
     <string name="auto_teach">Enseñar</string>
     <string name="auto_configure_merchant">Configurar comercio</string>
@@ -66,8 +66,8 @@
     <string name="auto_default_product">Producto por defecto</string>
     <string name="auto_rule_product">Producto para este comercio o activo</string>
     <string name="auto_use_default_product">Usar el producto por defecto</string>
-    <string name="auto_purchase_no_session">No hay una sesión de sincronización activa. Ve a Ajustes → Sincronización.</string>
-    <string name="auto_purchase_no_products">No hay productos de inversión disponibles. Sincroniza las inversiones desde Ajustes → Sincronización.</string>
+    <string name="auto_purchase_no_session">No hay una sesión de sincronización activa. Ve a Menú → Sincronización.</string>
+    <string name="auto_purchase_no_products">No hay productos de inversión disponibles. Sincroniza las inversiones desde Menú → Sincronización.</string>
     <string name="auto_purchase_choose_product">Elige un producto para registrar la operación.</string>
     <string name="auto_purchase_positive">Una compra no puede tener importe positivo.</string>
     <string name="auto_purchase_preview">Se registrará una compra de %1$s en %2$s</string>

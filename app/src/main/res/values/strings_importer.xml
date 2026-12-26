@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="import_tr_nav_title">Importar Trade Republic</string>
-    <string name="import_tr_entry_title">Importar Trade Republic</string>
+    <string name="import_menu_title">Importar</string>
+    <string name="import_menu_tr">Trade Republic</string>
+    <string name="import_menu_neverless">Neverless</string>
+    <string name="import_menu_neverless_description">Revisa un CSV de Neverless antes de crear operaciones.</string>
     <string name="import_tr_entry_description">Revisa un CSV de Trade Republic antes de crear apuntes y operaciones.</string>
     <string name="import_tr_intro">Elige la cuenta de efectivo. Los dividendos se asociarán a tus productos por ISIN; si falta alguno, podrás elegirlo después de darlo de alta. No se creará nada hasta que confirmes.</string>
     <string name="import_tr_account">Cuenta de efectivo</string>

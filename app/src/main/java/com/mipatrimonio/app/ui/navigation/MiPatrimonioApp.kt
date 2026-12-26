@@ -2,15 +2,19 @@ package com.mipatrimonio.app.ui.navigation
 
 import com.mipatrimonio.app.MainActivity
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -35,7 +39,7 @@ import com.mipatrimonio.app.ui.portfolio.ProductDetailScreen
 import com.mipatrimonio.app.ui.portfolio.RumboPanelScreen
 import com.mipatrimonio.app.ui.movements.EntryFormScreen
 import com.mipatrimonio.app.ui.movements.MovementsScreen
-import com.mipatrimonio.app.ui.more.MoreScreen
+import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.accounts.AccountsScreen
 import com.mipatrimonio.app.ui.settings.CategoriesScreen
 import com.mipatrimonio.app.ui.settings.NotificationSettingsScreen
@@ -48,11 +52,15 @@ import com.mipatrimonio.app.ui.recurring.RecurringListScreen
 import com.mipatrimonio.app.ui.backup.BackupScreen
 import com.mipatrimonio.app.ui.importer.TradeRepublicImportScreen
 import com.mipatrimonio.app.ui.importer.NeverlessImportScreen
+import com.mipatrimonio.app.ui.importer.ImportMenuScreen
 import com.mipatrimonio.app.ui.automation.AutomationScreen
 import com.mipatrimonio.app.ui.automation.ConfigureRuleScreen
 import com.mipatrimonio.app.ui.automation.TeachStructureScreen
 import com.mipatrimonio.app.ui.automation.StructureDetailScreen
 import com.mipatrimonio.app.ui.sync.SyncScreen
+import kotlinx.coroutines.launch
+
+private const val LEGACY_MORE_ROUTE = "mas"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,6 +69,11 @@ fun MiPatrimonioApp(
     onNavigationRequestConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val menuSyncViewModel = appViewModel { MenuSyncViewModel(it.sync, it.settings) }
+    val menuOpen = drawerState.targetValue == DrawerValue.Open
+    var syncStatus by remember { mutableStateOf<MenuSyncStatus?>(null) }
     var automationPermissionRequested by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navigationRequest) {
         navigationRequest?.let { request ->
@@ -71,50 +84,85 @@ fun MiPatrimonioApp(
             onNavigationRequestConsumed()
         }
     }
-    val entry by navController.currentBackStackEntryAsState()
+    val entry = navController.currentBackStackEntryAsState().value
     val route = entry?.destination?.route
     val destino = Destino.entries.firstOrNull { it.ruta == route }
-    val isMain = destino != null && destino in Destino.principales
-    val hasOwnTopBar = route == Rutas.APUNTE || route == Rutas.ESTRUCTURA || destino == Destino.Inicio || destino == Destino.Movimientos ||
-        destino == Destino.Presupuesto || destino == Destino.Cartera
+    val hasOwnTopBar = destino != null || route == Rutas.APUNTE || route == Rutas.ESTRUCTURA
 
-    Scaffold(
-        contentWindowInsets = if (hasOwnTopBar) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
-        topBar = {
-            if (!hasOwnTopBar) {
-                if (route != null && !isMain) {
-                    SecondaryTopBar(
-                        title = stringResource(titleFor(route, destino)),
-                        onBack = { navController.popBackStack() },
-                    )
-                } else {
-                    TopAppBar(title = { Text(stringResource(titleFor(route, destino))) })
-                }
+    LaunchedEffect(entry) {
+        if (route == LEGACY_MORE_ROUTE) {
+            navController.navigate(Destino.rutaInicial) {
+                popUpTo(Destino.rutaInicial) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+        if (drawerState.isOpen || menuOpen) drawerState.close()
+    }
+    LaunchedEffect(menuOpen) {
+        // Al empezar a abrir, y sin borrar la anterior, para que la línea no desplace las entradas a la vista.
+        if (menuOpen) syncStatus = menuSyncViewModel.readStatus()
+    }
+
+    AppMenu(
+        drawerState = drawerState,
+        currentRoute = route,
+        syncStatus = syncStatus,
+        onNavigate = { selectedRoute ->
+            if (entry != null && navController.currentBackStackEntry == entry) {
+                val main = Destino.entries.firstOrNull { it.ruta == selectedRoute }
+                if (main != null) navController.navigateMain(main)
+                else navController.navigate(selectedRoute) { launchSingleTop = true }
             }
         },
-        bottomBar = {
-            destino?.takeIf { isMain }?.let { selected ->
-                BottomNavBar(selected = selected, onSelected = { item ->
-                    navController.navigate(item.ruta) {
-                        popUpTo(Destino.rutaInicial) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
+    ) {
+        Scaffold(
+            contentWindowInsets = if (hasOwnTopBar) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+            topBar = {
+                if (!hasOwnTopBar) {
+                    if (route != null) {
+                        SecondaryTopBar(
+                            title = stringResource(titleFor(route)),
+                            onBack = { navController.popBackStack() },
+                        )
+                    } else {
+                        TopAppBar(title = { Text(stringResource(R.string.app_name)) })
                     }
-                })
-            }
-        },
-    ) { padding ->
-        AppNavHost(
-            navController = navController,
-            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-            automationPermissionRequested = automationPermissionRequested,
-            onAutomationPermissionRequested = { automationPermissionRequested = true },
-        )
+                }
+            },
+            bottomBar = {
+                destino?.let { selected ->
+                    BottomNavBar(
+                        selected = selected,
+                        onSelected = navController::navigateMain,
+                        menuOpen = menuOpen,
+                        onMenu = {
+                            if (drawerState.isClosed && !menuOpen) {
+                                scope.launch { drawerState.open() }
+                            }
+                        },
+                    )
+                }
+            },
+        ) { padding ->
+            AppNavHost(
+                navController = navController,
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+                automationPermissionRequested = automationPermissionRequested,
+                onAutomationPermissionRequested = { automationPermissionRequested = true },
+            )
+        }
     }
 }
 
-private fun titleFor(route: String?, destino: Destino?): Int = when {
-    destino != null -> destino.titulo
+private fun NavHostController.navigateMain(destination: Destino) {
+    navigate(destination.ruta) {
+        popUpTo(Destino.rutaInicial) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+private fun titleFor(route: String): Int = when {
     route == Rutas.CUENTAS -> R.string.nav_cuentas
     route == Rutas.CATEGORIAS -> R.string.nav_categorias
     route == Rutas.NOTIFICACIONES -> R.string.notif_settings_title
@@ -127,6 +175,7 @@ private fun titleFor(route: String?, destino: Destino?): Int = when {
     route == Rutas.AJUSTES -> R.string.nav_ajustes
     route == Rutas.RECURRENTES -> R.string.recurring_title
     route == Rutas.COPIAS -> R.string.backup_nav_title
+    route == Rutas.IMPORTAR -> R.string.import_menu_title
     route == Rutas.IMPORTAR_TRADE_REPUBLIC -> R.string.import_tr_nav_title
     route == Rutas.IMPORTAR_NEVERLESS -> R.string.neverless_title
     route == Rutas.RECURRENTE -> R.string.recurring_edit
@@ -151,13 +200,7 @@ private fun AppNavHost(
         composable(Destino.Inicio.ruta) {
             HomeScreen(
                 onOpenAccounts = { navController.navigate(Rutas.CUENTAS) },
-                onOpenPortfolio = {
-                    navController.navigate(Destino.Cartera.ruta) {
-                        popUpTo(Destino.rutaInicial) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
+                onOpenPortfolio = { navController.navigateMain(Destino.Cartera) },
                 onOpenSync = { navController.navigate(Rutas.SINCRONIZACION) },
                 onOpenAutomation = { undefined ->
                     navController.navigate(Rutas.automatizacionNotificaciones(
@@ -190,9 +233,8 @@ private fun AppNavHost(
                 onImportNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) },
             )
         }
-        composable(Destino.Mas.ruta) {
-            MoreScreen(onNavigate = { navController.navigate(it) })
-        }
+        // Android puede restaurar una pila anterior a la retirada de «Más».
+        composable(LEGACY_MORE_ROUTE) {}
         composable(Rutas.AJUSTES) {
             SettingsScreen(onNavigate = { navController.navigate(it) })
         }
@@ -238,8 +280,12 @@ private fun AppNavHost(
                 onEdit = { navController.navigate(Rutas.recurrente(it)) },
             )
         }
-        composable(Rutas.COPIAS) {
-            BackupScreen(onOpenTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) })
+        composable(Rutas.COPIAS) { BackupScreen() }
+        composable(Rutas.IMPORTAR) {
+            ImportMenuScreen(
+                onTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) { launchSingleTop = true } },
+                onNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) { launchSingleTop = true } },
+            )
         }
         composable(Rutas.IMPORTAR_TRADE_REPUBLIC) { TradeRepublicImportScreen() }
         composable(Rutas.IMPORTAR_NEVERLESS) { NeverlessImportScreen() }

@@ -1,0 +1,32 @@
+package com.mipatrimonio.app.ui.navigation
+
+import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.mipatrimonio.app.R
+
+internal data class MenuEntry(val route: String, @StringRes val title: Int, val icon: ImageVector)
+
+internal data class MenuGroup(@StringRes val title: Int?, val entries: List<MenuEntry>)
+
+internal val menuGroups = listOf(
+    MenuGroup(null, listOf(
+        MenuEntry(Destino.Inicio.ruta, R.string.nav_inicio, MenuIcons.inicio),
+    )),
+    MenuGroup(R.string.menu_daily, listOf(
+        MenuEntry(Destino.Movimientos.ruta, R.string.nav_movimientos, MenuIcons.apuntes),
+        MenuEntry(Rutas.CATEGORIAS, R.string.nav_categorias, MenuIcons.categorias),
+        MenuEntry(Destino.Presupuesto.ruta, R.string.menu_budgets, MenuIcons.presupuestos),
+        MenuEntry(Rutas.CUENTAS, R.string.nav_cuentas, MenuIcons.cuentas),
+        MenuEntry(Rutas.RECURRENTES, R.string.recurring_title, MenuIcons.ordenes),
+    )),
+    MenuGroup(R.string.nav_cartera, listOf(
+        MenuEntry(Destino.Cartera.ruta, R.string.menu_portfolio, MenuIcons.cartera),
+        MenuEntry(Rutas.PANEL_RUMBO, R.string.rumbo_panel_title, MenuIcons.panel),
+    )),
+    MenuGroup(R.string.menu_general, listOf(
+        MenuEntry(Rutas.IMPORTAR, R.string.import_menu_title, MenuIcons.importar),
+        MenuEntry(Rutas.COPIAS, R.string.backup_nav_title, MenuIcons.copias),
+        MenuEntry(Rutas.SINCRONIZACION, R.string.sync_title, MenuIcons.sincronizacion),
+        MenuEntry(Rutas.AJUSTES, R.string.nav_ajustes, MenuIcons.ajustes),
+    )),
+)
