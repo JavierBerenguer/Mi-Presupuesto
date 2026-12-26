@@ -37,8 +37,7 @@ import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
-import com.mipatrimonio.app.ui.navigation.MenuLocation
-import com.mipatrimonio.app.ui.navigation.SecondaryMenuDestination
+import com.mipatrimonio.app.ui.navigation.SettingsDestination
 
 @Composable
 fun SettingsScreen(
@@ -65,8 +64,8 @@ fun SettingsScreen(
     ) {
         item {
             SectionCard(title = stringResource(R.string.aj_bank_automation)) {
-                SecondaryMenuDestination.at(MenuLocation.AJUSTES)
-                    .filterNot { it == SecondaryMenuDestination.PROPUESTAS && !state.showLegacyPendingProposals }
+                SettingsDestination.entries
+                    .filterNot { it == SettingsDestination.PROPUESTAS && !state.showLegacyPendingProposals }
                     .forEach { destination ->
                         SettingsNavigationRow(
                             label = stringResource(destination.title),

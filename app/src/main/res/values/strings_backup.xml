@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_nav_title">Copias de seguridad</string>
+    <string name="backup_nav_title">Copias y exportar</string>
     <string name="backup_intro">Protege tus datos financieros con una copia cifrada que podrás restaurar en otro dispositivo.</string>
     <string name="backup_create_title">Crear copia</string>
     <string name="backup_create_description">Guarda cuentas, apuntes, presupuestos, inversiones, órdenes permanentes y ajustes. No incluye claves de API ni diagnósticos de notificaciones.</string>

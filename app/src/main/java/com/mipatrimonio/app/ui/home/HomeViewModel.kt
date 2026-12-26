@@ -118,7 +118,7 @@ class HomeViewModel(
     private val refreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = refreshing
 
-    /** Deslizar hacia abajo: sincroniza con Supabase (los errores se ven en Ajustes › Sincronización). */
+    /** Deslizar hacia abajo: sincroniza con Supabase (los errores se ven en Menú → Sincronización). */
     fun refresh() {
         val repository = sync ?: return
         viewModelScope.launch {

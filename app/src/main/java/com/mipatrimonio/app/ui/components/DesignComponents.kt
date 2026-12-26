@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.navigation.Destino
+import com.mipatrimonio.app.ui.navigation.MenuIcons
 import com.mipatrimonio.app.ui.theme.LargeAmountStyle
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.theme.extras
@@ -388,6 +390,8 @@ private const val LONGEST_LABEL_WIDTHS = 6.6f
 fun BottomNavBar(
     selected: Destino,
     onSelected: (Destino) -> Unit,
+    onMenu: () -> Unit,
+    menuOpen: Boolean = false,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     activeColor: Color = MaterialTheme.colorScheme.primary,
@@ -396,21 +400,27 @@ fun BottomNavBar(
     Surface(modifier.fillMaxWidth().heightIn(min = 72.dp), color = containerColor) {
         val borderColor = MaterialTheme.colorScheme.outline
         // Un mismo tamaño para los cinco nombres, limitado para que «Presupuesto» quepa en su quinta parte de pantalla.
-        val fitting = (LocalConfiguration.current.screenWidthDp / Destino.principales.size / LONGEST_LABEL_WIDTHS).dp
+        val fitting = (LocalConfiguration.current.screenWidthDp / 5f / LONGEST_LABEL_WIDTHS).dp
         val labelSize = with(LocalDensity.current) { minOf(11.sp.toPx(), fitting.toPx()).toSp() }
         Row(
             Modifier.fillMaxWidth()
                 .selectableGroup()
                 .drawBehind { drawLine(borderColor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) },
         ) {
-            Destino.principales.forEach { destination ->
-                val isSelected = destination == selected
+            (Destino.principales + listOf(null)).forEach { destination ->
+                val isSelected = if (destination == null) menuOpen else !menuOpen && destination == selected
                 val color = if (isSelected) activeColor else inactiveColor
+                val action = if (destination == null) {
+                    Modifier.clickable(role = Role.Button, onClick = onMenu)
+                        .semantics { this.selected = menuOpen }
+                } else {
+                    Modifier.selectable(isSelected, role = Role.Tab, onClick = { onSelected(destination) })
+                }
                 Column(
                     Modifier
                         .weight(1f)
                         .heightIn(min = 72.dp)
-                        .selectable(isSelected, role = Role.Tab, onClick = { onSelected(destination) })
+                        .then(action)
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
@@ -420,10 +430,10 @@ fun BottomNavBar(
                             .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(destination.icono, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+                        Icon(destination?.icono ?: MenuIcons.menu, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                     }
                     Text(
-                        androidx.compose.ui.res.stringResource(destination.titulo),
+                        androidx.compose.ui.res.stringResource(destination?.titulo ?: R.string.nav_menu),
                         color = color,
                         fontSize = labelSize,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
@@ -559,13 +569,13 @@ private fun SegmentedControlShortOptionsPreview() = MiPatrimonioTheme {
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)
 @Composable
 private fun BottomNavBarDarkPreview() = MiPatrimonioTheme {
-    BottomNavBar(Destino.Inicio, {})
+    BottomNavBar(Destino.Inicio, {}, {})
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C, widthDp = 320, fontScale = 2f)
 @Composable
 private fun BottomNavBarNarrowLargeTextPreview() = MiPatrimonioTheme {
-    BottomNavBar(Destino.Presupuesto, {})
+    BottomNavBar(Destino.Presupuesto, {}, {})
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)
