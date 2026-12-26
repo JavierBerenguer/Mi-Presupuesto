@@ -21,6 +21,14 @@ import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.ui.components.ProgressBar
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.MissingWealthBlock
+import com.mipatrimonio.app.ui.components.WealthAmounts
+import com.mipatrimonio.app.ui.components.WealthNote
+import com.mipatrimonio.app.ui.components.WealthPage
+import com.mipatrimonio.app.ui.components.WealthRow
+import com.mipatrimonio.app.ui.components.WealthRows
+import com.mipatrimonio.app.ui.components.WealthViewModel
+import com.mipatrimonio.app.ui.components.amountColor
 import com.mipatrimonio.app.ui.home.HomeViewModel
 import com.mipatrimonio.app.ui.home.LiquidityCushion
 import com.mipatrimonio.app.ui.home.monthsCovered
@@ -144,3 +152,7 @@ private fun AverageExpense(fund: EmergencyFund, cushion: LiquidityCushion?, curr
         }
     }
 }
+
+@Composable
+private fun monthsLabel(months: BigDecimal): String =
+    stringResource(R.string.wealth_months, formatDecimal(months, 1))

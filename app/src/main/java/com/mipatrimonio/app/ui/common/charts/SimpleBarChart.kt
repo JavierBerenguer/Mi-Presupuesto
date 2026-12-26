@@ -48,6 +48,7 @@ fun SimpleBarChart(
     highlightedIndex: Int? = null,
     color: Color = MaterialTheme.colorScheme.primary,
     valueLabel: ((ChartPoint) -> String)? = null,
+    negativeColor: Color = color,
 ) {
     if (points.isEmpty()) return
     DrawBarChart(
@@ -58,6 +59,7 @@ fun SimpleBarChart(
         mean = mean,
         highlightedIndex = highlightedIndex,
         valueLabels = valueLabel?.let { points.map(it) },
+        negativeColor = negativeColor,
     )
 }
 
@@ -88,6 +90,7 @@ private fun DrawBarChart(
     mean: Long? = null,
     highlightedIndex: Int? = null,
     valueLabels: List<String>? = null,
+    negativeColor: Color? = null,
 ) {
     val values = series.map(ChartSeries::values)
     var selectedIndex by remember(labels, values, highlightedIndex) { mutableStateOf<Int?>(null) }
@@ -97,18 +100,7 @@ private fun DrawBarChart(
     val focusColor = MaterialTheme.colorScheme.primary
     val range = remember(values, mean) { SimpleBarRange(values.flatten(), mean) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (valueLabels != null) {
-            Row(Modifier.fillMaxWidth()) {
-                valueLabels.forEach { label ->
-                    Text(
-                        label,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-            }
-        }
+        if (valueLabels != null) BarLabels(valueLabels)
         Canvas(
             Modifier.fillMaxWidth().height(132.dp)
                 .onFocusChanged { focused = it.isFocused }
@@ -153,7 +145,7 @@ private fun DrawBarChart(
                     val left = (index + 0.5f) * slot + barWidth * (seriesIndex - series.size / 2f)
                     val width = if (index == highlightedIndex) barWidth else barWidth * 0.78f
                     drawRoundRect(
-                        color = item.color,
+                        color = if (value < 0L) negativeColor ?: item.color else item.color,
                         topLeft = Offset(left + (barWidth - width) / 2f, minOf(zeroY, valueY)),
                         size = Size(width, kotlin.math.abs(zeroY - valueY)),
                         cornerRadius = CornerRadius(2.dp.toPx()),
@@ -182,7 +174,9 @@ private fun DrawBarChart(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        // Con cifra sobre cada barra son pocas: cada una lleva también su nombre.
+        if (valueLabels != null) BarLabels(labels)
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(labels.first(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
             if (labels.size > 1) {
                 Text(
@@ -200,6 +194,15 @@ private fun DrawBarChart(
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
             )
+        }
+    }
+}
+
+@Composable
+private fun BarLabels(labels: List<String>) {
+    Row(Modifier.fillMaxWidth()) {
+        labels.forEach { label ->
+            Text(label, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

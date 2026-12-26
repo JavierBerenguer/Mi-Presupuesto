@@ -22,7 +22,9 @@ enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: Imag
     Mes("patrimonio/mes", R.string.wealth_month, MenuIcons.mes, Area.Patrimonio),
     Fondo("patrimonio/fondo", R.string.wealth_fund_tab, MenuIcons.fondo, Area.Patrimonio),
     Hitos("patrimonio/hitos", R.string.wealth_milestones, MenuIcons.hitos, Area.Patrimonio),
-    Cartera("inversiones", R.string.nav_cartera, MenuIcons.cartera, Area.Inversiones),
+    Cartera("inversiones", R.string.menu_portfolio, MenuIcons.cartera, Area.Inversiones),
+    Operaciones("inversiones/operaciones", R.string.ops_title, MenuIcons.operaciones, Area.Inversiones),
+    Rendimiento("inversiones/rendimiento", R.string.perf_title, MenuIcons.rendimiento, Area.Inversiones),
     ;
 
     companion object {
@@ -32,10 +34,16 @@ enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: Imag
 }
 
 internal fun destinosCentrales(area: Area): List<Destino> = when (area) {
-    Area.Inicio, Area.Inversiones -> listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
+    Area.Inicio -> listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
     Area.DiaADia -> listOf(Destino.Movimientos, Destino.Categorias, Destino.Presupuesto)
     Area.Patrimonio -> listOf(Destino.Mes, Destino.Fondo, Destino.Hitos)
+    Area.Inversiones -> listOf(Destino.Cartera, Destino.Operaciones, Destino.Rendimiento)
 }
+
+/** Desde Inicio, Cartera es la puerta de toda el área y lleva su nombre. */
+@StringRes
+internal fun tituloEnBarra(destino: Destino, area: Area): Int =
+    if (destino == Destino.Cartera && area != Area.Inversiones) R.string.nav_cartera else destino.titulo
 
 /** Rutas secundarias (con flecha atrás y sin barra inferior). */
 object Rutas {
@@ -62,7 +70,6 @@ object Rutas {
     const val APUNTE = "apunte/{id}"
     const val SINCRONIZACION = "sincronizacion-rumbo"
     const val PRODUCTO_CARTERA = "cartera/producto/{id}"
-    const val PANEL_RUMBO = "cartera/panel-rumbo"
 
     fun apunte(id: String?) = "apunte/${id ?: NUEVO}"
     fun categoria(id: String, mes: YearMonth, tipo: TransactionType) =

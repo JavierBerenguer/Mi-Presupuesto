@@ -22,6 +22,8 @@ data class PortfolioDetail(
     val dividends: PortfolioDividends?,
     val fees: PortfolioFees?,
     val allocation: PortfolioAllocation?,
+    /** La ficha de cada producto; null si la web que la publicó aún no la manda. */
+    val profiles: Map<String, PortfolioProfile>? = null,
 )
 
 data class PortfolioMonth(
@@ -172,6 +174,43 @@ data class PortfolioAllocationRow(
     val productNames: List<String>,
 )
 
+data class PortfolioProfile(
+    val priceLabel: String?,
+    val unitsLabel: String?,
+    /** Etiqueta y texto, ya escritos por la web: ISIN, índice, entidad… */
+    val facts: List<Pair<String, String>>,
+    val role: String?,
+    val indexDetail: String?,
+    val ter: BigDecimal?,
+    val averagePrice: BigDecimal?,
+    val since: LocalDate?,
+    /** Lo ya cobrado en ventas y dividendos, menos comisiones, y lo que había costado lo vendido. */
+    val realizedMinor: Long,
+    val soldCostMinor: Long,
+    val rent: PortfolioRent?,
+    val windows: Map<PriceWindow, BigDecimal>,
+    val curve: List<PortfolioCurvePoint>,
+    val inside: PortfolioInside?,
+)
+
+data class PortfolioRent(
+    val totalMinor: Long, val totalCostMinor: Long, val last12MonthsMinor: Long, val last12MonthsCostMinor: Long,
+)
+
+enum class PriceWindow(internal val key: String) {
+    MONTH("1m"), THREE_MONTHS("3m"), SIX_MONTHS("6m"), YEAR_TO_DATE("ytd"), YEAR("1a")
+}
+
+data class PortfolioCurvePoint(
+    val date: LocalDate, val valueMinor: Long?, val contributedMinor: Long?, val price: BigDecimal?,
+)
+
+data class PortfolioInside(
+    val date: LocalDate?, val source: String?, val companies: Int?, val top: List<ExposureHolding>,
+)
+
+data class ExposureHolding(val name: String, val percent: BigDecimal)
+
 internal object PortfolioDetailParser {
     fun parse(detail: JSONObject?): PortfolioDetail? {
         if (detail == null || detail.block { decimal("version").compareTo(BigDecimal.ONE) } != 0) return null
@@ -198,6 +237,7 @@ internal object PortfolioDetailParser {
             dividends = detail.block { getJSONObject("dividendos").dividends() },
             fees = detail.block { getJSONObject("comisiones").fees() },
             allocation = detail.block { getJSONObject("reparto").allocation() },
+            profiles = detail.block { getJSONObject("fichas").profiles() },
         )
     }
 
@@ -356,6 +396,49 @@ internal object PortfolioDetailParser {
         },
         excludedNames = list("fuera") { it as String },
     )
+
+    /** Una ficha que no se entiende se omite sin afectar a las demás. */
+    private fun JSONObject.profiles(): Map<String, PortfolioProfile> {
+        val dates = list("fechas") { LocalDate.parse(it as String) }
+        return rows("productos") { block { text("id") to profile(dates) } }.filterNotNull().toMap()
+    }
+
+    private fun JSONObject.profile(dates: List<LocalDate>) = PortfolioProfile(
+        priceLabel = nullableText("etqPrecio"),
+        unitsLabel = nullableText("etqUnidades"),
+        facts = list("datos") { (it as JSONArray).getString(0) to it.getString(1) },
+        role = nullableText("papel"),
+        indexDetail = nullableText("indiceDetalle"),
+        ter = nullableDecimal("ter"),
+        averagePrice = nullableDecimal("precioMedio"),
+        since = nullableDate("desde"),
+        realizedMinor = nullableMinor("realizado") ?: 0L,
+        soldCostMinor = nullableMinor("costeVendido") ?: 0L,
+        rent = optJSONObject("alquiler")?.run { PortfolioRent(minor("cobrado"), minor("gastos"), minor("cobrado12"), minor("gastos12")) },
+        windows = getJSONObject("ventanas").run {
+            PriceWindow.entries.filter { has(it.key) }.associateWith { decimal(it.key) }
+        },
+        curve = optJSONObject("serie")?.curve(dates).orEmpty(),
+        inside = optJSONObject("dentro")?.run {
+            PortfolioInside(
+                date = nullableDate("fecha"),
+                source = nullableText("fuente"),
+                companies = nullableDecimal("empresas")?.toInt(),
+                top = list("principales") { (it as JSONArray).run { ExposureHolding(getString(0), number(get(1))) } },
+            )
+        },
+    )
+
+    private fun JSONObject.curve(dates: List<LocalDate>): List<PortfolioCurvePoint> {
+        fun <T> series(key: String, read: (Any) -> T): List<T?>? =
+            if (isNull(key)) null else list(key) { it.unlessNull(read) }
+        val shown = dates.drop(getInt("inicio"))
+        val values = series("valor", ::money)
+        val contributed = series("aportado", ::money)
+        val prices = series("precio", ::number)
+        require(listOfNotNull(values, contributed, prices).all { it.size == shown.size }) { "serie" }
+        return shown.mapIndexed { i, date -> PortfolioCurvePoint(date, values?.get(i), contributed?.get(i), prices?.get(i)) }
+    }
 
     private inline fun <T> JSONObject.block(read: JSONObject.() -> T): T? = runCatching { read() }.getOrNull()
 

@@ -96,16 +96,4 @@
     <string name="cartera_delete_movement_message">La operación desaparecerá de las inversiones y del saldo de la cuenta.</string>
     <string name="cartera_investments_rumbo">Inversiones</string>
     <string name="cartera_history_partial">El histórico no incluye las inversiones porque el escritorio aún no ha publicado su serie.</string>
-    <string name="rumbo_panel_title">Panel completo</string>
-    <string name="rumbo_panel_open">Ver panel completo</string>
-    <string name="rumbo_panel_no_configuration">Conecta la sincronización para ver el panel.</string>
-    <string name="rumbo_panel_open_sync">Ir a Sincronización</string>
-    <string name="rumbo_panel_not_published">Abre Mi Patrimonio en el escritorio con la nube activa para publicar el panel.</string>
-    <string name="rumbo_panel_unavailable">No se ha podido cargar el panel.</string>
-    <string name="rumbo_panel_retry">Reintentar</string>
-    <string name="rumbo_panel_reload">Recargar panel</string>
-    <string name="rumbo_panel_updated">Actualizado en el escritorio: %1$s</string>
-    <string name="rumbo_panel_offline">Sin conexión. Se muestra la copia guardada.</string>
-    <string name="rumbo_panel_hidden_warning">Los importes están ocultos en la app. El panel contiene información financiera sin ocultar.</string>
-    <string name="rumbo_panel_show">Mostrar panel</string>
 </resources>

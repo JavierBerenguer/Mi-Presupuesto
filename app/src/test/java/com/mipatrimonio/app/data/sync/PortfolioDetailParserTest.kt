@@ -149,6 +149,46 @@ class PortfolioDetailParserTest {
         assertNull(requireNotNull(parsed.allocation).rows.first().deviationPoints)
     }
 
+    @Test
+    fun `lee la ficha de cada producto`() {
+        val root = approvedSummary()
+        val published = root.getJSONObject("detalle").getJSONObject("fichas")
+        val first = published.getJSONArray("productos").getJSONObject(0)
+        first.put("dentro", JSONObject("""{"fecha":"2026-10-01","fuente":"Gestora","empresas":1400,"principales":[["Uno",4.25]]}"""))
+        first.put("alquiler", JSONObject("""{"cobrado":120,"gastos":20,"cobrado12":60.5,"gastos12":10}"""))
+        val summary = parse(root)
+        val profiles = requireNotNull(summary.detail?.profiles)
+
+        assertEquals(published.getJSONArray("productos").length(), profiles.size)
+        val profile = profiles.getValue(first.getString("id"))
+        val curve = first.getJSONObject("serie")
+        assertEquals(curve.getJSONArray("valor").length(), profile.curve.size)
+        assertEquals(LocalDate.parse(published.getJSONArray("fechas").getString(curve.getInt("inicio"))), profile.curve.first().date)
+        assertEquals(summary.products.first { it.id == first.getString("id") }.valueMinor, profile.curve.last().valueMinor)
+        assertEquals(first.minor("realizado"), profile.realizedMinor)
+        assertEquals("Entidad", profile.facts.first().first)
+        assertEquals("0.0587".toBigDecimal(), profile.windows[PriceWindow.MONTH])
+        assertNull(profile.windows[PriceWindow.YEAR])
+        assertEquals(PortfolioRent(12_000L, 2_000L, 6_050L, 1_000L), profile.rent)
+        assertEquals(
+            PortfolioInside(LocalDate.parse("2026-10-01"), "Gestora", 1400, listOf(ExposureHolding("Uno", "4.25".toBigDecimal()))),
+            profile.inside,
+        )
+    }
+
+    @Test
+    fun `una ficha incorrecta se omite y las demas quedan`() {
+        val root = approvedSummary()
+        val original = requireNotNull(parse(root).detail?.profiles)
+        val products = root.getJSONObject("detalle").getJSONObject("fichas").getJSONArray("productos")
+        val broken = products.getJSONObject(0)
+        broken.getJSONObject("serie").getJSONArray("valor").put(1)
+
+        assertEquals(original - broken.getString("id"), parse(root).detail?.profiles)
+        root.getJSONObject("detalle").remove("fichas")
+        assertNull(parse(root).detail?.profiles)
+    }
+
     private fun JSONObject.minor(key: String) =
         MoneyMath.toMinor(get(key).toString().toBigDecimal(), Currencies.EUR)
 

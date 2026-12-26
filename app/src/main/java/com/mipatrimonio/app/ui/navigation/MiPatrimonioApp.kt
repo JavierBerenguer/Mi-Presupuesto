@@ -42,7 +42,8 @@ import com.mipatrimonio.app.ui.wealth.MonthScreen
 import com.mipatrimonio.app.ui.wealth.MilestonesScreen
 import com.mipatrimonio.app.ui.portfolio.PortfolioScreen
 import com.mipatrimonio.app.ui.portfolio.ProductDetailScreen
-import com.mipatrimonio.app.ui.portfolio.RumboPanelScreen
+import com.mipatrimonio.app.ui.portfolio.OperationsScreen
+import com.mipatrimonio.app.ui.portfolio.PerformanceScreen
 import com.mipatrimonio.app.ui.movements.EntryFormScreen
 import com.mipatrimonio.app.ui.movements.MovementsScreen
 import com.mipatrimonio.app.ui.common.appViewModel
@@ -67,7 +68,9 @@ import com.mipatrimonio.app.ui.sync.SyncScreen
 import java.time.YearMonth
 import kotlinx.coroutines.launch
 
+// Android puede restaurar una pila guardada por una versión que aún tenía estas pantallas.
 private const val LEGACY_MORE_ROUTE = "mas"
+internal const val LEGACY_PANEL_ROUTE = "cartera/panel-rumbo"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +106,7 @@ fun MiPatrimonioApp(
                 launchSingleTop = true
             }
         }
+        if (route == LEGACY_PANEL_ROUTE) navController.leaveLegacyPanel()
         if (entry != null) drawerState.close()
     }
     AppMenu(
@@ -157,7 +161,15 @@ fun MiPatrimonioApp(
     }
 }
 
-private fun NavHostController.navigateMain(destination: Destino) {
+/** Sin guardar ni recuperar la pila: el panel se abría desde Cartera y volvería a quedar encima. */
+internal fun NavHostController.leaveLegacyPanel() {
+    navigate(Destino.Cartera.ruta) {
+        popUpTo(Destino.rutaInicial)
+        launchSingleTop = true
+    }
+}
+
+internal fun NavHostController.navigateMain(destination: Destino) {
     navigate(destination.ruta) {
         popUpTo(Destino.rutaInicial) { saveState = true }
         launchSingleTop = true
@@ -194,7 +206,6 @@ private fun titleFor(route: String): Int = when {
     route == Rutas.RECURRENTE -> R.string.recurring_edit
     route == Rutas.SINCRONIZACION -> R.string.sync_title
     route == Rutas.PRODUCTO_CARTERA -> R.string.cartera_products
-    route == Rutas.PANEL_RUMBO -> R.string.rumbo_panel_title
     else -> R.string.app_name
 }
 
@@ -251,13 +262,24 @@ private fun AppNavHost(
             PortfolioScreen(
                 onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
                 onOpenProduct = { navController.navigate(Rutas.productoCartera(it)) },
-                onOpenRumboPanel = { navController.navigate(Rutas.PANEL_RUMBO) },
                 onImportTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) },
                 onImportNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) },
             )
         }
-        // Android puede restaurar una pila anterior a la retirada de «Más».
+        composable(Destino.Operaciones.ruta) {
+            OperationsScreen(
+                onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
+                onOpenInvestment = navController::openInvestment,
+            )
+        }
+        composable(Destino.Rendimiento.ruta) {
+            PerformanceScreen(
+                onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
+                onOpenPortfolio = { navController.navigateMain(Destino.Cartera) },
+            )
+        }
         composable(LEGACY_MORE_ROUTE) {}
+        composable(LEGACY_PANEL_ROUTE) {}
         composable(Rutas.AJUSTES) {
             SettingsScreen(onNavigate = { navController.navigate(it) })
         }
@@ -354,9 +376,6 @@ private fun AppNavHost(
         composable(Rutas.SINCRONIZACION) { SyncScreen() }
         composable(Rutas.PRODUCTO_CARTERA, idArg) { entry ->
             ProductDetailScreen(entry.arguments?.getString("id").orEmpty())
-        }
-        composable(Rutas.PANEL_RUMBO) {
-            RumboPanelScreen(onOpenSync = { navController.navigate(Rutas.SINCRONIZACION) })
         }
     }
 }

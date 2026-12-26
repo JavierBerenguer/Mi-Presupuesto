@@ -45,6 +45,7 @@ import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.MoneyText
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.signedMoney
 import com.mipatrimonio.app.ui.components.VariationBadge
 import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.common.appViewModel
@@ -71,10 +72,11 @@ fun ProductDetailScreen(
         EmptyState(Icons.Filled.Add, stringResource(R.string.cartera_product_not_found))
         return
     }
-    val movements = state.movements.filter { it.productoId == productId }
+    val movements = state.movements.filter { it.productoId == productId || it.destinoId == productId }
     val productType = state.products.firstOrNull { it.id == productId }?.tipo ?: product.type
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
+    val profile = state.summary?.detail?.profiles?.get(productId)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
@@ -91,8 +93,8 @@ fun ProductDetailScreen(
                     ))
                 }
                 SectionCard {
-                    DetailRow(stringResource(R.string.cartera_units), hiddenAmount ?: formatDecimal(product.units, 8))
-                    DetailRow(stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
+                    DetailRow(profile?.unitsLabel ?: stringResource(R.string.cartera_units), hiddenAmount ?: formatDecimal(product.units, 8))
+                    DetailRow(profile?.priceLabel ?: stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
                         val formatted = hiddenAmount ?: MoneyMath.format(price, "EUR")
                         state.summary?.localMarketDates?.get(product.id)?.let { date ->
                             stringResource(R.string.cartera_price_on, formatted, formatDate(date))
@@ -108,12 +110,19 @@ fun ProductDetailScreen(
                     )
                     DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
+            }
+            profile?.let { shown ->
+                item { ProfileCurveCard(product, shown, state.hideAmounts) }
+                if (hasInside(product, shown)) item { ProfileInsideCard(product, shown) }
+                item { ProfileFactsCard(product, shown, state.hideAmounts) }
+            }
+            item {
                 Text(stringResource(R.string.cartera_movements), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
             }
             if (movements.isEmpty()) item { Text(stringResource(R.string.cartera_no_movements)) }
             items(movements, key = SyncMovimientoEntity::id) { movement ->
                 MovementRow(
-                    movement, productType, state.accounts, hiddenAmount,
+                    movement, productType, state.accounts, hiddenAmount, incoming = movement.destinoId == productId,
                     onEdit = { editing = movement }, onDelete = { deleting = movement },
                 )
             }
@@ -149,7 +158,7 @@ fun ProductDetailScreen(
         )
     }
 }
-@Composable private fun DetailRow(label: String, value: String) {
+@Composable internal fun DetailRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f))
         Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
@@ -162,6 +171,7 @@ private fun MovementRow(
     productType: String,
     accounts: List<Account>,
     hiddenAmount: String?,
+    incoming: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -176,7 +186,9 @@ private fun MovementRow(
             if (hiddenAmount == null) MoneyText(movement.importeMinor, "EUR")
             else Text(hiddenAmount)
         }
-        val units = hiddenAmount ?: movement.unidades.toBigDecimalOrNull()?.let(MoneyMath::formatQuantity) ?: movement.unidades
+        // En un traspaso, el producto de destino recibe sus propias unidades.
+        val moved = if (incoming) movement.unidadesDestino ?: movement.unidades else movement.unidades
+        val units = hiddenAmount ?: moved.toBigDecimalOrNull()?.let(MoneyMath::formatQuantity) ?: moved
         Text(
             stringResource(R.string.cartera_movement_metadata, units, account?.name ?: stringResource(R.string.cartera_no_account), movement.origen),
             style = MaterialTheme.typography.bodySmall,

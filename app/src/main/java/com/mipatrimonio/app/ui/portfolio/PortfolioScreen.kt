@@ -38,8 +38,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DonutLarge
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material3.AlertDialog
@@ -51,7 +49,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -73,7 +70,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,6 +102,8 @@ import com.mipatrimonio.app.ui.common.dayLabel
 import com.mipatrimonio.app.ui.components.MainAmount
 import com.mipatrimonio.app.ui.components.RoundHeaderButton
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.Disclosure
+import com.mipatrimonio.app.ui.components.signedMoney
 import com.mipatrimonio.app.ui.components.SegmentedControl
 import com.mipatrimonio.app.ui.components.VariationBadge
 import com.mipatrimonio.app.ui.components.VariationText
@@ -142,7 +140,6 @@ fun formatDesktopTime(raw: String?): String {
 fun PortfolioScreen(
     onConnect: () -> Unit,
     onOpenProduct: (String) -> Unit,
-    onOpenRumboPanel: () -> Unit,
     onImportTradeRepublic: () -> Unit,
     onImportNeverless: () -> Unit,
     viewModel: PortfolioViewModel = appViewModel { c ->
@@ -159,7 +156,7 @@ fun PortfolioScreen(
         }
     }
     PortfolioContent(
-        state, onConnect, onOpenProduct, onOpenRumboPanel, viewModel::refresh, viewModel::selectPeriod,
+        state, onConnect, onOpenProduct, viewModel::refresh, viewModel::selectPeriod,
         onBuy = { buying = true },
         onSelectPortfolio = viewModel::selectPortfolio,
         onGroupSmall = viewModel::setGroupSmallExposures,
@@ -182,7 +179,6 @@ internal fun PortfolioContent(
     state: PortfolioUiState,
     onConnect: () -> Unit,
     onOpenProduct: (String) -> Unit,
-    onOpenRumboPanel: () -> Unit,
     onRefresh: () -> Unit,
     onSelectPeriod: (PortfolioPeriod) -> Unit,
     onBuy: () -> Unit,
@@ -203,11 +199,11 @@ internal fun PortfolioContent(
             )
             PortfolioStatus.NO_SUMMARY -> EmptyState(
                 Icons.Filled.ShowChart, stringResource(R.string.cartera_no_summary),
-                actionLabel = stringResource(R.string.rumbo_panel_open), onAction = onOpenRumboPanel,
+                actionLabel = stringResource(R.string.cartera_sync_now), onAction = onRefresh,
             )
             PortfolioStatus.ERROR -> EmptyState(
                 Icons.Filled.ShowChart, state.error?.takeUnless { state.hideAmounts } ?: stringResource(R.string.cartera_summary_error),
-                actionLabel = stringResource(R.string.rumbo_panel_open), onAction = onOpenRumboPanel,
+                actionLabel = stringResource(R.string.cartera_sync_now), onAction = onRefresh,
             )
             PortfolioStatus.READY -> state.shown?.let { summary ->
                 val colors = rememberPortfolioColors(state.summary ?: summary)
@@ -250,6 +246,10 @@ internal fun PortfolioContent(
                         }
                         item { PortfolioMetrics(summary, formatValue) }
                         item { CompositionCard(summary, colors, state.groupSmallExposures, onGroupSmall, formatValue) }
+                        val detail = state.summary?.detail
+                        detail?.allocation?.takeIf { state.portfolio == null && it.rows.isNotEmpty() }?.let { allocation ->
+                            item { AllocationCard(allocation, detail.projection?.monthlyPaceMinor, state.hideAmounts) }
+                        }
                         item {
                             SectionCard {
                                 PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport)
@@ -259,11 +259,6 @@ internal fun PortfolioContent(
                                         onOpenProduct(product.id)
                                     }
                                 }
-                            }
-                        }
-                        item {
-                            OutlinedButton(onClick = onOpenRumboPanel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
-                                Text(stringResource(R.string.rumbo_panel_open))
                             }
                         }
                         if (state.prices.catalogUnavailable) item {
@@ -508,7 +503,7 @@ private fun CompositionCard(
 }
 
 @Composable
-private fun exposureLabel(name: String): String = when (name) {
+internal fun exposureLabel(name: String): String = when (name) {
     OTHER_EXPOSURE -> stringResource(R.string.cartera_exposure_other)
     UNDETAILED_EXPOSURE -> stringResource(R.string.cartera_exposure_undetailed)
     GLOBAL_EXPOSURE -> stringResource(R.string.cartera_exposure_global)
@@ -531,32 +526,15 @@ private fun GroupSmallSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 /** Los países, regiones o sectores que el gráfico junta en «Otros». */
 @Composable
 private fun OtherExposure(group: ExposureGroup, investedMinor: Long, formatValue: (Long) -> String) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val state = stringResource(if (expanded) R.string.cartera_exposure_expanded else R.string.cartera_exposure_collapsed)
-    Column {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
-                .clickable(role = Role.Button) { expanded = !expanded }.semantics { stateDescription = state },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.cartera_exposure_inside), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
-        }
-        if (expanded) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                group.inside.forEach { item ->
-                    Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            exposureLabel(item.name),
-                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(formatValue(item.valueMinor), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            shareText(item.valueMinor, investedMinor), Modifier.widthIn(min = 56.dp),
-                            textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
+    Disclosure(stringResource(R.string.cartera_exposure_inside)) {
+        group.inside.forEach { item ->
+            Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(exposureLabel(item.name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(formatValue(item.valueMinor), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    shareText(item.valueMinor, investedMinor), Modifier.widthIn(min = 56.dp),
+                    textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
     }
@@ -700,6 +678,3 @@ internal fun signedPercent(value: BigDecimal): String = when (percentSign(value)
 }
 
 internal fun variationPercent(value: BigDecimal): String = withVariationSign(percentSign(value), signedPercent(value))
-
-internal fun signedMoney(amount: Long, currency: String): String =
-    (if (amount > 0) "+" else "") + MoneyMath.format(amount, currency)
