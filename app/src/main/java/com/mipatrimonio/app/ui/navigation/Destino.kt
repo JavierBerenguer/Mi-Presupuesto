@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.ui.navigation
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
@@ -8,12 +9,17 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.domain.model.TransactionType
+import java.time.YearMonth
 
-enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: ImageVector) {
-    Inicio("inicio", R.string.nav_inicio, MenuIcons.inicio),
-    Movimientos("movimientos", R.string.nav_movimientos, MenuIcons.apuntes),
-    Presupuesto("presupuestos", R.string.nav_presupuesto, MenuIcons.presupuestos),
-    Cartera("inversiones", R.string.nav_cartera, MenuIcons.cartera),
+enum class Area { Inicio, DiaADia, Inversiones }
+
+enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: ImageVector, val area: Area) {
+    Inicio("inicio", R.string.nav_inicio, MenuIcons.inicio, Area.Inicio),
+    Movimientos("movimientos", R.string.nav_movimientos, MenuIcons.apuntes, Area.DiaADia),
+    Categorias("categorias", R.string.nav_categorias, MenuIcons.categorias, Area.DiaADia),
+    Presupuesto("presupuestos", R.string.nav_presupuesto, MenuIcons.presupuestos, Area.DiaADia),
+    Cartera("inversiones", R.string.nav_cartera, MenuIcons.cartera, Area.Inversiones),
     ;
 
     companion object {
@@ -22,11 +28,17 @@ enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: Imag
     }
 }
 
+internal fun destinosCentrales(area: Area): List<Destino> = when (area) {
+    Area.Inicio, Area.Inversiones -> listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
+    Area.DiaADia -> listOf(Destino.Movimientos, Destino.Categorias, Destino.Presupuesto)
+}
+
 /** Rutas secundarias (con flecha atrás y sin barra inferior). */
 object Rutas {
     const val NUEVO = "nuevo"
     const val CUENTAS = "cuentas"
-    const val CATEGORIAS = "categorias"
+    const val CATEGORIAS_GESTION = "categorias/gestion"
+    const val CATEGORIA = "categorias/{id}?mes={mes}&tipo={tipo}"
     const val NOTIFICACIONES = "notificaciones"
     const val PROVEEDORES = "proveedores-de-datos"
     const val PROPUESTAS = "propuestas"
@@ -49,6 +61,8 @@ object Rutas {
     const val PANEL_RUMBO = "cartera/panel-rumbo"
 
     fun apunte(id: String?) = "apunte/${id ?: NUEVO}"
+    fun categoria(id: String, mes: YearMonth, tipo: TransactionType) =
+        "categorias/${Uri.encode(id)}?mes=$mes&tipo=${tipo.name}"
     fun recurrente(id: String?) = "orden-permanente/${id ?: NUEVO}"
     fun ensenarNotificacion(id: String) = "automatizacion-notificaciones/ensenar/$id"
     fun configurarRegla(id: String) = "automatizacion-notificaciones/regla/$id"

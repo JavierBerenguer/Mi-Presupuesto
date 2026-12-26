@@ -80,6 +80,7 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.navigation.MenuIcons
+import com.mipatrimonio.app.ui.navigation.destinosCentrales
 import com.mipatrimonio.app.ui.theme.LargeAmountStyle
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.theme.extras
@@ -407,7 +408,7 @@ fun BottomNavBar(
                 .selectableGroup()
                 .drawBehind { drawLine(borderColor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) },
         ) {
-            (Destino.principales + listOf(null)).forEach { destination ->
+            (listOf(Destino.Inicio) + destinosCentrales(selected.area) + listOf(null)).forEach { destination ->
                 val isSelected = if (destination == null) menuOpen else !menuOpen && destination == selected
                 val color = if (isSelected) activeColor else inactiveColor
                 val action = if (destination == null) {

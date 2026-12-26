@@ -464,7 +464,7 @@ private fun CategoryDeleteDialog(
 }
 
 @Composable
-private fun CategoryFormDialog(
+internal fun CategoryFormDialog(
     category: Category?,
     categories: List<Category>,
     error: CategoryFormError?,

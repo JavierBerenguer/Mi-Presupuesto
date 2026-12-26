@@ -935,17 +935,10 @@ private fun movementPresentation(
     is MovementItem.Tx -> {
         val tx = item.transaction
         val displayed = item.displayedTransaction
-        val category = tx.categoryId?.let(categories::get)
-        val parent = category?.parentId?.let(categories::get)
-        val categoryLabel = when {
-            category == null -> stringResource(R.string.mov_no_category)
-            parent == null -> category.name
-            else -> stringResource(R.string.mov_subcategory_label, category.name, parent.name)
-        }
+        val categoryLabel = movementCategoryLabel(tx, categories)
         val account = accounts[tx.accountId]?.name ?: stringResource(R.string.mov_unknown_account)
-        val title = tx.description.ifBlank { tx.merchant.ifBlank { categoryLabel } }
         MovementPresentation(
-            title, stringResource(R.string.mov_row_metadata, categoryLabel, account),
+            movementEntryTitle(tx, categoryLabel), stringResource(R.string.mov_row_metadata, categoryLabel, account),
             displayed.currency,
             when {
                 displayed.amountMinor == 0L -> AmountKind.NEUTRAL
@@ -982,13 +975,31 @@ private fun movementPresentation(
             )
         }
         MovementPresentation(
-            stringResource(R.string.mov_investment_title, investmentMovementTitle(item.movement.tipo, item.productType), item.productName),
+            investmentEntryTitle(item.movement.tipo, item.productType, item.productName),
             breakdown?.let { stringResource(R.string.mov_investment_account_breakdown, account, it) } ?: account,
             "EUR", AmountKind.NEUTRAL, false,
             stringResource(if (item.effectMinor >= 0L) R.string.mov_positive_amount else R.string.mov_negative_amount, amount),
         )
     }
 }
+
+@Composable
+internal fun movementCategoryLabel(transaction: Transaction, categories: Map<String, Category>): String {
+    val category = transaction.categoryId?.let(categories::get)
+    val parent = category?.parentId?.let(categories::get)
+    return when {
+        category == null -> stringResource(R.string.mov_no_category)
+        parent == null -> category.name
+        else -> stringResource(R.string.mov_subcategory_label, category.name, parent.name)
+    }
+}
+
+internal fun movementEntryTitle(transaction: Transaction, categoryLabel: String): String =
+    transaction.description.ifBlank { transaction.merchant.ifBlank { categoryLabel } }
+
+@Composable
+internal fun investmentEntryTitle(movementType: String, productType: String?, productName: String): String =
+    stringResource(R.string.mov_investment_title, investmentMovementTitle(movementType, productType), productName)
 
 @Composable
 internal fun investmentMovementTitle(movementType: String, productType: String?): String =

@@ -204,7 +204,7 @@ internal fun BudgetList(
 }
 
 @Composable
-private fun MonthPicker(month: YearMonth, previous: () -> Unit, next: () -> Unit) {
+internal fun MonthPicker(month: YearMonth, previous: () -> Unit, next: () -> Unit) {
     val locale = Locale.forLanguageTag("es-ES")
     val label = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
         .replaceFirstChar { it.titlecase(locale) }

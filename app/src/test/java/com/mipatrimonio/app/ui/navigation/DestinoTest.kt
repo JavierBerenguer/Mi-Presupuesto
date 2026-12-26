@@ -2,21 +2,49 @@ package com.mipatrimonio.app.ui.navigation
 
 import com.mipatrimonio.app.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DestinoTest {
     @Test
-    fun `hay cuatro destinos principales en el orden acordado`() {
+    fun `categorias forma parte de los cinco destinos principales`() {
         assertEquals(
             listOf(
                 Destino.Inicio,
                 Destino.Movimientos,
+                Destino.Categorias,
                 Destino.Presupuesto,
                 Destino.Cartera,
             ),
             Destino.principales,
         )
+    }
+
+    @Test
+    fun `los tres destinos centrales corresponden al area de la pantalla`() {
+        val generales = listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
+        val diarios = listOf(Destino.Movimientos, Destino.Categorias, Destino.Presupuesto)
+        val expected = mapOf(
+            Destino.Inicio to generales,
+            Destino.Movimientos to diarios,
+            Destino.Categorias to diarios,
+            Destino.Presupuesto to diarios,
+            Destino.Cartera to generales,
+        )
+        assertEquals(expected, Destino.entries.associateWith { destinosCentrales(it.area) })
+    }
+
+    @Test
+    fun `el deslizamiento solo se habilita en las entradas del menu`() {
+        Destino.entries.forEach { assertTrue(isMenuRoute(it.ruta)) }
+        assertTrue(isMenuRoute(Rutas.CUENTAS))
+        assertTrue(isMenuRoute(Rutas.PANEL_RUMBO))
+        assertFalse(isMenuRoute(Rutas.APUNTE))
+        assertFalse(isMenuRoute(Rutas.CATEGORIA))
+        assertFalse(isMenuRoute(Rutas.CATEGORIAS_GESTION))
+        assertFalse(isMenuRoute(null))
     }
 
     @Test

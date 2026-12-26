@@ -7,6 +7,7 @@
     <string name="menu_budgets">Presupuestos</string>
     <string name="menu_portfolio">Cartera</string>
     <string name="menu_general">General</string>
+    <string name="menu_edit_categories">Editar categorías</string>
     <string name="menu_sync_never">Aún sin sincronizar</string>
     <string name="menu_sync_today">Sincronizado hoy a las %1$s</string>
     <string name="menu_sync_yesterday">Sincronizado ayer a las %1$s</string>
