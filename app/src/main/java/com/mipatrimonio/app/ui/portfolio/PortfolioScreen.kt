@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +70,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -493,10 +494,11 @@ private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors, 
 @Composable
 private fun OtherExposure(group: ExposureGroup, formatValue: (Long) -> String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val state = stringResource(if (expanded) R.string.cartera_exposure_expanded else R.string.cartera_exposure_collapsed)
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
-                .toggleable(expanded, role = Role.Button) { expanded = it },
+                .clickable(role = Role.Button) { expanded = !expanded }.semantics { stateDescription = state },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.cartera_exposure_inside), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -505,7 +507,7 @@ private fun OtherExposure(group: ExposureGroup, formatValue: (Long) -> String) {
         if (expanded) {
             Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 group.inside.forEach { share ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             if (share.name == UNDETAILED_EXPOSURE) stringResource(R.string.cartera_exposure_undetailed) else share.name,
                             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,

@@ -27,6 +27,8 @@
     <string name="cartera_sector_description">Distribución del valor de las inversiones por sector.</string>
     <string name="cartera_exposure_other">Otros</string>
     <string name="cartera_exposure_inside">Qué hay en «Otros»</string>
+    <string name="cartera_exposure_expanded">Desplegado</string>
+    <string name="cartera_exposure_collapsed">Contraído</string>
     <string name="cartera_exposure_undetailed">Sin detallar</string>
     <plurals name="cartera_exposure_smaller">
         <item quantity="one">Y %1$d más, con menos del 0.05 %%</item>
