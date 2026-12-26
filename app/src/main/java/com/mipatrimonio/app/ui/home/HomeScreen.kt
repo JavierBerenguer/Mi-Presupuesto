@@ -82,6 +82,7 @@ fun HomeScreen(
     onOpenPortfolio: () -> Unit,
     onOpenSync: () -> Unit,
     onOpenAutomation: (UndefinedAutomation) -> Unit = {},
+    onOpenFund: () -> Unit = {},
     viewModel: HomeViewModel = appViewModel { c ->
         HomeViewModel(c.ledger, c.settings, c.sync, c.notifications.undefinedAutomation)
     },
@@ -93,7 +94,7 @@ fun HomeScreen(
     val refreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh) {
         HomeContent(s, categories, onOpenAccounts, onOpenPortfolio, onOpenSync, { onOpenAutomation(automation) },
-            viewModel::setHideAmounts, viewModel::selectPeriod, viewModel::selectEvolutionSeries, automation)
+            viewModel::setHideAmounts, viewModel::selectPeriod, viewModel::selectEvolutionSeries, automation, onOpenFund)
     }
 }
 
@@ -109,6 +110,7 @@ internal fun HomeContent(
     onSelectPeriod: (Period) -> Unit = {},
     onSelectSeries: (EvolutionSeries) -> Unit = {},
     automation: UndefinedAutomation = UndefinedAutomation(),
+    onOpenFund: () -> Unit = {},
 ) {
     val s = state
     if (!s.hasFinancialData) {
@@ -135,7 +137,7 @@ internal fun HomeContent(
         if (s.netWorth.excludedCurrencies.isNotEmpty()) NetWorthNotices(s.netWorth)
         if (!automation.isEmpty) UndefinedAutomationCard(automation, onOpenAutomation)
         MonthCard(s, format, hiddenAmount)
-        s.liquidityCushion?.let { LiquidityCushionCard(it, format) }
+        s.liquidityCushion?.let { LiquidityCushionCard(it, format, onOpenFund) }
         s.investments?.let { InvestmentsCard(it, format, onOpenPortfolio) }
         Text(stringResource(R.string.ini_analysis), style = MaterialTheme.typography.titleLarge)
         ExpenseDistributionCard(s, categories, format)
@@ -399,8 +401,11 @@ private fun MonthCard(state: HomeState, format: (Long) -> String, hiddenAmount: 
 }
 
 @Composable
-private fun LiquidityCushionCard(cushion: LiquidityCushion, format: (Long) -> String) {
-    SectionCard(title = stringResource(R.string.ini_liquidity_cushion)) {
+private fun LiquidityCushionCard(cushion: LiquidityCushion, format: (Long) -> String, onOpenFund: () -> Unit) {
+    SectionCard(
+        modifier = Modifier.clickable(onClick = onOpenFund),
+        title = stringResource(R.string.ini_liquidity_cushion),
+    ) {
         Text(
             cushion.coveredMonthsContinuingInvesting?.let { continuing ->
                 stringResource(

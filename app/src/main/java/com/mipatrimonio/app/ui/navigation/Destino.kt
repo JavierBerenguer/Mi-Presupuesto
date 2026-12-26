@@ -12,13 +12,16 @@ import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.TransactionType
 import java.time.YearMonth
 
-enum class Area { Inicio, DiaADia, Inversiones }
+enum class Area { Inicio, DiaADia, Patrimonio, Inversiones }
 
 enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: ImageVector, val area: Area) {
     Inicio("inicio", R.string.nav_inicio, MenuIcons.inicio, Area.Inicio),
     Movimientos("movimientos", R.string.nav_movimientos, MenuIcons.apuntes, Area.DiaADia),
     Categorias("categorias", R.string.nav_categorias, MenuIcons.categorias, Area.DiaADia),
     Presupuesto("presupuestos", R.string.nav_presupuesto, MenuIcons.presupuestos, Area.DiaADia),
+    Mes("patrimonio/mes", R.string.wealth_month, MenuIcons.mes, Area.Patrimonio),
+    Fondo("patrimonio/fondo", R.string.wealth_fund_tab, MenuIcons.fondo, Area.Patrimonio),
+    Hitos("patrimonio/hitos", R.string.wealth_milestones, MenuIcons.hitos, Area.Patrimonio),
     Cartera("inversiones", R.string.nav_cartera, MenuIcons.cartera, Area.Inversiones),
     ;
 
@@ -31,6 +34,7 @@ enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: Imag
 internal fun destinosCentrales(area: Area): List<Destino> = when (area) {
     Area.Inicio, Area.Inversiones -> listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
     Area.DiaADia -> listOf(Destino.Movimientos, Destino.Categorias, Destino.Presupuesto)
+    Area.Patrimonio -> listOf(Destino.Mes, Destino.Fondo, Destino.Hitos)
 }
 
 /** Rutas secundarias (con flecha atrás y sin barra inferior). */

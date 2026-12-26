@@ -50,20 +50,58 @@ fun SimpleBarChart(
     valueLabel: ((ChartPoint) -> String)? = null,
 ) {
     if (points.isEmpty()) return
+    DrawBarChart(
+        labels = points.map(ChartPoint::label),
+        series = listOf(ChartSeries("", points.map(ChartPoint::value), color)),
+        descriptions = points.map(describeValue),
+        modifier = modifier,
+        mean = mean,
+        highlightedIndex = highlightedIndex,
+        valueLabels = valueLabel?.let { points.map(it) },
+    )
+}
 
-    var selectedIndex by remember(points, highlightedIndex) { mutableStateOf<Int?>(null) }
+@Composable
+fun SimpleBarChart(
+    labels: List<String>,
+    series: List<ChartSeries>,
+    describeValue: (String, List<ChartPoint>) -> String,
+    modifier: Modifier = Modifier,
+) {
+    if (labels.isEmpty() || series.isEmpty() || series.any { it.values.size != labels.size }) return
+    DrawBarChart(
+        labels = labels,
+        series = series,
+        descriptions = labels.mapIndexed { index, label ->
+            describeValue(label, series.map { ChartPoint(it.name, it.values[index]) })
+        },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun DrawBarChart(
+    labels: List<String>,
+    series: List<ChartSeries>,
+    descriptions: List<String>,
+    modifier: Modifier,
+    mean: Long? = null,
+    highlightedIndex: Int? = null,
+    valueLabels: List<String>? = null,
+) {
+    val values = series.map(ChartSeries::values)
+    var selectedIndex by remember(labels, values, highlightedIndex) { mutableStateOf<Int?>(null) }
     var focused by remember { mutableStateOf(false) }
-    val descriptions = points.map(describeValue)
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
     val selectionColor = MaterialTheme.colorScheme.primaryContainer
     val focusColor = MaterialTheme.colorScheme.primary
-    val range = remember(points, mean) { SimpleBarRange(points.map(ChartPoint::value), mean) }
+    val range = remember(values, mean) { SimpleBarRange(values.flatten(), mean) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (valueLabel != null) {
+        if (valueLabels != null) {
             Row(Modifier.fillMaxWidth()) {
-                points.forEach { point ->
+                valueLabels.forEach { label ->
                     Text(
-                        valueLabel(point),
+                        label,
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall,
@@ -76,10 +114,10 @@ fun SimpleBarChart(
                 .onFocusChanged { focused = it.isFocused }
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                    val current = selectedIndex ?: highlightedIndex?.takeIf { it in points.indices } ?: 0
+                    val current = selectedIndex ?: highlightedIndex?.takeIf { it in labels.indices } ?: 0
                     selectedIndex = when (event.key) {
                         Key.DirectionLeft -> (current - 1).coerceAtLeast(0)
-                        Key.DirectionRight -> (current + 1).coerceAtMost(points.lastIndex)
+                        Key.DirectionRight -> (current + 1).coerceAtMost(labels.lastIndex)
                         Key.Enter -> current
                         else -> return@onKeyEvent false
                     }
@@ -95,34 +133,37 @@ fun SimpleBarChart(
                         }
                     }
                 }
-                .pointerInput(points) {
+                .pointerInput(labels, values, highlightedIndex) {
                     detectTapGestures { position ->
-                        selectedIndex = barIndexAt(position.x, points.size, size.width.toFloat())
+                        selectedIndex = barIndexAt(position.x, labels.size, size.width.toFloat())
                     }
                 },
         ) {
-            val slot = size.width / points.size
-            val barWidth = minOf(slot * 0.62f, 36.dp.toPx())
+            val slot = size.width / labels.size
+            val groupWidth = slot * if (series.size == 1) 0.62f else 0.86f
+            val barWidth = minOf(groupWidth / series.size, 36.dp.toPx())
             val zeroY = size.height * range.fractionFromTop(0L)
             selectedIndex?.let { index ->
                 drawRect(selectionColor, Offset(slot * index, 0f), Size(slot, size.height))
             }
             drawLine(axisColor, Offset(0f, zeroY), Offset(size.width, zeroY), strokeWidth = 1.dp.toPx())
-            points.forEachIndexed { index, point ->
-                val valueY = size.height * range.fractionFromTop(point.value)
-                val left = (index + 0.5f) * slot - barWidth / 2f
-                val width = if (index == highlightedIndex) barWidth else barWidth * 0.78f
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(left + (barWidth - width) / 2f, minOf(zeroY, valueY)),
-                    size = Size(width, kotlin.math.abs(zeroY - valueY)),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                )
-                if (index == highlightedIndex) {
-                    drawLine(
-                        color, Offset(left, size.height - 1.dp.toPx()),
-                        Offset(left + barWidth, size.height - 1.dp.toPx()), strokeWidth = 2.dp.toPx(),
+            series.forEachIndexed { seriesIndex, item ->
+                item.values.forEachIndexed { index, value ->
+                    val valueY = size.height * range.fractionFromTop(value)
+                    val left = (index + 0.5f) * slot + barWidth * (seriesIndex - series.size / 2f)
+                    val width = if (index == highlightedIndex) barWidth else barWidth * 0.78f
+                    drawRoundRect(
+                        color = item.color,
+                        topLeft = Offset(left + (barWidth - width) / 2f, minOf(zeroY, valueY)),
+                        size = Size(width, kotlin.math.abs(zeroY - valueY)),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
                     )
+                    if (index == highlightedIndex) {
+                        drawLine(
+                            item.color, Offset(left, size.height - 1.dp.toPx()),
+                            Offset(left + barWidth, size.height - 1.dp.toPx()), strokeWidth = 2.dp.toPx(),
+                        )
+                    }
                 }
             }
             mean?.let {
@@ -142,8 +183,15 @@ fun SimpleBarChart(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(points.first().label, style = MaterialTheme.typography.labelSmall)
-            if (points.size > 1) Text(points.last().label, style = MaterialTheme.typography.labelSmall)
+            Text(labels.first(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            if (labels.size > 1) {
+                Text(
+                    labels.last(),
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
         selectedIndex?.let { index ->
             Text(

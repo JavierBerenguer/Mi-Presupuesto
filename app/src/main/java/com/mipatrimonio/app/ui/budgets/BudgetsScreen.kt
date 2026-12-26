@@ -204,14 +204,20 @@ internal fun BudgetList(
 }
 
 @Composable
-internal fun MonthPicker(month: YearMonth, previous: () -> Unit, next: () -> Unit) {
+internal fun MonthPicker(
+    month: YearMonth,
+    previous: () -> Unit,
+    next: () -> Unit,
+    hasPrevious: Boolean = true,
+    hasNext: Boolean = true,
+) {
     val locale = Locale.forLanguageTag("es-ES")
     val label = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
         .replaceFirstChar { it.titlecase(locale) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RoundHeaderButton(previous) { Icon(Icons.Default.KeyboardArrowLeft, stringResource(R.string.pres_previous_month)) }
+        RoundHeaderButton(previous, enabled = hasPrevious) { Icon(Icons.Default.KeyboardArrowLeft, stringResource(R.string.pres_previous_month)) }
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        RoundHeaderButton(next) { Icon(Icons.Default.KeyboardArrowRight, stringResource(R.string.pres_next_month)) }
+        RoundHeaderButton(next, enabled = hasNext) { Icon(Icons.Default.KeyboardArrowRight, stringResource(R.string.pres_next_month)) }
     }
 }
 

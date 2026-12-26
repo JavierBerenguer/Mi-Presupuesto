@@ -1,6 +1,8 @@
 package com.mipatrimonio.app.ui.common.charts
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -23,18 +25,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -45,13 +59,14 @@ fun LineChart(
     emptyText: String,
     modifier: Modifier = Modifier,
     formatAxis: (Long) -> String = formatValue,
+    overlay: ChartSeries? = null,
+    primaryLabel: String? = null,
 ) {
-    val semanticModifier = modifier.semantics(mergeDescendants = true) {
-        contentDescription = description
-    }
     if (points.isEmpty()) {
         Box(
-            modifier = semanticModifier.fillMaxWidth().height(LINE_CHART_HEIGHT),
+            modifier = modifier.fillMaxWidth().height(LINE_CHART_HEIGHT).semantics(mergeDescendants = true) {
+                contentDescription = description
+            },
             contentAlignment = Alignment.Center,
         ) {
             Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -59,10 +74,11 @@ fun LineChart(
         return
     }
 
-    // El último valor ya está marcado; el recuadro sale al pulsar un punto.
-    var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
+    val secondSeries = overlay?.takeIf { it.values.size == points.size }
+    var selectedIndex by remember(points, secondSeries) { mutableStateOf<Int?>(null) }
+    var focused by remember { mutableStateOf(false) }
     val values = remember(points) { points.map(ChartPoint::value) }
-    val scale = remember(values) { lineScale(values) }
+    val scale = remember(values, secondSeries) { lineScale(values + secondSeries?.values.orEmpty()) }
     val lineColor = MaterialTheme.colorScheme.primary
     val guideColor = MaterialTheme.colorScheme.outlineVariant
     val zeroColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -75,36 +91,67 @@ fun LineChart(
     }
     val labelHeight = with(LocalDensity.current) { labelStyle.lineHeight.toDp() }
     val chartStart = labelWidth + 8.dp
+    val chartTop = if (secondSeries == null) LINE_TOP_PADDING else maxOf(LINE_TOP_PADDING, labelHeight / 2)
+    val axisHeight = if (secondSeries == null) AXIS_LABEL_HEIGHT else maxOf(AXIS_LABEL_HEIGHT, labelHeight)
+    val chartEnd = MARKER_OUTER_RADIUS
 
-    Box(modifier = semanticModifier.fillMaxWidth().height(LINE_CHART_HEIGHT)) {
+    fun labelsAt(index: Int): List<String> {
+        val value = formatValue(points[index].value)
+        val alternate = secondSeries?.let { "${it.name} · ${formatValue(it.values[index])}" }
+        return listOfNotNull(primaryLabel?.let { "$it · $value" } ?: value, alternate)
+    }
+
+    fun describePoint(index: Int): String =
+        (listOf(points[index].label) + labelsAt(index)).joinToString()
+
+    val select: (Int) -> Unit = { index -> selectedIndex = index }
+    val chartModifier = modifier.semantics(mergeDescendants = true) {
+        contentDescription = description
+        if (secondSeries != null) {
+            val current = selectedIndex
+            if (current != null) stateDescription = describePoint(current)
+            val targets = if (current == null) listOf(0, points.lastIndex / 2, points.lastIndex)
+                else listOf(0, current - 1, current + 1, points.lastIndex)
+            customActions = targets.distinct().filter { it in points.indices && it != current }.map { index ->
+                CustomAccessibilityAction(describePoint(index)) {
+                    select(index)
+                    true
+                }
+            }
+        }
+    }
+    val overlaySelection = if (secondSeries == null) Modifier else Modifier
+        .then(if (focused) Modifier.border(2.dp, lineColor) else Modifier)
+        .onFocusChanged { focused = it.isFocused }
+        .onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            val current = selectedIndex ?: points.lastIndex
+            val index = when (event.key) {
+                Key.DirectionLeft -> (current - 1).coerceAtLeast(0)
+                Key.DirectionRight -> (current + 1).coerceAtMost(points.lastIndex)
+                Key.Enter -> current
+                else -> return@onKeyEvent false
+            }
+            select(index)
+            true
+        }
+        .focusable()
+        .selectLinePoint(points, secondSeries, chartStart, chartEnd, select)
+
+    Box(modifier = chartModifier.fillMaxWidth().height(LINE_CHART_HEIGHT).then(overlaySelection)) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = chartStart, top = LINE_TOP_PADDING, end = MARKER_OUTER_RADIUS, bottom = AXIS_LABEL_HEIGHT)
-                .pointerInput(points) {
-                    detectTapGestures { position ->
-                        selectedIndex = nearestIndex(position.x, points.size, size.width.toFloat())
-                    }
-                }
-                .pointerInput(points) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { position ->
-                            selectedIndex = nearestIndex(position.x, points.size, size.width.toFloat())
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            selectedIndex = nearestIndex(change.position.x, points.size, size.width.toFloat())
-                            change.consume()
-                        },
-                    )
-                },
+                .padding(start = chartStart, top = chartTop, end = chartEnd, bottom = axisHeight)
+                .then(if (secondSeries == null) Modifier.selectLinePoint(points, select = select) else Modifier),
         ) {
-            val mappedPoints = linePoints(values, size.width, size.height)
+            val mappedPoints = linePoints(values, size.width, size.height, scale)
             scale.ticks.forEach { tick ->
                 val y = size.height * scale.fractionFromTop(tick)
                 drawLine(guideColor, Offset(0f, y), Offset(size.width, y), strokeWidth = GUIDE_STROKE.toPx())
             }
 
-            val zeroY = zeroAxisY(values, size.height)
+            val zeroY = zeroAxisY(values, size.height, scale)
             if (0L in scale.ticks) {
                 drawLine(zeroColor, Offset(0f, zeroY), Offset(size.width, zeroY), strokeWidth = ZERO_STROKE.toPx())
             }
@@ -121,6 +168,23 @@ fun LineChart(
             )
             drawPath(linePath, lineColor, style = Stroke(width = LINE_STROKE.toPx()))
 
+            secondSeries?.let { series ->
+                val mappedOverlay = linePoints(series.values, size.width, size.height, scale)
+                drawPath(
+                    smoothPath(mappedOverlay),
+                    series.color,
+                    style = Stroke(
+                        width = LINE_STROKE.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                    ),
+                )
+                selectedIndex?.let { index ->
+                    val marker = mappedOverlay[index]
+                    drawCircle(markerOuterColor, radius = MARKER_OUTER_RADIUS.toPx(), center = Offset(marker.x, marker.y))
+                    drawCircle(series.color, radius = MARKER_INNER_RADIUS.toPx(), center = Offset(marker.x, marker.y))
+                }
+            }
+
             val last = mappedPoints.last()
             drawCircle(markerOuterColor, radius = MARKER_OUTER_RADIUS.toPx(), center = Offset(last.x, last.y))
             drawCircle(lineColor, radius = MARKER_INNER_RADIUS.toPx(), center = Offset(last.x, last.y))
@@ -130,12 +194,12 @@ fun LineChart(
             }
         }
 
-        val chartHeight = LINE_CHART_HEIGHT - LINE_TOP_PADDING - AXIS_LABEL_HEIGHT
+        val chartHeight = LINE_CHART_HEIGHT - chartTop - axisHeight
         scale.ticks.forEachIndexed { index, tick ->
             Text(
                 guideLabels[index],
                 modifier = Modifier.align(Alignment.TopStart).width(labelWidth)
-                    .offset(y = LINE_TOP_PADDING + chartHeight * scale.fractionFromTop(tick) - labelHeight / 2),
+                    .offset(y = chartTop + chartHeight * scale.fractionFromTop(tick) - labelHeight / 2),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = labelStyle,
                 textAlign = TextAlign.End,
@@ -150,19 +214,46 @@ fun LineChart(
                 val onStart = index > points.lastIndex / 2
                 LineTooltip(
                     label = selected.label,
-                    value = formatValue(selected.value),
+                    values = labelsAt(index),
                     modifier = Modifier.align(if (onStart) Alignment.TopStart else Alignment.TopEnd)
                         .padding(start = if (onStart) chartStart else 0.dp),
                 )
             }
         }
 
-        LineAxisLabels(points = points, modifier = Modifier.align(Alignment.BottomCenter).padding(start = chartStart))
+        LineAxisLabels(
+            points = points,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(start = chartStart),
+            height = axisHeight,
+        )
+    }
+}
+
+private fun Modifier.selectLinePoint(
+    points: List<ChartPoint>,
+    overlay: ChartSeries? = null,
+    start: Dp = 0.dp,
+    end: Dp = 0.dp,
+    select: (Int) -> Unit,
+): Modifier {
+    fun PointerInputScope.indexAt(x: Float): Int =
+        nearestIndex(x - start.toPx(), points.size, size.width - start.toPx() - end.toPx())
+
+    return this.pointerInput(points, overlay, start, end) {
+        detectTapGestures { position -> select(indexAt(position.x)) }
+    }.pointerInput(points, overlay, start, end) {
+        detectHorizontalDragGestures(
+            onDragStart = { position -> select(indexAt(position.x)) },
+            onHorizontalDrag = { change, _ ->
+                select(indexAt(change.position.x))
+                change.consume()
+            },
+        )
     }
 }
 
 @Composable
-private fun LineTooltip(label: String, value: String, modifier: Modifier = Modifier) {
+private fun LineTooltip(label: String, values: List<String>, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = TOOLTIP_ALPHA),
@@ -170,20 +261,20 @@ private fun LineTooltip(label: String, value: String, modifier: Modifier = Modif
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium)
-            Text(value, style = MaterialTheme.typography.labelLarge)
+            values.forEach { value -> Text(value, style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
 
 @Composable
-private fun LineAxisLabels(points: List<ChartPoint>, modifier: Modifier = Modifier) {
+private fun LineAxisLabels(points: List<ChartPoint>, modifier: Modifier, height: Dp) {
     val indices = when (points.size) {
         1 -> listOf(0)
         2 -> listOf(0, 1)
         else -> listOf(0, points.lastIndex / 2, points.lastIndex)
     }
     Row(
-        modifier = modifier.fillMaxWidth().height(AXIS_LABEL_HEIGHT),
+        modifier = modifier.fillMaxWidth().height(height),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom,
     ) {

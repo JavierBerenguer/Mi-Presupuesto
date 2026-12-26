@@ -372,6 +372,7 @@ internal fun withVariationSign(value: Long, text: String): String = when {
 fun RoundHeaderButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     IconButton(
@@ -379,6 +380,7 @@ fun RoundHeaderButton(
         modifier = modifier.size(48.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+        enabled = enabled,
     ) {
         content()
     }
