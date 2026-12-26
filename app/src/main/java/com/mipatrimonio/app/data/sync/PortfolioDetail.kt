@@ -193,7 +193,9 @@ data class PortfolioProfile(
     val inside: PortfolioInside?,
 )
 
-data class PortfolioRent(val last12MonthsMinor: Long, val last12MonthsCostMinor: Long)
+data class PortfolioRent(
+    val totalMinor: Long, val totalCostMinor: Long, val last12MonthsMinor: Long, val last12MonthsCostMinor: Long,
+)
 
 enum class PriceWindow(internal val key: String) {
     MONTH("1m"), THREE_MONTHS("3m"), SIX_MONTHS("6m"), YEAR_TO_DATE("ytd"), YEAR("1a")
@@ -412,7 +414,7 @@ internal object PortfolioDetailParser {
         since = nullableDate("desde"),
         realizedMinor = nullableMinor("realizado") ?: 0L,
         soldCostMinor = nullableMinor("costeVendido") ?: 0L,
-        rent = optJSONObject("alquiler")?.run { PortfolioRent(minor("cobrado12"), minor("gastos12")) },
+        rent = optJSONObject("alquiler")?.run { PortfolioRent(minor("cobrado"), minor("gastos"), minor("cobrado12"), minor("gastos12")) },
         windows = getJSONObject("ventanas").run {
             PriceWindow.entries.filter { has(it.key) }.associateWith { decimal(it.key) }
         },

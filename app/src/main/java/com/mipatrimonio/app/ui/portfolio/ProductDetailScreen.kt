@@ -72,7 +72,7 @@ fun ProductDetailScreen(
         EmptyState(Icons.Filled.Add, stringResource(R.string.cartera_product_not_found))
         return
     }
-    val movements = state.movements.filter { it.productoId == productId }
+    val movements = state.movements.filter { it.productoId == productId || it.destinoId == productId }
     val productType = state.products.firstOrNull { it.id == productId }?.tipo ?: product.type
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
@@ -122,7 +122,7 @@ fun ProductDetailScreen(
             if (movements.isEmpty()) item { Text(stringResource(R.string.cartera_no_movements)) }
             items(movements, key = SyncMovimientoEntity::id) { movement ->
                 MovementRow(
-                    movement, productType, state.accounts, hiddenAmount,
+                    movement, productType, state.accounts, hiddenAmount, incoming = movement.destinoId == productId,
                     onEdit = { editing = movement }, onDelete = { deleting = movement },
                 )
             }
@@ -171,6 +171,7 @@ private fun MovementRow(
     productType: String,
     accounts: List<Account>,
     hiddenAmount: String?,
+    incoming: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -185,7 +186,9 @@ private fun MovementRow(
             if (hiddenAmount == null) MoneyText(movement.importeMinor, "EUR")
             else Text(hiddenAmount)
         }
-        val units = hiddenAmount ?: movement.unidades.toBigDecimalOrNull()?.let(MoneyMath::formatQuantity) ?: movement.unidades
+        // En un traspaso, el producto de destino recibe sus propias unidades.
+        val moved = if (incoming) movement.unidadesDestino ?: movement.unidades else movement.unidades
+        val units = hiddenAmount ?: moved.toBigDecimalOrNull()?.let(MoneyMath::formatQuantity) ?: moved
         Text(
             stringResource(R.string.cartera_movement_metadata, units, account?.name ?: stringResource(R.string.cartera_no_account), movement.origen),
             style = MaterialTheme.typography.bodySmall,

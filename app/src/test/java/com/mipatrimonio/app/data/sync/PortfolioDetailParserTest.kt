@@ -169,7 +169,7 @@ class PortfolioDetailParserTest {
         assertEquals("Entidad", profile.facts.first().first)
         assertEquals("0.0587".toBigDecimal(), profile.windows[PriceWindow.MONTH])
         assertNull(profile.windows[PriceWindow.YEAR])
-        assertEquals(PortfolioRent(6_050L, 1_000L), profile.rent)
+        assertEquals(PortfolioRent(12_000L, 2_000L, 6_050L, 1_000L), profile.rent)
         assertEquals(
             PortfolioInside(LocalDate.parse("2026-10-01"), "Gestora", 1400, listOf(ExposureHolding("Uno", "4.25".toBigDecimal()))),
             profile.inside,

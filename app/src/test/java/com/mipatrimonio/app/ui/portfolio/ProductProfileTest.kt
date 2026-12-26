@@ -1,11 +1,15 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import com.mipatrimonio.app.data.sync.ExposureFraction
 import com.mipatrimonio.app.data.sync.PortfolioCurvePoint
+import com.mipatrimonio.app.data.sync.PortfolioExposure
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioProfile
 import com.mipatrimonio.app.domain.model.MoneyMath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -19,11 +23,12 @@ class ProductProfileTest {
     }
 
     @Test
-    fun `sin nada cobrado no hay ganancia total y sin coste no hay porcentaje`() {
+    fun `sin nada cobrado o sin saber el coste no hay ganancia total`() {
         assertNull(totalGain(product(gain = 100_00L), profile(realized = 0L)))
-        val (gain, rate) = requireNotNull(totalGain(product(gain = 1_000_00L, contributed = 0L), profile(realized = 50_00L)))
+        val (gain, rate) = requireNotNull(totalGain(product(gain = 0L, contributed = 0L), profile(realized = 50_00L, soldCost = 200_00L)))
         assertEquals(50_00L, gain)
-        assertNull(rate)
+        assertEquals(0, BigDecimal("0.25").compareTo(rate))
+        assertNull(totalGain(product(gain = 0L, contributed = 0L), profile(realized = 50_00L)))
     }
 
     @Test
@@ -34,6 +39,14 @@ class ProductProfileTest {
         assertEquals(4, curveSince(curve, PortfolioPeriod.ANIO_ACTUAL).size)
         assertEquals(5, curveSince(curve, PortfolioPeriod.TODO).size)
         assertEquals(emptyList<PortfolioCurvePoint>(), curveSince(emptyList(), PortfolioPeriod.TODO))
+    }
+
+    @Test
+    fun `sin saber lo que lleva dentro no se ensena la tarjeta`() {
+        fun with(name: String) = listOf(ExposureFraction(name, BigDecimal.ONE)).let { product(0L).copy(exposure = PortfolioExposure(it, it, it)) }
+        assertFalse(hasInside(product(0L), profile(0L)))
+        assertFalse(hasInside(with("Sin clasificar"), profile(0L)))
+        assertTrue(hasInside(with("España"), profile(0L)))
     }
 
     @Test

@@ -146,8 +146,12 @@ private fun PriceChart(curve: List<PortfolioCurvePoint>, average: BigDecimal?, h
     )
 }
 
-internal fun hasInside(product: PortfolioProduct, profile: PortfolioProfile): Boolean =
-    profile.inside != null || product.exposure?.let { it.countries.isNotEmpty() || it.sectors.isNotEmpty() } == true
+/** Lo publicado, salvo cuando solo dice que no se sabe. */
+private fun known(parts: List<ExposureFraction>?): List<ExposureFraction> =
+    parts.orEmpty().takeIf { all -> all.any { it.name != UNCLASSIFIED_EXPOSURE } }.orEmpty()
+
+internal fun hasInside(product: PortfolioProduct, profile: PortfolioProfile): Boolean = !profile.inside?.top.isNullOrEmpty() ||
+    known(product.exposure?.countries).isNotEmpty() || known(product.exposure?.sectors).isNotEmpty()
 
 @Composable
 internal fun ProfileInsideCard(product: PortfolioProduct, profile: PortfolioProfile) {
@@ -158,8 +162,8 @@ internal fun ProfileInsideCard(product: PortfolioProduct, profile: PortfolioProf
             profile.inside?.source,
         )
         if (source.isNotEmpty()) WealthNote(source.joinToString(" · "))
-        ExposureBars(R.string.prod_countries, product.exposure?.countries.orEmpty())
-        ExposureBars(R.string.prod_sectors, product.exposure?.sectors.orEmpty())
+        ExposureBars(R.string.prod_countries, known(product.exposure?.countries))
+        ExposureBars(R.string.prod_sectors, known(product.exposure?.sectors))
         val top = profile.inside?.top.orEmpty()
         if (top.isNotEmpty()) Disclosure(stringResource(R.string.prod_top)) {
             top.forEach { DetailRow(it.name, formatDecimal(it.percent) + " %") }
@@ -184,7 +188,9 @@ private fun ExposureBars(@StringRes title: Int, parts: List<ExposureFraction>) {
 private fun ExposureBar(part: ExposureFraction) {
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(exposureLabel(part.name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            // Lo publicado como «Otros» es lo que la fuente no detalla, igual que en Composición.
+            val name = if (part.name == OTHER_EXPOSURE) UNDETAILED_EXPOSURE else part.name
+            Text(exposureLabel(name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(plainPercent(part.fraction), style = MaterialTheme.typography.bodyMedium, softWrap = false)
         }
         ProgressBar(part.fraction.toFloat())
@@ -194,6 +200,8 @@ private fun ExposureBar(part: ExposureFraction) {
 /** Lo que se gana con lo que se tiene más lo ya cobrado, y su % sobre todo lo invertido; null si no se ha cobrado nada. */
 internal fun totalGain(product: PortfolioProduct, profile: PortfolioProfile): Pair<Long, BigDecimal?>? {
     if (profile.realizedMinor == 0L) return null
+    // Sin saber lo que costó ni haber vendido nada, lo cobrado no es la ganancia.
+    if (product.hasUnknownContributed && profile.soldCostMinor == 0L) return null
     val gain = (if (product.hasUnknownContributed) 0L else product.gainMinor) + profile.realizedMinor
     val invested = product.contributedMinor + profile.soldCostMinor
     val rate = if (invested <= 0L) null else BigDecimal(gain).divide(BigDecimal(invested), 6, RoundingMode.HALF_EVEN)
@@ -212,8 +220,12 @@ internal fun ProfileFactsCard(product: PortfolioProduct, profile: PortfolioProfi
         totalGain(product, profile)?.let { (gain, rate) ->
             DetailRow(stringResource(R.string.prod_total_gain), listOfNotNull(signed(gain), rate?.let(::signedPercent)).joinToString("\n"))
         }
-        profile.rent?.takeIf { it.last12MonthsMinor != 0L || it.last12MonthsCostMinor != 0L }?.let {
-            DetailRow(stringResource(R.string.prod_rent), signed(it.last12MonthsMinor - it.last12MonthsCostMinor))
+        profile.rent?.let {
+            val recent = it.last12MonthsMinor != 0L || it.last12MonthsCostMinor != 0L
+            DetailRow(
+                stringResource(if (recent) R.string.prod_rent else R.string.prod_rent_all),
+                signed(if (recent) it.last12MonthsMinor - it.last12MonthsCostMinor else it.totalMinor - it.totalCostMinor),
+            )
         }
         profile.ter?.let { DetailRow(stringResource(R.string.prod_ter), plainPercent(it)) }
         DetailRow(stringResource(R.string.prod_weight), plainPercent(product.weight, 1))

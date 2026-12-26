@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 
 // Android puede restaurar una pila guardada por una versión que aún tenía estas pantallas.
 private const val LEGACY_MORE_ROUTE = "mas"
-private const val LEGACY_PANEL_ROUTE = "cartera/panel-rumbo"
+internal const val LEGACY_PANEL_ROUTE = "cartera/panel-rumbo"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,7 +106,7 @@ fun MiPatrimonioApp(
                 launchSingleTop = true
             }
         }
-        if (route == LEGACY_PANEL_ROUTE) navController.navigateMain(Destino.Cartera)
+        if (route == LEGACY_PANEL_ROUTE) navController.leaveLegacyPanel()
         if (entry != null) drawerState.close()
     }
     AppMenu(
@@ -161,7 +161,15 @@ fun MiPatrimonioApp(
     }
 }
 
-private fun NavHostController.navigateMain(destination: Destino) {
+/** Sin guardar ni recuperar la pila: el panel se abría desde Cartera y volvería a quedar encima. */
+internal fun NavHostController.leaveLegacyPanel() {
+    navigate(Destino.Cartera.ruta) {
+        popUpTo(Destino.rutaInicial)
+        launchSingleTop = true
+    }
+}
+
+internal fun NavHostController.navigateMain(destination: Destino) {
     navigate(destination.ruta) {
         popUpTo(Destino.rutaInicial) { saveState = true }
         launchSingleTop = true

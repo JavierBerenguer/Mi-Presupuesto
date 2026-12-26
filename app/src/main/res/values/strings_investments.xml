@@ -138,5 +138,6 @@
     <string name="prod_ter">Comisión anual (TER)</string>
     <string name="prod_weight">Peso en las inversiones</string>
     <string name="prod_total_gain">Ganancia con lo vendido y cobrado</string>
+    <string name="prod_rent_all">Alquiler neto desde el principio</string>
     <string name="prod_rent">Alquiler neto, 12 meses</string>
 </resources>
