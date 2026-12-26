@@ -2,6 +2,1382 @@
   "avisos": [
     "Sin aportado: no entra en la rentabilidad de la cartera porque no tiene ninguna entrada de dinero ni aportado conocido"
   ],
+  "detalle": {
+    "anual": {
+      "anos": [
+        2026
+      ],
+      "cartera": [
+        0.2399
+      ],
+      "parcial": [
+        true
+      ],
+      "productos": [
+        {
+          "desde": [
+            "2026-01-15"
+          ],
+          "id": "30000000-0000-0000-0000-000000000001",
+          "valores": [
+            0.6197
+          ],
+          "vendido": [
+            false
+          ]
+        },
+        {
+          "desde": [
+            "2026-08-01"
+          ],
+          "id": "30000000-0000-0000-0000-000000000002",
+          "valores": [
+            0.2
+          ],
+          "vendido": [
+            false
+          ]
+        },
+        {
+          "desde": [
+            "2026-02-01"
+          ],
+          "id": "30000000-0000-0000-0000-000000000003",
+          "valores": [
+            0.032
+          ],
+          "vendido": [
+            false
+          ]
+        },
+        {
+          "desde": [
+            "2026-04-05"
+          ],
+          "id": "30000000-0000-0000-0000-000000000004",
+          "valores": [
+            0.2759
+          ],
+          "vendido": [
+            false
+          ]
+        }
+      ]
+    },
+    "aportaciones": {
+      "lista": [
+        {
+          "fecha": "2026-12-01",
+          "id": "30000000-0000-0000-0000-000000000004",
+          "importe": 35.0,
+          "valor": 41.0
+        },
+        {
+          "fecha": "2026-07-01",
+          "id": "30000000-0000-0000-0000-000000000003",
+          "importe": 500.0,
+          "valor": null
+        },
+        {
+          "fecha": "2026-04-05",
+          "id": "30000000-0000-0000-0000-000000000004",
+          "importe": 400.0,
+          "valor": 506.17
+        },
+        {
+          "fecha": "2026-03-10",
+          "id": "30000000-0000-0000-0000-000000000001",
+          "importe": 600.0,
+          "valor": 808.4
+        },
+        {
+          "fecha": "2026-02-01",
+          "id": "30000000-0000-0000-0000-000000000003",
+          "importe": 2000.0,
+          "valor": null
+        },
+        {
+          "fecha": "2026-01-15",
+          "id": "30000000-0000-0000-0000-000000000001",
+          "importe": 1000.0,
+          "valor": null
+        }
+      ],
+      "meses": [
+        "2026-01",
+        "2026-02",
+        "2026-03",
+        "2026-04",
+        "2026-07",
+        "2026-12"
+      ],
+      "productos": [
+        {
+          "id": "30000000-0000-0000-0000-000000000001",
+          "importes": [
+            1000.0,
+            0,
+            600.0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "30000000-0000-0000-0000-000000000003",
+          "importes": [
+            0,
+            2000.0,
+            0,
+            0,
+            500.0,
+            0
+          ]
+        },
+        {
+          "id": "30000000-0000-0000-0000-000000000004",
+          "importes": [
+            0,
+            0,
+            0,
+            400.0,
+            0,
+            35.0
+          ]
+        }
+      ],
+      "total": [
+        1000.0,
+        2000.0,
+        600.0,
+        400.0,
+        500.0,
+        35.0
+      ]
+    },
+    "comisiones": {
+      "anual": 3.02,
+      "base": 1833.44,
+      "lineas": [
+        {
+          "anual": 1.94,
+          "nombre": "Acción USD",
+          "ter": 0.0015,
+          "valor": 1293.44
+        },
+        {
+          "anual": 1.08,
+          "nombre": "Fondo destino",
+          "ter": 0.002,
+          "valor": 540.0
+        }
+      ],
+      "terPonderado": 0.0016
+    },
+    "dividendos": {
+      "porAno": [
+        [
+          "2026",
+          42.5
+        ]
+      ],
+      "productos": [
+        {
+          "cobros": 1,
+          "id": "30000000-0000-0000-0000-000000000001",
+          "sobreCoste": 0.0472,
+          "sobreValor": 0.0329,
+          "total": 42.5,
+          "ultimo": "2026-09-15",
+          "ultimos12": 42.5
+        }
+      ],
+      "rentabilidad": 0.0329,
+      "total": 42.5,
+      "ultimos12": 42.5
+    },
+    "fecha": "2026-12-15",
+    "fondo": {
+      "cuentas": [
+        {
+          "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+          "valor": 3300.0
+        },
+        {
+          "id": "30000000-0000-0000-0000-000000000003",
+          "valor": 2575.0
+        },
+        {
+          "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+          "valor": 1200.0
+        },
+        {
+          "id": "cuenta_app:20000000-0000-0000-0000-000000000002",
+          "valor": 799.0
+        }
+      ],
+      "liquidez": 7874.0,
+      "objetivo": {
+        "gastoMensual": null,
+        "importe": 5000.0,
+        "meses": null,
+        "modo": "importe"
+      }
+    },
+    "hitos": [
+      {
+        "fecha": "2026-12-15",
+        "importe": 5000.0
+      },
+      {
+        "fecha": null,
+        "importe": 10000.0
+      }
+    ],
+    "indexado": {
+      "referencias": [],
+      "riesgo": [
+        {
+          "cagr": 0.2532,
+          "desde": "2026-01-01",
+          "hasta": "2026-12-15",
+          "maxDD": -0.0445,
+          "nombre": "Cartera inventada",
+          "real": true,
+          "rentTotal": 0.2399,
+          "sharpe": null,
+          "vol": 0.1568
+        }
+      ],
+      "tuTir": null
+    },
+    "mes": [
+      {
+        "ahorro": 0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 1000.0,
+            "fin": 955.5,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 0,
+            "mercado": -44.5,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 869.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 1869.88,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2500.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 2500.0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": -5200.0,
+            "ventas": 0
+          }
+        ],
+        "compras": 1000.0,
+        "fin": -874.62,
+        "inicio": 0,
+        "mercado": -44.5,
+        "mes": "2026-01",
+        "nuevo": -830.12,
+        "rendimientos": 0,
+        "rentabilidad": -0.0445,
+        "ventas": 0
+      },
+      {
+        "ahorro": 2000.0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 955.5,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 955.5,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 2000.0,
+            "fin": 2003.6,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 0,
+            "mercado": 3.6,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 869.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 869.88,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2500.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2500.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 2000.0,
+            "compras": 0,
+            "fin": 0,
+            "id": "fuera_cuentas",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 2000.0,
+        "fin": 1128.98,
+        "inicio": -874.62,
+        "mercado": 3.6,
+        "mes": "2026-02",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.0012,
+        "ventas": 0
+      },
+      {
+        "ahorro": 600.0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 600.0,
+            "fin": 1628.4,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 955.5,
+            "mercado": 72.9,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2007.73,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2003.6,
+            "mercado": 4.13,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 869.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 869.88,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2500.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2500.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 600.0,
+            "compras": 0,
+            "fin": 0,
+            "id": "fuera_cuentas",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 600.0,
+        "fin": 1806.01,
+        "inicio": 1128.98,
+        "mercado": 77.03,
+        "mes": "2026-03",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.0259,
+        "ventas": 0
+      },
+      {
+        "ahorro": 400.0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1628.4,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1628.4,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2011.73,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2007.73,
+            "mercado": 4.0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 400.0,
+            "fin": 400.0,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 869.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 869.88,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2500.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2500.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 400.0,
+            "compras": 0,
+            "fin": 0,
+            "id": "fuera_cuentas",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 400.0,
+        "fin": 2210.01,
+        "inicio": 1806.01,
+        "mercado": 4.0,
+        "mes": "2026-04",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.001,
+        "ventas": 0
+      },
+      {
+        "ahorro": 0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1628.4,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1628.4,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2015.87,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2011.73,
+            "mercado": 4.14,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 400.0,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 400.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 704.61,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 0,
+            "mercado": 4.61,
+            "nuevo": 700.0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 869.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 869.88,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2500.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2500.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 0,
+        "fin": 2918.76,
+        "inicio": 2210.01,
+        "mercado": 8.75,
+        "mes": "2026-05",
+        "nuevo": 700.0,
+        "rendimientos": 0,
+        "rentabilidad": 0.001,
+        "ventas": 0
+      },
+      {
+        "ahorro": 90.0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1585.65,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1628.4,
+            "mercado": 577.25,
+            "nuevo": 0,
+            "ventas": 620.0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2019.87,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2015.87,
+            "mercado": 4.0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 400.0,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 400.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 709.21,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 704.61,
+            "mercado": 4.6,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": -310.0,
+            "compras": 0,
+            "fin": 1179.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 869.88,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 400.0,
+            "compras": 0,
+            "fin": 2900.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2500.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 0,
+        "fin": 3594.61,
+        "inicio": 2918.76,
+        "mercado": 585.85,
+        "mes": "2026-06",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.1438,
+        "ventas": 620.0
+      },
+      {
+        "ahorro": 500.0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1585.65,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1585.65,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 500.0,
+            "fin": 2529.88,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2019.87,
+            "mercado": 10.01,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 432.1,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 400.0,
+            "mercado": 32.1,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 713.97,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 709.21,
+            "mercado": 4.76,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1179.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 1179.88,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2900.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2900.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 500.0,
+            "compras": 0,
+            "fin": 0,
+            "id": "fuera_cuentas",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 500.0,
+        "fin": 4141.48,
+        "inicio": 3594.61,
+        "mercado": 46.87,
+        "mes": "2026-07",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.0102,
+        "ventas": 0
+      },
+      {
+        "ahorro": 0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1184.0,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1585.65,
+            "mercado": 48.35,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 450.0,
+            "id": "30000000-0000-0000-0000-000000000002",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2540.09,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2529.88,
+            "mercado": 10.21,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 432.1,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 432.1,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 718.73,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 713.97,
+            "mercado": 4.76,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1179.88,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 1179.88,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2900.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2900.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 0,
+        "fin": 4204.8,
+        "inicio": 4141.48,
+        "mercado": 63.32,
+        "mes": "2026-08",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.0129,
+        "ventas": 0
+      },
+      {
+        "ahorro": -21.25,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1221.76,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1184.0,
+            "mercado": 37.76,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 459.0,
+            "id": "30000000-0000-0000-0000-000000000002",
+            "inicio": 450.0,
+            "mercado": 9.0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2549.97,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2540.09,
+            "mercado": 9.88,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 432.1,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 432.1,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 723.33,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 718.73,
+            "mercado": 4.6,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": -21.25,
+            "compras": 0,
+            "fin": 1201.13,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 1179.88,
+            "mercado": 42.5,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2900.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2900.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 0,
+        "fin": 4287.29,
+        "inicio": 4204.8,
+        "mercado": 103.74,
+        "mes": "2026-09",
+        "nuevo": 0,
+        "rendimientos": 42.5,
+        "rentabilidad": 0.0215,
+        "ventas": 0
+      },
+      {
+        "ahorro": 1.12,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1221.76,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1221.76,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 459.0,
+            "id": "30000000-0000-0000-0000-000000000002",
+            "inicio": 459.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2560.18,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2549.97,
+            "mercado": 10.21,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 456.79,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 432.1,
+            "mercado": 24.69,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 728.09,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 723.33,
+            "mercado": 4.76,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 1.12,
+            "compras": 0,
+            "fin": 1200.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 1201.13,
+            "mercado": -2.25,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2900.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2900.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 0,
+        "fin": 4325.82,
+        "inicio": 4287.29,
+        "mercado": 37.41,
+        "mes": "2026-10",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.007,
+        "ventas": 0
+      },
+      {
+        "ahorro": 0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1221.76,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1221.76,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 520.0,
+            "id": "30000000-0000-0000-0000-000000000002",
+            "inicio": 459.0,
+            "mercado": 61.0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2570.06,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2560.18,
+            "mercado": 9.88,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 456.79,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 456.79,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 732.7,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 728.09,
+            "mercado": 4.61,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1200.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 1200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2900.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2900.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": -5200.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 0,
+        "fin": 4401.31,
+        "inicio": 4325.82,
+        "mercado": 75.49,
+        "mes": "2026-11",
+        "nuevo": 0,
+        "rendimientos": 0,
+        "rentabilidad": 0.0151,
+        "ventas": 0
+      },
+      {
+        "ahorro": 935.0,
+        "componentes": [
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1293.44,
+            "id": "30000000-0000-0000-0000-000000000001",
+            "inicio": 1221.76,
+            "mercado": 71.68,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 540.0,
+            "id": "30000000-0000-0000-0000-000000000002",
+            "inicio": 520.0,
+            "mercado": 20.0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 2575.0,
+            "id": "30000000-0000-0000-0000-000000000003",
+            "inicio": 2570.06,
+            "mercado": 4.94,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 35.0,
+            "fin": 547.17,
+            "id": "30000000-0000-0000-0000-000000000004",
+            "inicio": 456.79,
+            "mercado": 55.38,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 735.0,
+            "id": "30000000-0000-0000-0000-000000000005",
+            "inicio": 732.7,
+            "mercado": 2.3,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 1200.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000001",
+            "inicio": 1200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 0,
+            "compras": 0,
+            "fin": 799.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000002",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 799.0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 400.0,
+            "compras": 0,
+            "fin": 3300.0,
+            "id": "cuenta_app:20000000-0000-0000-0000-000000000003",
+            "inicio": 2900.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 500.0,
+            "compras": 0,
+            "fin": -4700.0,
+            "id": "30000000-0000-0000-0000-000000000006",
+            "inicio": -5200.0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          },
+          {
+            "ahorro": 35.0,
+            "compras": 0,
+            "fin": 0,
+            "id": "fuera_cuentas",
+            "inicio": 0,
+            "mercado": 0,
+            "nuevo": 0,
+            "ventas": 0
+          }
+        ],
+        "compras": 35.0,
+        "fin": 6289.61,
+        "inicio": 4401.31,
+        "mercado": 154.3,
+        "mes": "2026-12",
+        "nuevo": 799.0,
+        "rendimientos": 0,
+        "rentabilidad": 0.0317,
+        "ventas": 0
+      }
+    ],
+    "nombres": {
+      "30000000-0000-0000-0000-000000000001": "Acción USD",
+      "30000000-0000-0000-0000-000000000002": "Fondo destino",
+      "30000000-0000-0000-0000-000000000003": "Monetario",
+      "30000000-0000-0000-0000-000000000004": "Cripto 8d",
+      "30000000-0000-0000-0000-000000000005": "Sin aportado",
+      "30000000-0000-0000-0000-000000000006": "Deuda",
+      "cuenta_app:20000000-0000-0000-0000-000000000001": "Compartida",
+      "cuenta_app:20000000-0000-0000-0000-000000000002": "USD",
+      "cuenta_app:20000000-0000-0000-0000-000000000003": "Manual",
+      "fuera_cuentas": "Fuera de tus cuentas"
+    },
+    "patrimonio": 6289.61,
+    "proyeccion": {
+      "aportado": 4135.0,
+      "ritmoMensual": 755.83,
+      "valor": 6289.61
+    },
+    "reparto": {
+      "filas": [
+        {
+          "ahora": 16.6834,
+          "desviacion": -33.3166,
+          "estado": "rebalancear",
+          "nombre": "Renta variable",
+          "objetivo": 50.0,
+          "productos": [
+            "Acción USD",
+            "Fondo destino"
+          ],
+          "valor": 1833.44
+        },
+        {
+          "ahora": 48.2183,
+          "desviacion": 28.2183,
+          "estado": "rebalancear",
+          "nombre": "Efectivo",
+          "objetivo": 20.0,
+          "productos": [
+            "Compartida",
+            "USD",
+            "Manual"
+          ],
+          "valor": 5299.0
+        },
+        {
+          "ahora": 23.4312,
+          "desviacion": 3.4312,
+          "estado": "vigilar",
+          "nombre": "Monetario",
+          "objetivo": 20.0,
+          "productos": [
+            "Monetario"
+          ],
+          "valor": 2575.0
+        },
+        {
+          "ahora": 6.6881,
+          "desviacion": 1.6881,
+          "estado": "ok",
+          "nombre": "Otros",
+          "objetivo": 5.0,
+          "productos": [
+            "Sin aportado"
+          ],
+          "valor": 735.0
+        },
+        {
+          "ahora": 4.979,
+          "desviacion": -0.021,
+          "estado": "ok",
+          "nombre": "Criptoactivos",
+          "objetivo": 5.0,
+          "productos": [
+            "Cripto 8d"
+          ],
+          "valor": 547.17
+        }
+      ],
+      "fuera": [],
+      "por": "clase",
+      "rebalancear": 7.0,
+      "total": 10989.61,
+      "vigilar": 3.0
+    },
+    "version": 1
+  },
   "generado": "2026-12-15T00:00:00",
   "moneda": "EUR",
   "porClase": [
@@ -46,6 +1422,26 @@
       "peso": 1.305701,
       "precio": 161.68,
       "rentabilidad": 0.4372,
+      "reparto": {
+        "paises": [
+          [
+            "Estados Unidos",
+            1.0
+          ]
+        ],
+        "regiones": [
+          [
+            "Norteamérica",
+            1.0
+          ]
+        ],
+        "sectores": [
+          [
+            "Tecnología",
+            1.0
+          ]
+        ]
+      },
       "tipo": "Acción",
       "tir": 0.8776,
       "unidades": 8.0,
@@ -59,6 +1455,26 @@
       "peso": 0.545119,
       "precio": null,
       "rentabilidad": 0.8,
+      "reparto": {
+        "paises": [
+          [
+            "Global",
+            1.0
+          ]
+        ],
+        "regiones": [
+          [
+            "Otros",
+            1.0
+          ]
+        ],
+        "sectores": [
+          [
+            "Industria",
+            1.0
+          ]
+        ]
+      },
       "tipo": "Fondo de inversión",
       "tir": 0.6312,
       "unidades": 5.0,
@@ -72,6 +1488,26 @@
       "peso": 2.599408,
       "precio": null,
       "rentabilidad": 0.03,
+      "reparto": {
+        "paises": [
+          [
+            "Sin clasificar",
+            1
+          ]
+        ],
+        "regiones": [
+          [
+            "Sin clasificar",
+            1
+          ]
+        ],
+        "sectores": [
+          [
+            "Sin clasificar",
+            1
+          ]
+        ]
+      },
       "tipo": "Fondo de inversión",
       "tir": 0.0383,
       "unidades": 0,
@@ -85,6 +1521,26 @@
       "peso": 0.552357,
       "precio": 4100.0,
       "rentabilidad": 0.2579,
+      "reparto": {
+        "paises": [
+          [
+            "Global",
+            1
+          ]
+        ],
+        "regiones": [
+          [
+            "Global",
+            1
+          ]
+        ],
+        "sectores": [
+          [
+            "Criptoactivos",
+            1
+          ]
+        ]
+      },
       "tipo": "Criptomoneda",
       "tir": 0.4246,
       "unidades": 0.133457,
@@ -98,6 +1554,26 @@
       "peso": 0.741967,
       "precio": null,
       "rentabilidad": 0,
+      "reparto": {
+        "paises": [
+          [
+            "Sin clasificar",
+            1
+          ]
+        ],
+        "regiones": [
+          [
+            "Sin clasificar",
+            1
+          ]
+        ],
+        "sectores": [
+          [
+            "Sin clasificar",
+            1
+          ]
+        ]
+      },
       "tipo": "Otro",
       "tir": null,
       "unidades": 0,
@@ -810,9 +2286,406 @@
   },
   "total": {
     "aportado": 4135.0,
+    "flujos": [
+      [
+        "2026-01-15",
+        -1000.0
+      ],
+      [
+        "2026-02-01",
+        -2000.0
+      ],
+      [
+        "2026-03-10",
+        -600.0
+      ],
+      [
+        "2026-04-05",
+        -400.0
+      ],
+      [
+        "2026-06-20",
+        620.0
+      ],
+      [
+        "2026-07-01",
+        -500.0
+      ],
+      [
+        "2026-08-01",
+        -450.0
+      ],
+      [
+        "2026-08-01",
+        450.0
+      ],
+      [
+        "2026-09-15",
+        42.5
+      ],
+      [
+        "2026-10-01",
+        -2.25
+      ],
+      [
+        "2026-12-01",
+        -35.0
+      ]
+    ],
     "ganancia": 820.61,
     "realizado": 260.25,
     "rentabilidad": 0.1985,
+    "serieComparable": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      955.5,
+      2955.5,
+      2955.63,
+      2955.77,
+      2955.9,
+      2956.03,
+      2956.17,
+      2956.3,
+      2956.43,
+      2956.57,
+      2956.7,
+      2956.83,
+      2956.97,
+      2957.1,
+      2957.23,
+      2957.37,
+      2957.5,
+      2957.63,
+      2957.77,
+      2957.9,
+      2958.03,
+      2958.17,
+      2958.3,
+      2958.43,
+      2958.57,
+      2958.7,
+      2958.83,
+      2958.97,
+      2959.1,
+      2959.23,
+      2959.37,
+      2959.5,
+      2959.63,
+      2959.77,
+      2959.9,
+      2960.03,
+      2960.17,
+      2960.3,
+      3633.33,
+      3633.47,
+      3633.6,
+      3633.73,
+      3633.87,
+      3634.0,
+      3634.13,
+      3634.27,
+      3634.4,
+      3634.53,
+      3634.67,
+      3634.8,
+      3634.93,
+      3635.07,
+      3635.2,
+      3635.33,
+      3635.47,
+      3635.6,
+      3635.73,
+      3635.87,
+      3636.0,
+      3636.13,
+      3636.27,
+      3636.4,
+      3636.53,
+      3636.67,
+      4036.8,
+      4036.93,
+      4037.07,
+      4037.2,
+      4037.33,
+      4037.47,
+      4037.6,
+      4037.73,
+      4037.87,
+      4038.0,
+      4038.13,
+      4038.27,
+      4038.4,
+      4038.53,
+      4038.67,
+      4038.8,
+      4038.93,
+      4039.07,
+      4039.2,
+      4039.33,
+      4039.47,
+      4039.6,
+      4039.73,
+      4039.87,
+      4040.0,
+      4040.13,
+      4040.27,
+      4040.4,
+      4040.53,
+      4040.67,
+      4040.8,
+      4040.93,
+      4041.07,
+      4041.2,
+      4041.33,
+      4041.47,
+      4041.6,
+      4041.73,
+      4041.87,
+      4042.0,
+      4042.13,
+      4042.27,
+      4042.4,
+      4042.53,
+      4042.67,
+      4042.8,
+      4042.93,
+      4043.07,
+      4043.2,
+      4043.33,
+      4043.47,
+      4043.6,
+      4043.73,
+      4043.87,
+      4044.0,
+      4044.13,
+      4044.27,
+      4044.4,
+      4044.53,
+      4044.67,
+      4044.8,
+      4044.93,
+      4045.07,
+      4045.2,
+      4045.33,
+      4045.47,
+      4045.6,
+      4045.73,
+      4045.87,
+      4046.0,
+      4046.13,
+      4046.27,
+      4046.4,
+      4046.53,
+      4046.67,
+      4046.8,
+      4004.18,
+      4004.32,
+      4004.45,
+      4004.58,
+      4004.72,
+      4004.85,
+      4004.98,
+      4005.12,
+      4005.25,
+      4005.38,
+      4005.52,
+      4537.75,
+      4538.08,
+      4538.41,
+      4538.74,
+      4539.07,
+      4539.4,
+      4539.73,
+      4540.06,
+      4540.38,
+      4540.71,
+      4541.04,
+      4541.37,
+      4541.7,
+      4542.03,
+      4542.36,
+      4542.69,
+      4543.02,
+      4543.35,
+      4543.68,
+      4544.01,
+      4544.34,
+      4544.67,
+      4545.0,
+      4545.32,
+      4545.65,
+      4545.98,
+      4546.31,
+      4546.64,
+      4546.97,
+      4547.3,
+      4547.63,
+      4596.31,
+      4596.64,
+      4596.97,
+      4597.3,
+      4597.63,
+      4597.96,
+      4598.29,
+      4598.61,
+      4598.94,
+      4599.27,
+      4599.6,
+      4599.93,
+      4600.26,
+      4600.59,
+      4600.92,
+      4601.25,
+      4601.58,
+      4601.91,
+      4602.24,
+      4602.57,
+      4602.9,
+      4603.23,
+      4603.56,
+      4603.88,
+      4604.21,
+      4604.54,
+      4604.87,
+      4605.2,
+      4605.53,
+      4605.86,
+      4606.19,
+      4615.52,
+      4615.85,
+      4616.18,
+      4616.51,
+      4616.84,
+      4617.17,
+      4617.5,
+      4617.82,
+      4618.15,
+      4618.48,
+      4618.81,
+      4619.14,
+      4619.47,
+      4619.8,
+      4657.89,
+      4658.22,
+      4658.55,
+      4658.88,
+      4659.21,
+      4659.54,
+      4659.87,
+      4660.2,
+      4660.52,
+      4660.85,
+      4661.18,
+      4661.51,
+      4661.84,
+      4662.17,
+      4662.5,
+      4662.83,
+      4687.85,
+      4688.18,
+      4688.51,
+      4688.84,
+      4689.17,
+      4689.5,
+      4689.83,
+      4690.15,
+      4690.48,
+      4690.81,
+      4691.14,
+      4691.47,
+      4691.8,
+      4692.13,
+      4692.46,
+      4692.79,
+      4693.12,
+      4693.45,
+      4693.78,
+      4694.11,
+      4694.44,
+      4694.77,
+      4695.09,
+      4695.42,
+      4695.75,
+      4696.08,
+      4696.41,
+      4696.74,
+      4697.07,
+      4697.4,
+      4697.73,
+      4759.06,
+      4759.39,
+      4759.72,
+      4760.05,
+      4760.38,
+      4760.71,
+      4761.04,
+      4761.36,
+      4761.69,
+      4762.02,
+      4762.35,
+      4762.68,
+      4763.01,
+      4763.34,
+      4763.67,
+      4764.0,
+      4764.33,
+      4764.66,
+      4764.99,
+      4765.32,
+      4765.65,
+      4765.98,
+      4766.3,
+      4766.63,
+      4766.96,
+      4767.29,
+      4767.62,
+      4767.95,
+      4768.28,
+      4768.61,
+      4832.63,
+      4832.96,
+      4833.29,
+      4833.62,
+      4833.95,
+      4834.28,
+      4834.61,
+      4834.93,
+      4835.26,
+      4835.59,
+      4835.92,
+      4836.25,
+      4836.58,
+      4836.91,
+      4955.61
+    ],
     "tir": 0.3336,
     "valor": 990.61
   },
