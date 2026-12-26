@@ -14,7 +14,7 @@ internal val menuGroups = listOf(
     )),
     MenuGroup(R.string.menu_daily, listOf(
         MenuEntry(Destino.Movimientos.ruta, R.string.nav_movimientos, MenuIcons.apuntes),
-        MenuEntry(Rutas.CATEGORIAS, R.string.nav_categorias, MenuIcons.categorias),
+        MenuEntry(Destino.Categorias.ruta, Destino.Categorias.titulo, Destino.Categorias.icono),
         MenuEntry(Destino.Presupuesto.ruta, R.string.menu_budgets, MenuIcons.presupuestos),
         MenuEntry(Rutas.CUENTAS, R.string.nav_cuentas, MenuIcons.cuentas),
         MenuEntry(Rutas.RECURRENTES, R.string.recurring_title, MenuIcons.ordenes),
@@ -30,3 +30,6 @@ internal val menuGroups = listOf(
         MenuEntry(Rutas.AJUSTES, R.string.nav_ajustes, MenuIcons.ajustes),
     )),
 )
+
+internal fun isMenuRoute(route: String?): Boolean =
+    menuGroups.any { group -> group.entries.any { it.route == route } }

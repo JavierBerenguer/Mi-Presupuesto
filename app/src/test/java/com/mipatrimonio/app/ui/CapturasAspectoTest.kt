@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.data.importer.ImportExecutionReport
 import com.mipatrimonio.app.data.sync.ExposureFraction
 import com.mipatrimonio.app.data.sync.PortfolioComparison
@@ -56,6 +58,7 @@ import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
+import com.mipatrimonio.app.domain.calc.CategoryBreakdown
 import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import com.mipatrimonio.app.data.importer.CsvTable
 import com.mipatrimonio.app.data.importer.CsvRow
@@ -83,6 +86,9 @@ import com.mipatrimonio.app.ui.settings.buildPriceProvidersState
 import com.mipatrimonio.app.ui.budgets.BudgetList
 import com.mipatrimonio.app.ui.budgets.BudgetDetail
 import com.mipatrimonio.app.ui.budgets.BudgetsUiState
+import com.mipatrimonio.app.ui.categories.CategoriesBreakdownState
+import com.mipatrimonio.app.ui.categories.CategoryBreakdownContent
+import com.mipatrimonio.app.ui.categories.CategoryDetailContent
 import com.mipatrimonio.app.ui.importer.NeverlessImportContent
 import com.mipatrimonio.app.ui.importer.NeverlessImportUiState
 import com.mipatrimonio.app.ui.importer.TradeRepublicImportContent
@@ -156,6 +162,84 @@ class CapturasAspectoTest {
     @Test fun inicioOculto() = captureHome("Inicio_oculto", hidden = true)
     @Test fun inicioPerdidas() = captureHome("Inicio_perdidas", loss = true)
     @Test fun inicioSinInversiones() = captureHome("Inicio_sin_inversiones", withInvestments = false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h960dp-mdpi")
+    fun categoriasOscuro() = captureCategories("Categorias_oscuro")
+
+    @Test
+    @Config(qualifiers = "w390dp-h960dp-mdpi")
+    fun categoriasClaro() = captureCategories("Categorias_claro", dark = false)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1350dp-mdpi")
+    fun categoriasLetraGrande() = captureCategories("Categorias_letra_grande", fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "w390dp-h960dp-mdpi")
+    fun categoriaDetalleOscuro() {
+        val state = categoriesState()
+        val node = requireNotNull(state.breakdown.find("alimentos"))
+        capture("Categoria_detalle_oscuro", true, 1f, null, title = R.string.nav_categorias) {
+            CategoryDetailContent(state, node, TransactionType.GASTO)
+        }
+    }
+
+    private fun captureCategories(name: String, dark: Boolean = true, fontScale: Float = 1f) {
+        val state = categoriesState()
+        val opened = mutableListOf<Triple<String, YearMonth, TransactionType>>()
+        capture(
+            name, dark, fontScale, Destino.Categorias,
+            before = {
+                val toggle = compose.onNodeWithContentDescription("Mostrar subcategorías de Alimentación")
+                val row = compose.onNode(hasText("Alimentación") and hasClickAction())
+                compose.onNodeWithText("Supermercado").assertDoesNotExist()
+                toggle.performScrollTo().assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+                compose.onNodeWithText("Supermercado").assertExists()
+                compose.onNodeWithText("Sin subcategoría").assertExists()
+                compose.onNodeWithContentDescription("Ocultar subcategorías de Alimentación").assertExists()
+                assertTrue(opened.isEmpty())
+                row.assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+                assertEquals(listOf(Triple("alimentos", YearMonth.from(today), TransactionType.GASTO)), opened)
+                compose.onNodeWithText("Supermercado").assertExists()
+            },
+        ) {
+            CategoryBreakdownContent(state, {}, { id, month, type -> opened += Triple(id, month, type) })
+        }
+    }
+
+    private fun categoriesState(): CategoriesBreakdownState {
+        val categories = listOf(
+            Category("vivienda", "Vivienda", null, 0xFF80CBAE, false, icon = "home"),
+            Category("alimentos", "Alimentación", null, 0xFFDFB25C, false, icon = "shopping"),
+            Category("supermercado", "Supermercado", "alimentos", 0xFFDFB25C, false),
+            Category("restaurantes", "Restaurantes", "alimentos", 0xFFDFB25C, false),
+            Category("transporte", "Transporte", null, 0xFF969ED9, false, icon = "car"),
+            Category("hogar", "Hogar", null, 0xFFEB9B74, false, icon = "furniture"),
+            Category("ocio", "Ocio", null, 0xFF969ED9, false),
+        )
+        val expenses = listOf(
+            Triple("vivienda", 65_000L, 65_000L), Triple("supermercado", 25_270L, 27_770L),
+            Triple("restaurantes", 7_750L, 7_080L), Triple("alimentos", 1_000L, 1_000L),
+            Triple("transporte", 20_920L, 11_320L), Triple("hogar", 18_700L, 14_430L),
+        )
+        val names = categories.associate { it.id to it.name }
+        val transactions = expenses.flatMap { (id, current, previous) ->
+            listOf(
+                transaction(id, TransactionType.GASTO, current).copy(categoryId = id, description = names.getValue(id)),
+                transaction("$id-antes", TransactionType.GASTO, previous)
+                    .copy(date = today.minusMonths(1), categoryId = id, description = names.getValue(id)),
+            )
+        } + (2L..11L).map { offset ->
+            transaction("historia-$offset", TransactionType.GASTO, 20_000L + offset * 900L)
+                .copy(date = today.minusMonths(offset), categoryId = "supermercado")
+        }
+        return CategoriesBreakdownState(
+            CategoryBreakdown.calculate(transactions, categories, "EUR", YearMonth.from(today), today),
+            listOf(Account("a", "Cuenta corriente", AccountType.CORRIENTE, "EUR", 0L, false, 1L)),
+            categories, "EUR", false,
+        )
+    }
 
     @Test
     @Config(qualifiers = "w390dp-h2300dp-mdpi")

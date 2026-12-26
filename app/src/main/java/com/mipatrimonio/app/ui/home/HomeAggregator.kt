@@ -17,6 +17,7 @@ import com.mipatrimonio.app.domain.calc.NetWorthCalculator
 import com.mipatrimonio.app.domain.calc.PeriodTotals
 import com.mipatrimonio.app.domain.calc.StatsCalculator
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
+import com.mipatrimonio.app.domain.calc.prepareStatisticsTransactions
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.Budget
@@ -168,9 +169,7 @@ fun buildHomeState(
         .mapTo(hashSetOf(), Account::id)
     val includedAccountShares = accounts.filter { !it.archived && it.useInApp && it.currency == baseCurrency }
         .associate { it.id to it.shareBasisPoints }
-    val statisticsTransactions = AccountShare.weightedTransactions(
-        transactions + InvestmentStats.statTransactions(investmentCashFlows, categories), accounts,
-    )
+    val statisticsTransactions = prepareStatisticsTransactions(transactions, accounts, investmentCashFlows, categories)
     val filteredSeries = HistoryCalculator.netWorthSeries(
         baseCurrency,
         accounts,

@@ -30,7 +30,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.AutomationNavigationRequest
+import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.ui.budgets.BudgetsScreen
+import com.mipatrimonio.app.ui.categories.CategoryBreakdownScreen
+import com.mipatrimonio.app.ui.categories.CategoryDetailScreen
 import com.mipatrimonio.app.ui.components.BottomNavBar
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
 import com.mipatrimonio.app.ui.home.HomeScreen
@@ -58,6 +61,7 @@ import com.mipatrimonio.app.ui.automation.ConfigureRuleScreen
 import com.mipatrimonio.app.ui.automation.TeachStructureScreen
 import com.mipatrimonio.app.ui.automation.StructureDetailScreen
 import com.mipatrimonio.app.ui.sync.SyncScreen
+import java.time.YearMonth
 import kotlinx.coroutines.launch
 
 private const val LEGACY_MORE_ROUTE = "mas"
@@ -86,7 +90,7 @@ fun MiPatrimonioApp(
     }
     val entry = navController.currentBackStackEntryAsState().value
     val route = entry?.destination?.route
-    val destino = Destino.entries.firstOrNull { it.ruta == route }
+    val destino = Destino.principales.firstOrNull { it.ruta == route }
     val hasOwnTopBar = destino != null || route == Rutas.APUNTE || route == Rutas.ESTRUCTURA
 
     LaunchedEffect(entry) {
@@ -96,20 +100,16 @@ fun MiPatrimonioApp(
                 launchSingleTop = true
             }
         }
-        if (drawerState.isOpen || menuOpen) drawerState.close()
+        if (entry != null) drawerState.close()
     }
-    LaunchedEffect(menuOpen) {
-        // Al empezar a abrir, y sin borrar la anterior, para que la línea no desplace las entradas a la vista.
-        if (menuOpen) syncStatus = menuSyncViewModel.readStatus()
-    }
-
     AppMenu(
         drawerState = drawerState,
         currentRoute = route,
         syncStatus = syncStatus,
+        onOpening = { syncStatus = menuSyncViewModel.readStatus() },
         onNavigate = { selectedRoute ->
             if (entry != null && navController.currentBackStackEntry == entry) {
-                val main = Destino.entries.firstOrNull { it.ruta == selectedRoute }
+                val main = Destino.principales.firstOrNull { it.ruta == selectedRoute }
                 if (main != null) navController.navigateMain(main)
                 else navController.navigate(selectedRoute) { launchSingleTop = true }
             }
@@ -162,9 +162,19 @@ private fun NavHostController.navigateMain(destination: Destino) {
     }
 }
 
+private fun NavHostController.openInvestment(target: String) {
+    val route = if (target.startsWith("product:")) {
+        Rutas.productoCartera(target.removePrefix("product:"))
+    } else {
+        Rutas.apunte("investment:$target")
+    }
+    navigate(route)
+}
+
 private fun titleFor(route: String): Int = when {
     route == Rutas.CUENTAS -> R.string.nav_cuentas
-    route == Rutas.CATEGORIAS -> R.string.nav_categorias
+    route == Rutas.CATEGORIAS_GESTION -> R.string.menu_edit_categories
+    route == Rutas.CATEGORIA -> R.string.nav_categorias
     route == Rutas.NOTIFICACIONES -> R.string.notif_settings_title
     route == Rutas.PROPUESTAS -> R.string.notif_proposals_title
     route == Rutas.PROVEEDORES -> R.string.prov_title
@@ -214,13 +224,13 @@ private fun AppNavHost(
                 onNewEntry = { navController.navigate(Rutas.apunte(null)) },
                 onEditEntry = { navController.navigate(Rutas.apunte(it)) },
                 onOpenAccounts = { navController.navigate(Rutas.CUENTAS) },
-                onOpenInvestment = { target ->
-                    if (target.startsWith("product:")) {
-                        navController.navigate(Rutas.productoCartera(target.removePrefix("product:")))
-                    } else {
-                        navController.navigate(Rutas.apunte("investment:$target"))
-                    }
-                },
+                onOpenInvestment = navController::openInvestment,
+            )
+        }
+        composable(Destino.Categorias.ruta) {
+            CategoryBreakdownScreen(
+                onManage = { navController.navigate(Rutas.CATEGORIAS_GESTION) },
+                onOpenCategory = { id, month, type -> navController.navigate(Rutas.categoria(id, month, type)) },
             )
         }
         composable(Destino.Presupuesto.ruta) { BudgetsScreen() }
@@ -239,7 +249,33 @@ private fun AppNavHost(
             SettingsScreen(onNavigate = { navController.navigate(it) })
         }
         composable(Rutas.CUENTAS) { AccountsScreen() }
-        composable(Rutas.CATEGORIAS) { CategoriesScreen() }
+        composable(Rutas.CATEGORIAS_GESTION) { CategoriesScreen() }
+        composable(
+            Rutas.CATEGORIA,
+            arguments = idArg + listOf(
+                navArgument("mes") { type = NavType.StringType },
+                navArgument("tipo") { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val id = entry.arguments?.getString("id")
+            val month = entry.arguments?.getString("mes")?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+            val type = TransactionType.entries.firstOrNull { it.name == entry.arguments?.getString("tipo") }
+            if (id == null || month == null || type == null) {
+                LaunchedEffect(entry) {
+                    if (navController.currentBackStackEntry == entry) navController.popBackStack()
+                }
+            } else {
+                CategoryDetailScreen(
+                    categoryId = id,
+                    month = month,
+                    type = type,
+                    onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                    onOpenCategory = { navController.navigate(Rutas.categoria(it, month, type)) },
+                    onOpenEntry = { navController.navigate(Rutas.apunte(it)) },
+                    onOpenInvestment = navController::openInvestment,
+                )
+            }
+        }
         composable(Rutas.NOTIFICACIONES) {
             NotificationSettingsScreen(
                 onOpenDiagnostics = { navController.navigate(Rutas.DIAGNOSTICO_NOTIFICACIONES) },
@@ -297,7 +333,7 @@ private fun AppNavHost(
                 entryId = idOf(entry),
                 onDone = { navController.popBackStack() },
                 onOpenAccounts = { navController.navigate(Rutas.CUENTAS) },
-                onOpenCategories = { navController.navigate(Rutas.CATEGORIAS) },
+                onOpenCategories = { navController.navigate(Rutas.CATEGORIAS_GESTION) },
                 onConfigureMerchant = { navController.navigate(Rutas.configurarRegla(it)) },
                 onOpenProduct = { navController.navigate(Rutas.productoCartera(it)) },
             )

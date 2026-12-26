@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.ui.common.CategoryIcons
 import java.math.BigDecimal
@@ -45,6 +47,9 @@ fun DonutChart(
     modifier: Modifier = Modifier,
     showLegend: Boolean = true,
     exactShares: Boolean = false,
+    centerValue: String? = null,
+    diameter: Dp = DONUT_SIZE,
+    selectable: Boolean = true,
 ) {
     val positiveSlices = remember(slices) { slices.filter { it.valueMinor > 0L } }
     val semanticModifier = modifier.semantics(mergeDescendants = true) {
@@ -52,7 +57,7 @@ fun DonutChart(
     }
     if (positiveSlices.isEmpty()) {
         Box(
-            modifier = semanticModifier.fillMaxWidth().size(DONUT_SIZE),
+            modifier = semanticModifier.fillMaxWidth().size(diameter),
             contentAlignment = Alignment.Center,
         ) {
             Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -78,18 +83,20 @@ fun DonutChart(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(modifier = Modifier.size(DONUT_SIZE), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(diameter), contentAlignment = Alignment.Center) {
+            val tap = if (selectable) {
+                Modifier.pointerInput(positiveSlices) {
+                    detectTapGestures { position ->
+                        donutIndexAt(position, size.width.toFloat(), sweeps)?.let { selectedIndex = it }
+                    }
+                }
+            } else Modifier
             Canvas(
-                modifier = Modifier
-                    .matchParentSize()
-                    .pointerInput(positiveSlices) {
-                        detectTapGestures { position ->
-                            donutIndexAt(position, size.width.toFloat(), sweeps)?.let { selectedIndex = it }
-                        }
-                    },
+                modifier = Modifier.matchParentSize().then(tap),
             ) {
-                val strokeWidth = DONUT_STROKE.toPx()
-                val selectedExtra = SELECTED_EXTRA_STROKE.toPx()
+                val scale = size.minDimension / DONUT_SIZE.toPx()
+                val strokeWidth = DONUT_STROKE.toPx() * scale
+                val selectedExtra = SELECTED_EXTRA_STROKE.toPx() * scale
                 val diameter = size.minDimension - strokeWidth - selectedExtra
                 val arcTopLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
                 val arcSize = Size(diameter, diameter)
@@ -109,7 +116,17 @@ fun DonutChart(
                     startAngle += sweeps[index]
                 }
             }
-            Text(centerLabel, style = MaterialTheme.typography.titleMedium)
+            if (centerValue == null) {
+                Text(centerLabel, style = MaterialTheme.typography.titleMedium)
+            } else {
+                Column(Modifier.fillMaxWidth(0.7f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        centerLabel, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                    Text(centerValue, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                }
+            }
         }
 
         selectedIndex?.let { index ->
