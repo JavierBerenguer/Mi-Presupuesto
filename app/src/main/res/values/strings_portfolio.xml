@@ -26,6 +26,14 @@
     <string name="cartera_country_description">Distribución del valor de las inversiones por país.</string>
     <string name="cartera_sector_description">Distribución del valor de las inversiones por sector.</string>
     <string name="cartera_exposure_other">Otros</string>
+    <string name="cartera_exposure_inside">Qué hay en «Otros»</string>
+    <string name="cartera_exposure_expanded">Desplegado</string>
+    <string name="cartera_exposure_collapsed">Contraído</string>
+    <string name="cartera_exposure_undetailed">Sin detallar</string>
+    <plurals name="cartera_exposure_smaller">
+        <item quantity="one">Y %1$d más, con menos del 0.05 %%</item>
+        <item quantity="other">Y %1$d más, con menos del 0.05 %% cada uno</item>
+    </plurals>
     <string name="cartera_exposure_global">Global</string>
     <string name="cartera_exposure_unclassified">Sin clasificar</string>
     <string name="cartera_composition">Composición</string>

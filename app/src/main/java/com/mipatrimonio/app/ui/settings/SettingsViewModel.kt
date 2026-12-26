@@ -19,6 +19,7 @@ data class SettingsUiState(
     val baseCurrency: String = Currencies.EUR,
     val errorMessage: String? = null,
     val showLegacyPendingProposals: Boolean = false,
+    val signedIn: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -29,7 +30,7 @@ class SettingsViewModel(
     private val legacyProposals = notifications?.pendingProposals ?: flowOf(emptyList())
 
     val uiState: StateFlow<SettingsUiState> = combine(repository.settings, errorMessage, legacyProposals) { settings, error, proposals ->
-        SettingsUiState(false, settings.darkMode, settings.baseCurrency, error, proposals.isNotEmpty())
+        SettingsUiState(false, settings.darkMode, settings.baseCurrency, error, proposals.isNotEmpty(), settings.signedIn)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun setDarkMode(enabled: Boolean) = update { repository.setDarkMode(enabled) }

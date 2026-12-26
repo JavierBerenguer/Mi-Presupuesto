@@ -18,6 +18,7 @@ import com.mipatrimonio.app.domain.notifications.NotificationRecordStatus
 import com.mipatrimonio.app.testutil.awaitValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -56,6 +57,16 @@ class NotificationSettingsViewModelTest {
     fun tearDown() {
         db.close()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `el aviso de privacidad sigue a la sesion`() = runTest {
+        val session = MutableStateFlow(false)
+        val viewModel = NotificationSettingsViewModel(notifications, ledger, session)
+
+        assertFalse(viewModel.uiState.first { !it.isLoading }.signedIn)
+        session.value = true
+        viewModel.uiState.awaitValue { it.signedIn }
     }
 
     @Test

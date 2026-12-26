@@ -45,12 +45,13 @@ import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun NotificationSettingsScreen(
     onOpenDiagnostics: () -> Unit = {},
     viewModel: NotificationSettingsViewModel = appViewModel { c ->
-        NotificationSettingsViewModel(c.notifications, c.ledger)
+        NotificationSettingsViewModel(c.notifications, c.ledger, c.settings.settings.map { it.signedIn })
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -79,6 +80,7 @@ fun NotificationSettingsScreen(
     ) {
         SectionCard(title = stringResource(R.string.notif_access_title)) {
             Text(stringResource(R.string.notif_access_explanation))
+            Text(stringResource(if (state.signedIn) R.string.notif_privacy_synced else R.string.notif_privacy_local))
             Text(
                 text = stringResource(
                     if (hasAccess) R.string.notif_access_enabled else R.string.notif_access_disabled,

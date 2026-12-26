@@ -8,6 +8,7 @@ import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.domain.notifications.GenericSpanishParser
 import com.mipatrimonio.app.domain.notifications.NotificationEngine
 import com.mipatrimonio.app.testutil.SettingsStoreRule
+import com.mipatrimonio.app.testutil.awaitValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -46,5 +47,15 @@ class SettingsLegacyProposalsVisibilityTest {
         val state = viewModel.uiState.first { !it.isLoading }
 
         assertFalse(state.showLegacyPendingProposals)
+    }
+
+    @Test fun `el aviso de privacidad sigue a la sesion`() = runTest {
+        val viewModel = SettingsViewModel(settingsRule.repository)
+
+        assertFalse(viewModel.uiState.first { !it.isLoading }.signedIn)
+        settingsRule.repository.setSyncEmail("persona@ejemplo.com")
+        viewModel.uiState.awaitValue { it.signedIn }
+        settingsRule.repository.setSyncEmail(null)
+        viewModel.uiState.awaitValue { !it.isLoading && !it.signedIn }
     }
 }
