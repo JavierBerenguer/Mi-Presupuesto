@@ -8,6 +8,7 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
+import com.mipatrimonio.app.data.repository.Settings
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -79,6 +79,7 @@ data class PortfolioUiState(
     /** Nombre de la cartera elegida; nulo es «Todas». */
     val portfolio: String? = null,
     val hideAmounts: Boolean = false,
+    val groupSmallExposures: Boolean = false,
 ) {
     /** Lo que se enseña: la cartera elegida o, si no hay o ya no existe, el total. */
     val shown: PortfolioSummary? get() = summary?.portfolio(portfolio)
@@ -150,7 +151,7 @@ fun validatePurchase(
 class PortfolioViewModel(
     private val gateway: PortfolioGateway,
     ledger: LedgerRepository,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     private val today: () -> LocalDate = LocalDate::now,
     notifications: NotificationRepository? = null,
     private val files: CsvExportFileAccess? = null,
@@ -168,7 +169,7 @@ class PortfolioViewModel(
             PortfolioLocalState(busy, error, result, selectedPeriod, selectedPortfolio)
         },
         notifications?.records(NotificationRecordStatus.AUTOMATIZADA) ?: kotlinx.coroutines.flow.flowOf(emptyList<com.mipatrimonio.app.domain.notifications.NotificationRecord>()),
-        settings.settings.map { it.hideAmounts },
+        settings.settings,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val products = values[1] as List<SyncProductoEntity>
@@ -181,6 +182,7 @@ class PortfolioViewModel(
         val local = values[5] as PortfolioLocalState
         @Suppress("UNCHECKED_CAST")
         val notificationRecords = values[6] as List<NotificationRecord>
+        val preferences = values[7] as Settings
         val status = when {
             values[0] == null -> PortfolioStatus.NO_SESSION
             values[0] == false -> PortfolioStatus.NO_SESSION
@@ -203,7 +205,8 @@ class PortfolioViewModel(
                 buildPortfolioEvolution(it.history, local.period, date, it.comparison?.dates?.last())
             }.orEmpty(),
             portfolio = selectedPortfolio,
-            hideAmounts = values[7] as Boolean,
+            hideAmounts = preferences.hideAmounts,
+            groupSmallExposures = preferences.groupSmallExposures,
             originalNotifications = notificationRecords.mapNotNull { record ->
                 record.syncMovementId?.let { it to record.text }
             }.toMap(),
@@ -213,6 +216,10 @@ class PortfolioViewModel(
     init { viewModelScope.launch { session.value = runCatching { gateway.hasSession() }.getOrDefault(false) } }
 
     fun selectPeriod(selected: PortfolioPeriod) { period.value = selected }
+
+    fun setGroupSmallExposures(enabled: Boolean) {
+        viewModelScope.launch { settings.setGroupSmallExposures(enabled) }
+    }
 
     fun selectPortfolio(name: String?) { portfolio.value = name }
 

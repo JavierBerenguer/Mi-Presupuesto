@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -242,6 +243,22 @@ class CapturasAspectoTest {
         compose.onNodeWithContentDescription("Ver en anillo").performClick()
     }
 
+    @Test
+    @Config(qualifiers = "w390dp-h3000dp-mdpi")
+    fun inversionesTodosLosPaises() = capturePortfolio("Inversiones_todos_los_paises", exposure = true, countries = 55) {
+        compose.onNodeWithText("País").performScrollTo().performClick()
+        compose.onNodeWithText("Qué hay en «Otros»").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h3000dp-mdpi")
+    fun inversionesPaisesAgrupados() = capturePortfolio("Inversiones_paises_agrupados", dark = false, exposure = true, countries = 55) {
+        compose.onNodeWithText("País").performScrollTo().performClick()
+        compose.onNodeWithText("Agrupar menores del 1 %").performClick().assertIsOn()
+        compose.onNodeWithText("Qué hay en «Otros»").performScrollTo().performClick()
+        compose.onNodeWithText("País 55").assertExists()
+    }
+
     @Test fun inversionesReparto() = capturePortfolio("Inversiones_reparto", exposure = true) {
         compose.onNodeWithText("País").performScrollTo().performClick()
         selectReturnCurve()
@@ -440,6 +457,7 @@ class CapturasAspectoTest {
         withInvestments: Boolean = true,
         portfolio: String? = null,
         exposure: Boolean = false,
+        countries: Int = 0,
         hidden: Boolean = false,
         onSelectPortfolio: (String?) -> Unit = {},
         onImportTradeRepublic: () -> Unit = {},
@@ -447,9 +465,10 @@ class CapturasAspectoTest {
         onExport: () -> Unit = {},
         before: () -> Unit = {},
     ) {
-        val summary = if (withInvestments) summary(loss).withPortfolios().let { if (exposure) it.withExposure() else it } else null
+        val summary = if (withInvestments) summary(loss).withPortfolios().let { if (exposure) it.withExposure(countries) else it } else null
         val selection = mutableStateOf(portfolio)
         val period = mutableStateOf(PortfolioPeriod.ANIO)
+        val groupSmall = mutableStateOf(false)
         capture(name, dark, fontScale, Destino.Cartera, before) {
             val state = PortfolioUiState(
                 loading = false,
@@ -458,6 +477,7 @@ class CapturasAspectoTest {
                 period = period.value,
                 portfolio = selection.value,
                 hideAmounts = hidden,
+                groupSmallExposures = groupSmall.value,
             ).let {
                 it.copy(
                     evolution = buildPortfolioEvolution(it.shown?.history, period.value, today),
@@ -475,6 +495,7 @@ class CapturasAspectoTest {
                     selection.value = it
                     onSelectPortfolio(it)
                 },
+                onGroupSmall = { groupSmall.value = it },
                 onImportTradeRepublic = onImportTradeRepublic,
                 onImportNeverless = onImportNeverless,
                 onExport = onExport,
@@ -487,11 +508,12 @@ class CapturasAspectoTest {
         compose.onNodeWithContentDescription("Rentabilidad de tu cartera y de los índices seleccionados.").assertExists()
     }
 
-    private fun PortfolioSummary.withExposure(): PortfolioSummary {
+    private fun PortfolioSummary.withExposure(countries: Int): PortfolioSummary {
         fun parts(vararg rows: Pair<String, String>) = rows.map { ExposureFraction(it.first, BigDecimal(it.second)) }
         val world = PortfolioExposure(
             parts("Norteamérica" to "0.7", "Europa" to "0.2", "Asia" to "0.1"),
-            parts("Estados Unidos" to "0.66", "Reino Unido" to "0.12", "Japón" to "0.1", "Francia" to "0.08", "Canadá" to "0.04"),
+            if (countries == 0) parts("Estados Unidos" to "0.66", "Reino Unido" to "0.12", "Japón" to "0.1", "Francia" to "0.08", "Canadá" to "0.04")
+            else parts("Estados Unidos" to "0.45") + (2..countries).map { ExposureFraction("País $it", BigDecimal(0.08 * Math.pow(0.86, it - 2.0))) },
             parts("Tecnología" to "0.4", "Finanzas" to "0.25", "Salud" to "0.2", "Consumo discrecional" to "0.15"),
         )
         val unknown = parts("Sin clasificar" to "1").let { PortfolioExposure(it, it, it) }

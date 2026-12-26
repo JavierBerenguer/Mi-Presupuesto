@@ -152,6 +152,7 @@ class ChartMathTest {
         assertEquals(3f, visibleSide(6f), TOLERANCE)
         assertEquals(2f, visibleSide(0.1f), TOLERANCE)
         assertEquals(listOf("87.65 %", "12.35 %"), shareTexts(listOf(8_765L, 1_235L)))
+        assertEquals(listOf("99.99 %", "0.01 %", "<0.01 %", "0.00 %"), shareTexts(listOf(999_945L, 51L, 4L, 0L)))
     }
 
     private fun assertOffset(point: ChartOffset, x: Float, y: Float) {

@@ -206,9 +206,11 @@ class PortfolioSummaryParserTest {
         JSONObject(requireNotNull(javaClass.getResource("/casos_exposicion.json")).readText(Charsets.UTF_8))
 
     private fun assertAmounts(expected: Map<String, Long>, summary: PortfolioSummary, axis: ExposureAxis) {
+        // Lo que la web publica como «Otros» se enseña como «Sin detallar».
+        val named = expected.mapKeys { (name, _) -> if (name == "Otros") "Sin detallar" else name }
         val actual = aggregateExposure(summary, axis).associate { it.name to it.valueMinor }
-        assertEquals(expected.keys, actual.keys)
-        expected.forEach { (name, minor) -> assertTrue(name, kotlin.math.abs(minor - actual.getValue(name)) <= 1L) }
+        assertEquals(named.keys, actual.keys)
+        named.forEach { (name, minor) -> assertTrue(name, kotlin.math.abs(minor - actual.getValue(name)) <= 1L) }
     }
 
     private fun enrichedSummary(): JSONObject {

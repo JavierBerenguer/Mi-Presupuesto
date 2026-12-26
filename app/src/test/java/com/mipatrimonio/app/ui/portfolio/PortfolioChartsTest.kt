@@ -9,46 +9,42 @@ import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioTotal
 import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
 import java.time.LocalDate
 
 class PortfolioChartsTest {
-    @Test fun `conserva los nueve mayores y coloca las tres categorias especiales al final`() {
-        val ranked = (1..11).map { product("País $it", it * 100L) }
+    @Test fun `salen todos de mayor a menor y las categorias especiales al final`() {
+        val ranked = (1..14).map { product("País $it", it * 100L) }
         val products = ranked + listOf(
             product("Global", 10_000), product("Sin clasificar", 20_000), product("Otros", 500),
             product("Sin importe", 0), product("Negativo", -100), product("Sin reparto", 30_000).copy(exposure = null),
         )
-        val summary = PortfolioSummary(
-            "", "EUR", PortfolioTotal(0, 0, 0, BigDecimal.ZERO, null, 0),
-            emptyList(), products, emptyList(),
-        )
-        val groups = aggregateExposure(summary, ExposureAxis.COUNTRY)
-        assertEquals((11 downTo 3).map { "País $it" } + listOf("Otros", "Global", "Sin clasificar"), groups.map { it.name })
-        assertEquals(listOf(800L, 10_000L, 20_000L), groups.takeLast(3).map { it.valueMinor })
+        val groups = aggregateExposure(summaryOf(products), ExposureAxis.COUNTRY)
+        assertEquals((14 downTo 1).map { "País $it" } + listOf("Sin detallar", "Global", "Sin clasificar"), groups.map { it.name })
+        assertEquals(listOf(500L, 10_000L, 20_000L), groups.takeLast(3).map { it.valueMinor })
+        assertTrue(groups.all { it.inside.isEmpty() })
     }
 
-    /** El mismo caso que «Otros» en tests/js/composicion.test.js de la web. */
-    @Test fun `otros dice que paises agrupa y cuenta los que apenas pesan`() {
-        val countries = (1..11).map { ExposureFraction("País $it", BigDecimal(12 - it).movePointLeft(2)) } +
-            ExposureFraction("País 12", BigDecimal("0.0004")) + ExposureFraction("País 13", BigDecimal("0.0002")) +
-            ExposureFraction("Otros", BigDecimal("0.04")) + ExposureFraction("Sin clasificar", BigDecimal("0.2994"))
-        val sectors = listOf(ExposureFraction("Salud", BigDecimal("0.9")), ExposureFraction("Otros", BigDecimal("0.1")))
-        val summary = PortfolioSummary(
-            "", "EUR", PortfolioTotal(1_000_000, 0, 0, BigDecimal.ZERO, null, 0), emptyList(),
-            listOf(product("Muchos", 1_000_000).copy(exposure = PortfolioExposure(countries, countries, sectors))), emptyList(),
-        )
-        val other = aggregateExposure(summary, ExposureAxis.COUNTRY).single { it.name == "Otros" }
+    /** El mismo caso que «agrupar…» en tests/js/composicion.test.js de la web. */
+    @Test fun `agrupar junta en otros lo que pesa menos del uno por ciento`() {
+        val countries = (1..11).map { ExposureFraction("País $it", BigDecimal(13 - it).movePointLeft(2)) } +
+            ExposureFraction("País 12", BigDecimal("0.0099")) + ExposureFraction("País 13", BigDecimal("0.00002")) +
+            ExposureFraction("Otros", BigDecimal("0.04")) + ExposureFraction("Sin clasificar", BigDecimal("0.18008"))
+        val sectors = listOf(ExposureFraction("Salud", BigDecimal("0.99")), ExposureFraction("Otros", BigDecimal("0.01")))
+        val summary = summaryOf(listOf(product("Muchos", 1_000_000).copy(exposure = PortfolioExposure(countries, countries, sectors))))
+        val groups = aggregateExposure(summary, ExposureAxis.COUNTRY, groupSmall = true)
+        assertEquals((1..11).map { "País $it" } + listOf("Otros", "Sin detallar", "Sin clasificar"), groups.map { it.name })
+        val other = groups.single { it.name == "Otros" }
+        assertEquals(listOf(ExposureGroup("País 12", 9_900), ExposureGroup("País 13", 20)), other.inside)
+        assertEquals(9_920L, other.valueMinor)
+        assertEquals(aggregateExposure(summary, ExposureAxis.COUNTRY).sumOf { it.valueMinor }, groups.sumOf { it.valueMinor })
+        // Un 1 % justo se queda fuera del grupo.
         assertEquals(
-            listOf("País 10" to "2", "País 11" to "1", "Sin detallar" to "4"),
-            other.inside.map { it.name to it.percentage.stripTrailingZeros().toPlainString() },
+            listOf(ExposureGroup("Salud", 990_000), ExposureGroup("Sin detallar", 10_000)),
+            aggregateExposure(summary, ExposureAxis.SECTOR, groupSmall = true),
         )
-        assertEquals(listOf(20_000L, 10_000L, 40_000L), other.inside.map { it.valueMinor })
-        assertEquals(2, other.smaller)
-        assertEquals(70_600L, other.valueMinor)
-        // Sin nada agrupado no hay desglose, aunque el producto ya traiga su propio «Otros».
-        assertEquals(ExposureGroup("Otros", 100_000L), aggregateExposure(summary, ExposureAxis.SECTOR).last())
     }
 
     @Test fun `acumula fracciones de centimo antes de redondear`() {
@@ -90,6 +86,11 @@ class PortfolioChartsTest {
             emptyList(), emptyList(), emptyList(), comparison = comparison,
         )
     }
+
+    private fun summaryOf(products: List<PortfolioProduct>) = PortfolioSummary(
+        "", "EUR", PortfolioTotal(products.sumOf { it.valueMinor }, 0, 0, BigDecimal.ZERO, null, 0),
+        emptyList(), products, emptyList(),
+    )
 
     private fun product(name: String, value: Long): PortfolioProduct {
         val fractions = listOf(ExposureFraction(name, BigDecimal.ONE))

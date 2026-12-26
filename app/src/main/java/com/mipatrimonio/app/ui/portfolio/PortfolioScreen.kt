@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -94,7 +96,10 @@ import com.mipatrimonio.app.ui.common.charts.ChartPoint
 import com.mipatrimonio.app.ui.common.charts.DonutChart
 import com.mipatrimonio.app.ui.common.charts.DonutSlice
 import com.mipatrimonio.app.ui.common.charts.LineChart
+import com.mipatrimonio.app.ui.common.charts.TREEMAP_HEIGHT
 import com.mipatrimonio.app.ui.common.charts.TreemapChart
+import com.mipatrimonio.app.ui.common.charts.shareText
+import com.mipatrimonio.app.ui.common.charts.treemapHeight
 import com.mipatrimonio.app.ui.common.compactAmount
 import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.ui.common.dayLabel
@@ -157,6 +162,7 @@ fun PortfolioScreen(
         state, onConnect, onOpenProduct, onOpenRumboPanel, viewModel::refresh, viewModel::selectPeriod,
         onBuy = { buying = true },
         onSelectPortfolio = viewModel::selectPortfolio,
+        onGroupSmall = viewModel::setGroupSmallExposures,
         onImportTradeRepublic = onImportTradeRepublic,
         onImportNeverless = onImportNeverless,
         onExport = {
@@ -181,6 +187,7 @@ internal fun PortfolioContent(
     onSelectPeriod: (PortfolioPeriod) -> Unit,
     onBuy: () -> Unit,
     onSelectPortfolio: (String?) -> Unit,
+    onGroupSmall: (Boolean) -> Unit,
     onImportTradeRepublic: () -> Unit,
     onImportNeverless: () -> Unit,
     onExport: () -> Unit,
@@ -242,7 +249,7 @@ internal fun PortfolioContent(
                             }
                         }
                         item { PortfolioMetrics(summary, formatValue) }
-                        item { CompositionCard(summary, colors, formatValue) }
+                        item { CompositionCard(summary, colors, state.groupSmallExposures, onGroupSmall, formatValue) }
                         item {
                             SectionCard {
                                 PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport)
@@ -299,7 +306,12 @@ internal fun PortfolioContent(
 }
 
 /** Colores repartidos sobre el total, para que cada producto y cada tipo lleven el mismo en todas las carteras. */
-private class PortfolioColors(whole: PortfolioSummary, private val palette: List<Color>, private val unclassified: Color) {
+private class PortfolioColors(
+    whole: PortfolioSummary,
+    private val palette: List<Color>,
+    private val unclassified: Color,
+    private val undetailed: Color,
+) {
     private val products = whole.productsByValue().map { it.id }
     private val classes = whole.classes.map { it.name }
     fun product(id: String) = color(products.indexOf(id))
@@ -307,9 +319,10 @@ private class PortfolioColors(whole: PortfolioSummary, private val palette: List
     /** Tonos fijos para lo que no es un sitio ni un sector, como en la web. */
     fun exposure(name: String, index: Int) = when (name) {
         UNCLASSIFIED_EXPOSURE -> unclassified
+        UNDETAILED_EXPOSURE -> undetailed
         OTHER_EXPOSURE -> color(palette.lastIndex)
         GLOBAL_EXPOSURE -> color(palette.lastIndex - 1)
-        else -> color(index)
+        else -> color(index % (palette.size - 2))
     }
     private fun color(index: Int) = palette[index.coerceAtLeast(0) % palette.size]
 }
@@ -318,7 +331,8 @@ private class PortfolioColors(whole: PortfolioSummary, private val palette: List
 private fun rememberPortfolioColors(whole: PortfolioSummary): PortfolioColors {
     val palette = MaterialTheme.extras.productColors
     val unclassified = MaterialTheme.colorScheme.outline
-    return remember(whole, palette, unclassified) { PortfolioColors(whole, palette, unclassified) }
+    val undetailed = MaterialTheme.colorScheme.onSurfaceVariant
+    return remember(whole, palette, unclassified, undetailed) { PortfolioColors(whole, palette, unclassified, undetailed) }
 }
 
 @Composable
@@ -441,11 +455,17 @@ private enum class CompositionMode(
 }
 
 @Composable
-private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors, formatValue: (Long) -> String) {
+private fun CompositionCard(
+    summary: PortfolioSummary,
+    colors: PortfolioColors,
+    groupSmall: Boolean,
+    onGroupSmall: (Boolean) -> Unit,
+    formatValue: (Long) -> String,
+) {
     var asRing by rememberSaveable { mutableStateOf(false) }
     var requested by rememberSaveable { mutableStateOf(CompositionMode.PRODUCTS) }
-    val exposures = remember(summary) {
-        ExposureAxis.entries.associateWith { aggregateExposure(summary, it) }
+    val exposures = remember(summary, groupSmall) {
+        ExposureAxis.entries.associateWith { aggregateExposure(summary, it, groupSmall) }
     }
     val modes = CompositionMode.entries.filter { it.axis == null || exposures[it.axis].orEmpty().isNotEmpty() }
     val mode = requested.takeIf { it in modes } ?: CompositionMode.PRODUCTS
@@ -453,13 +473,7 @@ private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors, 
         CompositionMode.PRODUCTS -> summary.productsByValue().map { DonutSlice(it.name, it.valueMinor, colors.product(it.id)) }
         CompositionMode.TYPES -> summary.classes.map { DonutSlice(it.name, it.valueMinor, colors.type(it.name)) }
         else -> mode.axis?.let { exposures[it] }.orEmpty().mapIndexed { index, group ->
-            val label = when (group.name) {
-                OTHER_EXPOSURE -> stringResource(R.string.cartera_exposure_other)
-                GLOBAL_EXPOSURE -> stringResource(R.string.cartera_exposure_global)
-                UNCLASSIFIED_EXPOSURE -> stringResource(R.string.cartera_exposure_unclassified)
-                else -> group.name
-            }
-            DonutSlice(label, group.valueMinor, colors.exposure(group.name, index))
+            DonutSlice(exposureLabel(group.name), group.valueMinor, colors.exposure(group.name, index))
         }
     }
     val description = stringResource(mode.description)
@@ -480,19 +494,43 @@ private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors, 
             selectedIndex = modes.indexOf(mode),
             onSelected = { requested = modes[it] },
         )
-        if (asRing) DonutChart(slices, formatValue(centerValue), formatValue, description, emptyText, exactShares = true)
-        else TreemapChart(slices, formatValue, description, emptyText)
-        mode.axis?.let { axis ->
-            exposures[axis].orEmpty().find { it.name == OTHER_EXPOSURE }
-                ?.takeIf { it.inside.isNotEmpty() || it.smaller > 0 }
-                ?.let { OtherExposure(it, formatValue) }
+        val canGroup = remember(summary, mode) {
+            mode.axis?.let { axis -> aggregateExposure(summary, axis, groupSmall = true).any { it.inside.isNotEmpty() } } ?: false
         }
+        if (canGroup) GroupSmallSwitch(groupSmall, onGroupSmall)
+        if (asRing) DonutChart(slices, formatValue(centerValue), formatValue, description, emptyText, exactShares = true)
+        else TreemapChart(slices, formatValue, description, emptyText, height = if (mode.axis == null) TREEMAP_HEIGHT else treemapHeight(slices.size))
+        mode.axis?.let { axis ->
+            exposures[axis].orEmpty().find { it.inside.isNotEmpty() }
+                ?.let { OtherExposure(it, exposureInvestedMinor(summary), formatValue) }
+        }
+    }
+}
+
+@Composable
+private fun exposureLabel(name: String): String = when (name) {
+    OTHER_EXPOSURE -> stringResource(R.string.cartera_exposure_other)
+    UNDETAILED_EXPOSURE -> stringResource(R.string.cartera_exposure_undetailed)
+    GLOBAL_EXPOSURE -> stringResource(R.string.cartera_exposure_global)
+    UNCLASSIFIED_EXPOSURE -> stringResource(R.string.cartera_exposure_unclassified)
+    else -> name
+}
+
+@Composable
+private fun GroupSmallSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+            .toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.cartera_exposure_group_small), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked, onCheckedChange = null)
     }
 }
 
 /** Los países, regiones o sectores que el gráfico junta en «Otros». */
 @Composable
-private fun OtherExposure(group: ExposureGroup, formatValue: (Long) -> String) {
+private fun OtherExposure(group: ExposureGroup, investedMinor: Long, formatValue: (Long) -> String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val state = stringResource(if (expanded) R.string.cartera_exposure_expanded else R.string.cartera_exposure_collapsed)
     Column {
@@ -506,21 +544,18 @@ private fun OtherExposure(group: ExposureGroup, formatValue: (Long) -> String) {
         }
         if (expanded) {
             Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                group.inside.forEach { share ->
+                group.inside.forEach { item ->
                     Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            if (share.name == UNDETAILED_EXPOSURE) stringResource(R.string.cartera_exposure_undetailed) else share.name,
+                            exposureLabel(item.name),
                             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         )
-                        Text(formatValue(share.valueMinor), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        Text(formatValue(item.valueMinor), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            formatDecimal(share.percentage) + " %", Modifier.widthIn(min = 56.dp),
+                            shareText(item.valueMinor, investedMinor), Modifier.widthIn(min = 56.dp),
                             textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                }
-                if (group.smaller > 0) {
-                    SecondaryText(pluralStringResource(R.plurals.cartera_exposure_smaller, group.smaller, group.smaller))
                 }
             }
         }

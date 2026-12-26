@@ -15,7 +15,12 @@ import java.time.LocalDate
 internal const val OTHER_EXPOSURE = "Otros"
 internal const val GLOBAL_EXPOSURE = "Global"
 internal const val UNCLASSIFIED_EXPOSURE = "Sin clasificar"
-private val trailingGroups = listOf(OTHER_EXPOSURE, GLOBAL_EXPOSURE, UNCLASSIFIED_EXPOSURE)
+/** Lo que un producto ya trae como «Otros»: «Otros» es solo lo que se agrupa por pequeño. */
+internal const val UNDETAILED_EXPOSURE = "Sin detallar"
+private val trailingGroups = listOf(UNDETAILED_EXPOSURE, GLOBAL_EXPOSURE, UNCLASSIFIED_EXPOSURE)
+
+/** Porcentaje por debajo del cual se agrupa. */
+private val GROUPED_BELOW = BigDecimal.ONE
 
 internal enum class ExposureAxis(val fractions: (PortfolioExposure) -> List<ExposureFraction>) {
     REGION(PortfolioExposure::regions),
@@ -23,26 +28,15 @@ internal enum class ExposureAxis(val fractions: (PortfolioExposure) -> List<Expo
     SECTOR(PortfolioExposure::sectors),
 }
 
-/** [inside] es lo que agrupa «Otros», de mayor a menor; [smaller], cuántos no llegan a [MINIMUM_SHARE]. */
-internal data class ExposureGroup(
-    val name: String,
-    val valueMinor: Long,
-    val inside: List<ExposureShare> = emptyList(),
-    val smaller: Int = 0,
-)
+/** [inside] es lo que agrupa «Otros», de mayor a menor. */
+internal data class ExposureGroup(val name: String, val valueMinor: Long, val inside: List<ExposureGroup> = emptyList())
 
-/** [percentage] va sobre todo lo invertido. */
-internal data class ExposureShare(val name: String, val valueMinor: Long, val percentage: BigDecimal)
-
-/** Lo que un producto ya traía como «Otros», dentro del grupo «Otros». */
-internal const val UNDETAILED_EXPOSURE = "Sin detallar"
-private val MINIMUM_SHARE = BigDecimal("0.05")
-
-/** Lo invertido que se reparte, incluidos los grupos que no se enseñan por redondear a 0 %. */
+/** Lo invertido que se reparte, incluido lo que no llega a un céntimo. */
 internal fun exposureInvestedMinor(summary: PortfolioSummary): Long =
     summary.products.filter { it.exposure != null && it.valueMinor > 0L }.sumOf { it.valueMinor }
 
-internal fun aggregateExposure(summary: PortfolioSummary, axis: ExposureAxis): List<ExposureGroup> {
+/** Todos los grupos, de mayor a menor; con [groupSmall], los menores del 1 % van juntos en «Otros». */
+internal fun aggregateExposure(summary: PortfolioSummary, axis: ExposureAxis, groupSmall: Boolean = false): List<ExposureGroup> {
     val amounts = mutableMapOf<String, BigDecimal>()
     var invested = BigDecimal.ZERO
     for (product in summary.products) {
@@ -50,39 +44,28 @@ internal fun aggregateExposure(summary: PortfolioSummary, axis: ExposureAxis): L
         if (product.valueMinor <= 0L) continue
         val value = MoneyMath.toDecimal(product.valueMinor, summary.currency)
         invested += value
-        for ((name, fraction) in axis.fractions(exposure)) {
+        for ((published, fraction) in axis.fractions(exposure)) {
+            val name = if (published == OTHER_EXPOSURE) UNDETAILED_EXPOSURE else published
             amounts[name] = amounts.getOrDefault(name, BigDecimal.ZERO) + value * fraction
         }
     }
     if (invested.signum() == 0) return emptyList()
 
-    val ranked = amounts.keys.filterNot { it in trailingGroups }.sortedByDescending(amounts::getValue)
-    val grouped = ranked.drop(9)
-    val undetailed = amounts.getOrDefault(OTHER_EXPOSURE, BigDecimal.ZERO)
-    fun share(name: String, amount: BigDecimal) = ExposureShare(
-        name, MoneyMath.toMinor(amount, summary.currency), amount.movePointRight(2).divide(invested, 4, RoundingMode.HALF_UP),
-    ).takeIf { it.percentage >= MINIMUM_SHARE }
-    val shares = grouped.mapNotNull { share(it, amounts.getValue(it)) }
-    val inside = if (grouped.isEmpty()) emptyList() else shares + listOfNotNull(share(UNDETAILED_EXPOSURE, undetailed))
-    amounts[OTHER_EXPOSURE] = undetailed + grouped.sumOf(amounts::getValue)
-    val groups = (ranked.take(9) + trailingGroups.filter { amounts.getOrDefault(it, BigDecimal.ZERO) > BigDecimal("0.005") })
-        .map { it to amounts.getValue(it) }
-    val percentages = groups.map { (_, amount) ->
-        amount.movePointRight(2).divide(invested, 1, RoundingMode.HALF_UP)
+    val groups = amounts.map { (name, amount) -> name to amount }
+        .sortedWith(compareBy<Pair<String, BigDecimal>> { trailingGroups.indexOf(it.first) }.thenByDescending { it.second })
+        .map { (name, amount) -> ExposureGroup(name, MoneyMath.toMinor(amount, summary.currency)) to amount }
+        .filter { (group, _) -> group.valueMinor > 0L }
+    // Se decide con el porcentaje tal como se enseña, igual que en la web.
+    val (small, large) = groups.partition { (_, amount) ->
+        groupSmall && amount.movePointRight(2).divide(invested, 2, RoundingMode.HALF_UP) < GROUPED_BELOW
     }
-    // La web ajusta la última fila por redondeo antes de ocultar las de 0 %.
-    val adjustment = BigDecimal(100) - percentages.sumOf { it }
-    return groups.mapIndexedNotNull { index, (name, amount) ->
-        val percentage = percentages[index] + if (index == groups.lastIndex && adjustment.abs() <= BigDecimal("0.5")) {
-            adjustment
-        } else BigDecimal.ZERO
-        val minor = MoneyMath.toMinor(amount, summary.currency)
-        when {
-            minor <= 0L || percentage.signum() <= 0 -> null
-            name == OTHER_EXPOSURE -> ExposureGroup(name, minor, inside, grouped.size - shares.size)
-            else -> ExposureGroup(name, minor)
-        }
-    }
+    val shown = large.map { it.first }
+    if (small.isEmpty()) return shown
+    val other = ExposureGroup(
+        OTHER_EXPOSURE, MoneyMath.toMinor(small.sumOf { it.second }, summary.currency), small.map { it.first },
+    )
+    val end = shown.indexOfFirst { it.name in trailingGroups }.takeIf { it >= 0 } ?: shown.size
+    return shown.take(end) + other + shown.drop(end)
 }
 
 /** Periodos de Inversiones: los mismos que en la web y con el mismo primer día. */

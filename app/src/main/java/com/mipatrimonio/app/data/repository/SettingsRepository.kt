@@ -20,6 +20,8 @@ data class Settings(
     val baseCurrency: String,
     val darkMode: Boolean,
     val hideAmounts: Boolean = false,
+    /** Composición: juntar en «Otros» lo que pesa menos del 1 %. */
+    val groupSmallExposures: Boolean = false,
     val netWorthIncludeAccounts: Boolean = true,
     val movementsIncludedAccountIds: Set<String> = emptySet(),
     val movementsAllAccounts: Boolean = true,
@@ -48,6 +50,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val baseCurrencyKey = stringPreferencesKey("base_currency")
     private val darkModeKey = booleanPreferencesKey("dark_mode")
     private val hideAmountsKey = booleanPreferencesKey("hide_amounts")
+    private val groupSmallExposuresKey = booleanPreferencesKey("group_small_exposures")
     private val includeAccountsKey = booleanPreferencesKey("net_worth_include_accounts")
     private val movementsIncludedAccountIdsKey = stringSetPreferencesKey("movements_included_account_ids")
     private val movementsAllAccountsKey = booleanPreferencesKey("movements_all_accounts")
@@ -71,6 +74,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             baseCurrency = p[baseCurrencyKey] ?: Currencies.EUR,
             darkMode = p[darkModeKey] ?: true,
             hideAmounts = p[hideAmountsKey] ?: false,
+            groupSmallExposures = p[groupSmallExposuresKey] ?: false,
             netWorthIncludeAccounts = p[includeAccountsKey] ?: true,
             movementsIncludedAccountIds = p[movementsIncludedAccountIdsKey].orEmpty(),
             movementsAllAccounts = p[movementsAllAccountsKey] ?: true,
@@ -100,6 +104,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setHideAmounts(enabled: Boolean) {
         store.edit { it[hideAmountsKey] = enabled }
+    }
+
+    suspend fun setGroupSmallExposures(enabled: Boolean) {
+        store.edit { it[groupSmallExposuresKey] = enabled }
     }
 
     suspend fun setNetWorthIncludes(accounts: Boolean) {
