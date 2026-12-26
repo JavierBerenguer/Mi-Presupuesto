@@ -29,6 +29,28 @@ class PortfolioChartsTest {
         assertEquals(listOf(800L, 10_000L, 20_000L), groups.takeLast(3).map { it.valueMinor })
     }
 
+    /** El mismo caso que «Otros» en tests/js/composicion.test.js de la web. */
+    @Test fun `otros dice que paises agrupa y cuenta los que apenas pesan`() {
+        val countries = (1..11).map { ExposureFraction("País $it", BigDecimal(12 - it).movePointLeft(2)) } +
+            ExposureFraction("País 12", BigDecimal("0.0004")) + ExposureFraction("País 13", BigDecimal("0.0002")) +
+            ExposureFraction("Otros", BigDecimal("0.04")) + ExposureFraction("Sin clasificar", BigDecimal("0.2994"))
+        val sectors = listOf(ExposureFraction("Salud", BigDecimal("0.9")), ExposureFraction("Otros", BigDecimal("0.1")))
+        val summary = PortfolioSummary(
+            "", "EUR", PortfolioTotal(1_000_000, 0, 0, BigDecimal.ZERO, null, 0), emptyList(),
+            listOf(product("Muchos", 1_000_000).copy(exposure = PortfolioExposure(countries, countries, sectors))), emptyList(),
+        )
+        val other = aggregateExposure(summary, ExposureAxis.COUNTRY).single { it.name == "Otros" }
+        assertEquals(
+            listOf("País 10" to "2", "País 11" to "1", "Sin detallar" to "4"),
+            other.inside.map { it.name to it.percentage.stripTrailingZeros().toPlainString() },
+        )
+        assertEquals(listOf(20_000L, 10_000L, 40_000L), other.inside.map { it.valueMinor })
+        assertEquals(2, other.smaller)
+        assertEquals(70_600L, other.valueMinor)
+        // Sin nada agrupado no hay desglose, aunque el producto ya traiga su propio «Otros».
+        assertEquals(ExposureGroup("Otros", 100_000L), aggregateExposure(summary, ExposureAxis.SECTOR).last())
+    }
+
     @Test fun `acumula fracciones de centimo antes de redondear`() {
         val fractions = listOf(ExposureFraction("A", BigDecimal("0.5")), ExposureFraction("B", BigDecimal("0.5")))
         val first = product("Primero", 1).copy(exposure = PortfolioExposure(fractions, fractions, fractions))

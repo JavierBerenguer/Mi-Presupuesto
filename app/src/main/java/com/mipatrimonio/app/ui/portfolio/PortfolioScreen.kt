@@ -24,10 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material3.AlertDialog
@@ -477,6 +481,47 @@ private fun CompositionCard(summary: PortfolioSummary, colors: PortfolioColors, 
         )
         if (asRing) DonutChart(slices, formatValue(centerValue), formatValue, description, emptyText, exactShares = true)
         else TreemapChart(slices, formatValue, description, emptyText)
+        mode.axis?.let { axis ->
+            exposures[axis].orEmpty().find { it.name == OTHER_EXPOSURE }
+                ?.takeIf { it.inside.isNotEmpty() || it.smaller > 0 }
+                ?.let { OtherExposure(it, formatValue) }
+        }
+    }
+}
+
+/** Los países, regiones o sectores que el gráfico junta en «Otros». */
+@Composable
+private fun OtherExposure(group: ExposureGroup, formatValue: (Long) -> String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+                .toggleable(expanded, role = Role.Button) { expanded = it },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.cartera_exposure_inside), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
+        }
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                group.inside.forEach { share ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            if (share.name == UNDETAILED_EXPOSURE) stringResource(R.string.cartera_exposure_undetailed) else share.name,
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(formatValue(share.valueMinor), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            formatDecimal(share.percentage) + " %", Modifier.widthIn(min = 56.dp),
+                            textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                if (group.smaller > 0) {
+                    SecondaryText(pluralStringResource(R.plurals.cartera_exposure_smaller, group.smaller, group.smaller))
+                }
+            }
+        }
     }
 }
 
