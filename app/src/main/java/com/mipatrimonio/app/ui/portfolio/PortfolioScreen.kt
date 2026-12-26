@@ -503,7 +503,7 @@ private fun CompositionCard(
 }
 
 @Composable
-private fun exposureLabel(name: String): String = when (name) {
+internal fun exposureLabel(name: String): String = when (name) {
     OTHER_EXPOSURE -> stringResource(R.string.cartera_exposure_other)
     UNDETAILED_EXPOSURE -> stringResource(R.string.cartera_exposure_undetailed)
     GLOBAL_EXPOSURE -> stringResource(R.string.cartera_exposure_global)

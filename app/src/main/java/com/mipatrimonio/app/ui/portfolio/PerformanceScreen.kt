@@ -272,7 +272,7 @@ private fun FeesCard(fees: PortfolioFees?, amounts: WealthAmounts) {
 
 /** Una línea de cifra secundaria: más compacta que [WealthRow]. */
 @Composable
-private fun Statistic(label: String, value: String, color: Color = Color.Unspecified) {
+internal fun Statistic(label: String, value: String, color: Color = Color.Unspecified) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 1.dp).semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -286,14 +286,14 @@ private fun Statistic(label: String, value: String, color: Color = Color.Unspeci
 private fun rateText(rate: BigDecimal?): String = rate?.let(::signedPercent) ?: stringResource(R.string.inv_no_data)
 
 @Composable
-private fun rateColor(rate: BigDecimal?): Color = when (rate?.let(::percentSign)) {
+internal fun rateColor(rate: BigDecimal?): Color = when (rate?.let(::percentSign)) {
     1L -> MoneyColors.positive
     -1L -> MoneyColors.negative
     else -> Color.Unspecified
 }
 
 @Composable
-private fun plainPercent(rate: BigDecimal?, decimals: Int = 2): String =
+internal fun plainPercent(rate: BigDecimal?, decimals: Int = 2): String =
     rate?.let { formatDecimal(it.movePointRight(2), decimals) + " %" } ?: stringResource(R.string.inv_no_data)
 
 private fun yearLabel(year: Int, partial: Boolean) = if (partial) "$year *" else year.toString()

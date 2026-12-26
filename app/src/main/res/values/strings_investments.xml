@@ -103,4 +103,40 @@
     <string name="alloc_effect">Con esto, %1$s pasaría del %2$s al %3$s.</string>
     <string name="alloc_excluded">No cuentan para este reparto: %1$s.</string>
     <string name="alloc_caveat">Es una herramienta para pensar, no una recomendación de inversión.</string>
+
+    <string name="prod_evolution">Evolución</string>
+    <string name="prod_position">Mi posición</string>
+    <string name="prod_price">Precio</string>
+    <string name="prod_contributed">Aportado</string>
+    <string name="prod_contributed_line">Línea discontinua: lo aportado.</string>
+    <string name="prod_average_line">Línea discontinua: tu precio medio.</string>
+    <string name="prod_average">Tu precio medio</string>
+    <string name="prod_curve_position">Evolución de tu posición y de lo aportado</string>
+    <string name="prod_curve_price">Evolución del precio</string>
+    <string name="prod_curve_empty">Aún no hay suficientes datos para mostrar una curva.</string>
+    <string name="prod_curve_note">Un dato por semana, hasta el %1$s.</string>
+    <string name="prod_windows">Cuánto ha cambiado el precio, lo tuvieras o no</string>
+    <string name="prod_window_1m">1 mes</string>
+    <string name="prod_window_3m">3 meses</string>
+    <string name="prod_window_6m">6 meses</string>
+    <string name="prod_window_ytd">En el año</string>
+    <string name="prod_window_1y">1 año</string>
+    <string name="prod_inside">Qué lleva dentro</string>
+    <string name="prod_inside_date">Datos del %1$s</string>
+    <plurals name="prod_inside_companies">
+        <item quantity="one">%1$s empresa</item>
+        <item quantity="other">%1$s empresas</item>
+    </plurals>
+    <string name="prod_countries">Por país</string>
+    <string name="prod_sectors">Por sector</string>
+    <string name="prod_more">Ver los demás (%1$d)</string>
+    <string name="prod_top">Mayores posiciones</string>
+    <string name="prod_facts">Ficha del producto</string>
+    <string name="prod_type">Tipo</string>
+    <string name="prod_since">En cartera desde</string>
+    <string name="prod_average_price">Precio medio de compra</string>
+    <string name="prod_ter">Comisión anual (TER)</string>
+    <string name="prod_weight">Peso en las inversiones</string>
+    <string name="prod_total_gain">Ganancia con lo vendido y cobrado</string>
+    <string name="prod_rent">Alquiler neto, 12 meses</string>
 </resources>

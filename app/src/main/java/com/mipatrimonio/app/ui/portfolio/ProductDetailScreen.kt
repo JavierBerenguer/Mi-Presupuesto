@@ -76,6 +76,7 @@ fun ProductDetailScreen(
     val productType = state.products.firstOrNull { it.id == productId }?.tipo ?: product.type
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
+    val profile = state.summary?.detail?.profiles?.get(productId)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
@@ -92,8 +93,8 @@ fun ProductDetailScreen(
                     ))
                 }
                 SectionCard {
-                    DetailRow(stringResource(R.string.cartera_units), hiddenAmount ?: formatDecimal(product.units, 8))
-                    DetailRow(stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
+                    DetailRow(profile?.unitsLabel ?: stringResource(R.string.cartera_units), hiddenAmount ?: formatDecimal(product.units, 8))
+                    DetailRow(profile?.priceLabel ?: stringResource(R.string.cartera_price), product.priceMinor?.let { price ->
                         val formatted = hiddenAmount ?: MoneyMath.format(price, "EUR")
                         state.summary?.localMarketDates?.get(product.id)?.let { date ->
                             stringResource(R.string.cartera_price_on, formatted, formatDate(date))
@@ -109,6 +110,13 @@ fun ProductDetailScreen(
                     )
                     DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
+            }
+            profile?.let { shown ->
+                item { ProfileCurveCard(product, shown, state.hideAmounts) }
+                if (hasInside(product, shown)) item { ProfileInsideCard(product, shown) }
+                item { ProfileFactsCard(product, shown, state.hideAmounts) }
+            }
+            item {
                 Text(stringResource(R.string.cartera_movements), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
             }
             if (movements.isEmpty()) item { Text(stringResource(R.string.cartera_no_movements)) }
@@ -150,7 +158,7 @@ fun ProductDetailScreen(
         )
     }
 }
-@Composable private fun DetailRow(label: String, value: String) {
+@Composable internal fun DetailRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f))
         Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)

@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.sync.SyncRepository
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.DrawerState
@@ -124,6 +125,9 @@ import com.mipatrimonio.app.ui.portfolio.PortfolioContent
 import com.mipatrimonio.app.ui.portfolio.PortfolioPeriod
 import com.mipatrimonio.app.ui.portfolio.PortfolioStatus
 import com.mipatrimonio.app.ui.portfolio.PortfolioUiState
+import com.mipatrimonio.app.ui.portfolio.ProfileCurveCard
+import com.mipatrimonio.app.ui.portfolio.ProfileFactsCard
+import com.mipatrimonio.app.ui.portfolio.ProfileInsideCard
 import com.mipatrimonio.app.ui.portfolio.buildPortfolioEvolution
 import com.mipatrimonio.app.ui.portfolio.investmentOperations
 import com.mipatrimonio.app.ui.portfolio.signedPercent
@@ -313,6 +317,43 @@ class CapturasAspectoTest {
         field.performTextReplacement("x")
         compose.onNodeWithText("Escribe cuánto vas a aportar.").assertExists()
         field.performTextReplacement("600")
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
+    fun productoOscuro() = captureProduct("Producto_oscuro")
+
+    @Test
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
+    fun productoPrecioClaro() = captureProduct("Producto_precio_claro", dark = false) {
+        compose.onNodeWithText("Precio").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Evolución del precio").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h2900dp-mdpi")
+    fun productoLetraGrande() = captureProduct("Producto_letra_grande", fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
+    fun productoOculto() = captureProduct("Producto_oculto", hidden = true) {
+        compose.onAllNodesWithText("€", substring = true).assertCountEquals(0)
+    }
+
+    private fun captureProduct(
+        name: String, dark: Boolean = true, fontScale: Float = 1f, hidden: Boolean = false, before: () -> Unit = {},
+    ) {
+        val product = summary(loss = false).withExposure(countries = 9).products.first { it.id == "p1" }
+        val profile = requireNotNull(investmentDetail().profiles).getValue("p1")
+        capture(name, dark, fontScale, null, before, title = R.string.prod_facts) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ProfileCurveCard(product, profile, hidden)
+                ProfileInsideCard(product, profile)
+                ProfileFactsCard(product, profile, hidden)
+            }
+        }
     }
 
     private fun captureAllocation(name: String, fontScale: Float = 1f, before: () -> Unit = {}) {
@@ -1067,6 +1108,17 @@ private const val INVESTMENT_DETAIL = """
       {"nombre":"Criptoactivos","valor":1932.5,"ahora":5,"objetivo":5,"desviacion":0,"estado":"ok","productos":["Bitcoin"]}
     ],
     "fuera": ["Piso en alquiler"]
+  },
+  "fichas": {
+    "fechas": ["2026-05-20","2026-06-24","2026-07-22","2026-08-19","2026-09-16","2026-10-14","2026-11-11","2026-12-09","2026-12-23"],
+    "productos": [{
+      "id":"p1", "etqPrecio":"Valor liquidativo", "etqUnidades":"Participaciones", "papel":"El núcleo de la cartera.", "indiceDetalle":null,
+      "datos":[["ISIN","IE00B03HCZ61"],["Índice que replica","MSCI World Net Total Return EUR"],["Entidad","Bróker inventado"],["Fuente del precio","Yahoo Finance · EJEMPLO"]],
+      "ter":0.0012, "precioMedio":351.27, "desde":"2025-09-10", "realizado":212.4, "costeVendido":900,
+      "alquiler":null, "ventanas":{"1m":0.0121,"3m":-0.0184,"6m":0.0467,"ytd":0.102,"1a":0.1132},
+      "serie":{"inicio":1,"valor":[12100,12480,12950,13020,13890,14220,14950,15460],"aportado":[11800,12320,12320,12320,12730,12730,12730,13230],"precio":[352.1,361.4,370.02,366.8,377.15,381.9,379.4,384.6]},
+      "dentro":{"fecha":"2026-11-30","fuente":"Morningstar","empresas":1320,"principales":[["Empresa Uno",5.12],["Empresa Dos",4.4]]}
+    }]
   }
 }
 """
