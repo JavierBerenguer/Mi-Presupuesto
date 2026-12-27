@@ -72,6 +72,9 @@ import kotlinx.coroutines.launch
 private const val LEGACY_MORE_ROUTE = "mas"
 internal const val LEGACY_PANEL_ROUTE = "cartera/panel-rumbo"
 
+/** Mes elegido en el detalle desde el que se abre una subcategoría. */
+private const val SELECTED_MONTH = "mes-elegido"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiPatrimonioApp(
@@ -305,9 +308,14 @@ private fun AppNavHost(
                     month = month,
                     type = type,
                     onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
-                    onOpenCategory = { navController.navigate(Rutas.categoria(it, month, type)) },
+                    onOpenCategory = { category, selected ->
+                        navController.navigate(Rutas.categoria(category, month, type))
+                        // Fuera de la ruta: con otro patrón, Android no podría restaurar las pilas de versiones anteriores.
+                        navController.currentBackStackEntry?.savedStateHandle?.set(SELECTED_MONTH, selected.toString())
+                    },
                     onOpenEntry = { navController.navigate(Rutas.apunte(it)) },
                     onOpenInvestment = navController::openInvestment,
+                    initialSelection = entry.savedStateHandle.get<String>(SELECTED_MONTH)?.let(YearMonth::parse) ?: month,
                 )
             }
         }

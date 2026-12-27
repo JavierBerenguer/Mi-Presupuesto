@@ -36,8 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material3.AlertDialog
@@ -64,7 +62,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -88,6 +85,7 @@ import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.common.charts.ChartFormHeader
 import com.mipatrimonio.app.ui.common.charts.ChartPoint
 import com.mipatrimonio.app.ui.common.charts.DonutChart
 import com.mipatrimonio.app.ui.common.charts.DonutSlice
@@ -475,15 +473,7 @@ private fun CompositionCard(
     val emptyText = stringResource(R.string.cartera_no_products)
     val centerValue = if (mode.axis == null) summary.total.valueMinor else exposureInvestedMinor(summary)
     SectionCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.cartera_composition), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
-            Row(
-                Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.extras.track).padding(4.dp).selectableGroup(),
-            ) {
-                ChartToggle(Icons.Outlined.Dashboard, stringResource(R.string.cartera_as_squares), !asRing) { asRing = false }
-                ChartToggle(Icons.Outlined.DonutLarge, stringResource(R.string.cartera_as_ring), asRing) { asRing = true }
-            }
-        }
+        ChartFormHeader(stringResource(R.string.cartera_composition), asRing) { asRing = it }
         SegmentedControl(
             options = modes.map { stringResource(it.label) },
             selectedIndex = modes.indexOf(mode),
@@ -537,25 +527,6 @@ private fun OtherExposure(group: ExposureGroup, investedMinor: Long, formatValue
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ChartToggle(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        Modifier.size(48.dp).clip(shape)
-            .then(
-                if (selected) Modifier.background(MaterialTheme.colorScheme.surfaceVariant).border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                else Modifier,
-            )
-            .selectable(selected, role = Role.RadioButton, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon, label, Modifier.size(20.dp),
-            tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

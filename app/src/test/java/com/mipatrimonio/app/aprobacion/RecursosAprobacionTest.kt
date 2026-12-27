@@ -109,6 +109,6 @@ class RecursosAprobacionTest {
     private companion object {
         const val RUTA_RESUMEN_WEB = "aprobacion/aprobados/web_resumen_cartera.aprobado.json"
         const val SHA_ESCENARIO = "f857a04f7b91c2f1f9f06bed58a134b7dd54450fe3adfe7cc0bc332e2a65a1d2"
-        const val SHA_RESUMEN_WEB = "464537779ef1685ed101968075ec5129d6bd71c90792fa11578f41d9e002650c"
+        const val SHA_RESUMEN_WEB = "47ae0a545bc25455cff6fe6a49c04f60ec620deb16e4619d23a23c107756df4b"
     }
 }

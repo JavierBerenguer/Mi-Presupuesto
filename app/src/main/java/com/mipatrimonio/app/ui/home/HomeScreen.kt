@@ -28,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +51,10 @@ import com.mipatrimonio.app.ui.common.NetWorthNotices
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.label
 import com.mipatrimonio.app.ui.common.charts.BarGroup
+import com.mipatrimonio.app.ui.common.charts.ChartFormHeader
 import com.mipatrimonio.app.ui.common.charts.ChartPoint
 import com.mipatrimonio.app.ui.common.charts.LineChart
+import com.mipatrimonio.app.ui.common.charts.TreemapChart
 import com.mipatrimonio.app.ui.common.pointLabel
 import com.mipatrimonio.app.ui.common.charts.DonutChart
 import com.mipatrimonio.app.ui.common.charts.DonutSlice
@@ -476,26 +481,30 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
 
 @Composable
 private fun ExpenseDistributionCard(state: HomeState, categories: List<Category>, format: (Long) -> String) {
-    SectionCard(title = stringResource(R.string.ini_chart_expense_distribution)) {
+    var asRing by rememberSaveable { mutableStateOf(true) }
+    SectionCard {
+        ChartFormHeader(stringResource(R.string.ini_chart_expense_distribution), asRing) { asRing = it }
         val noCategory = stringResource(R.string.ini_no_category)
         val liquidityView = state.selectedEvolutionSeries == EvolutionSeries.LIQUIDITY
         val spends = if (liquidityView) expenseWithInvesting(state.expenseByCategory, state.investedInPeriodMinor, categories)
             else state.expenseByCategory
-        DonutChart(
-            slices = spends.map { spend ->
-                val category = categories.find { it.id == spend.categoryId }
-                DonutSlice(
-                    category?.name ?: noCategory,
-                    spend.amountMinor,
-                    category.colorOrDefault(),
-                    category?.resolvedIconKey(categories) ?: "other",
-                )
-            },
-            centerLabel = format(spends.fold(0L) { sum, item -> Math.addExact(sum, item.amountMinor) }),
-            formatValue = format,
-            description = stringResource(R.string.ini_chart_expense_distribution_desc),
-            emptyText = stringResource(R.string.ini_no_data_period),
-        )
+        val slices = spends.map { spend ->
+            val category = categories.find { it.id == spend.categoryId }
+            DonutSlice(
+                category?.name ?: noCategory,
+                spend.amountMinor,
+                category.colorOrDefault(),
+                category?.resolvedIconKey(categories) ?: "other",
+            )
+        }
+        val total = format(spends.fold(0L) { sum, item -> Math.addExact(sum, item.amountMinor) })
+        val emptyText = stringResource(R.string.ini_no_data_period)
+        if (asRing) {
+            DonutChart(slices, total, format, stringResource(R.string.ini_chart_expense_distribution_desc), emptyText)
+        } else {
+            if (slices.isNotEmpty()) LabeledAmount(stringResource(R.string.ini_expenses), total, MaterialTheme.colorScheme.onSurface)
+            TreemapChart(slices, format, stringResource(R.string.ini_chart_expense_squares_desc), emptyText)
+        }
         if (state.investedInPeriodMinor != 0L) Text(
             stringResource(
                 if (liquidityView) R.string.ini_invested_counted_as_expense else R.string.ini_invested_in_period,
