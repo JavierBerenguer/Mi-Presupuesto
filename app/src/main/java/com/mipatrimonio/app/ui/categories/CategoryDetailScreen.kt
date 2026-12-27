@@ -61,9 +61,10 @@ internal fun CategoryDetailScreen(
     month: YearMonth,
     type: TransactionType,
     onBack: () -> Unit,
-    onOpenCategory: (String) -> Unit,
+    onOpenCategory: (String, YearMonth) -> Unit,
     onOpenEntry: (String) -> Unit,
     onOpenInvestment: (String) -> Unit,
+    initialSelection: YearMonth = month,
     editViewModel: CategoriesViewModel = appViewModel { c -> CategoriesViewModel(c.ledger) },
     viewModel: CategoriesBreakdownViewModel = appViewModel { c ->
         CategoriesBreakdownViewModel(c.ledger, c.settings, c.sync, initialMonth = month)
@@ -84,15 +85,18 @@ internal fun CategoryDetailScreen(
     }
 
     var editing by rememberSaveable(categoryId) { mutableStateOf(false) }
+    var selected by rememberSaveable(categoryId) { mutableStateOf(initialSelection) }
     CategoryDetailContent(
         state = ready,
         node = node,
         type = type,
+        selected = selected,
+        onSelectMonth = { selected = it },
         onEdit = {
             editViewModel.clearFormError()
             editing = true
         },
-        onOpenCategory = onOpenCategory,
+        onOpenCategory = { onOpenCategory(it, selected) },
         onOpenEntry = onOpenEntry,
         onOpenInvestment = onOpenInvestment,
     )
@@ -118,16 +122,20 @@ internal fun CategoryDetailContent(
     state: CategoriesBreakdownState,
     node: CategoryBreakdownNode,
     type: TransactionType,
+    selected: YearMonth = state.breakdown.months.last(),
+    onSelectMonth: (YearMonth) -> Unit = {},
     onEdit: () -> Unit = {},
     onOpenCategory: (String) -> Unit = {},
     onOpenEntry: (String) -> Unit = {},
     onOpenInvestment: (String) -> Unit = {},
 ) {
-    val month = state.breakdown.months.last()
-    val amount = node.months.last().totalMinor(type)
+    val months = state.breakdown.months
+    val monthIndex = months.indexOf(selected).takeIf { it >= 0 } ?: months.lastIndex
+    val month = months[monthIndex]
+    val amount = node.months[monthIndex].totalMinor(type)
     val formatAmount = categoryAmountFormat(state)
-    val subcategories = remember(node, type) { detailSubcategories(node, type) }
-    val entries = remember(node, type) { node.transactions.filter { it.type == type } }
+    val subcategories = remember(node, type, monthIndex) { detailSubcategories(node, type, monthIndex) }
+    val entries = remember(node, type, month) { detailEntries(node, type, month) }
     val categories = remember(state.categories) { state.categories.associateBy(Category::id) }
     val accounts = remember(state.accounts) { state.accounts.associateBy { it.id } }
 
@@ -147,7 +155,9 @@ internal fun CategoryDetailContent(
             CategoryHistory(
                 node = node,
                 type = type,
-                months = state.breakdown.months,
+                months = months,
+                selectedIndex = monthIndex,
+                onSelectMonth = onSelectMonth,
                 formatAmount = formatAmount,
                 currency = state.baseCurrency,
             )
@@ -159,7 +169,7 @@ internal fun CategoryDetailContent(
                 DetailSubcategoryRow(category, node.category, subtotal, amount, formatAmount, onOpenCategory)
             }
         }
-        item { DetailHeading(stringResource(R.string.nav_movimientos)) }
+        item { DetailHeading(stringResource(R.string.categories_detail_entries, fullMonthLabel(month))) }
         if (entries.isEmpty()) {
             item {
                 Text(
@@ -221,6 +231,8 @@ private fun CategoryHistory(
     node: CategoryBreakdownNode,
     type: TransactionType,
     months: List<YearMonth>,
+    selectedIndex: Int,
+    onSelectMonth: (YearMonth) -> Unit,
     formatAmount: (Long) -> String,
     currency: String,
 ) {
@@ -245,8 +257,9 @@ private fun CategoryHistory(
             points = points,
             describeValue = { valuePattern.format(it.label, formatAmount(it.value)) },
             mean = average,
-            highlightedIndex = points.lastIndex,
+            highlightedIndex = selectedIndex,
             color = categoryColor(node.category),
+            onSelect = { onSelectMonth(months[it]) },
         )
     }
 }

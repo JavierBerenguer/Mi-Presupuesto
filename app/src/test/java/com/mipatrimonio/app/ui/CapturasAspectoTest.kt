@@ -20,6 +20,12 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +110,7 @@ import com.mipatrimonio.app.ui.budgets.BudgetsUiState
 import com.mipatrimonio.app.ui.categories.CategoriesBreakdownState
 import com.mipatrimonio.app.ui.categories.CategoryBreakdownContent
 import com.mipatrimonio.app.ui.categories.CategoryDetailContent
+import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.common.formatDecimal
 import com.mipatrimonio.app.ui.components.BottomNavBar
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
@@ -489,6 +496,28 @@ class CapturasAspectoTest {
         }
     }
 
+    /** Al elegir otro mes en el gráfico cambian el total, las subcategorías y los apuntes. */
+    @Test
+    @Config(qualifiers = "w390dp-h960dp-mdpi")
+    fun categoriaDetalleOtroMes() {
+        val state = categoriesState()
+        val node = requireNotNull(state.breakdown.find("alimentos"))
+        fun day(date: LocalDate) = formatDate(date)
+        capture("Categoria_detalle_otro_mes", true, 1f, null, before = {
+            compose.onAllNodesWithText(day(today.minusDays(2))).assertCountEquals(3)
+            val chart = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+            chart.performTouchInput { click(Offset(width * 10.5f / 12f, height / 2f)) }
+            // Una vez como subcategoría y otra como apunte.
+            compose.onAllNodesWithText("Restaurantes").assertCountEquals(2)
+            compose.onAllNodesWithText("70.80", substring = true).assertCountEquals(2)
+            compose.onAllNodesWithText(day(today.minusDays(2))).assertCountEquals(0)
+            compose.onAllNodesWithText(day(today.minusMonths(1))).assertCountEquals(3)
+        }, title = R.string.nav_categorias) {
+            var selected by remember { mutableStateOf(YearMonth.from(today)) }
+            CategoryDetailContent(state, node, TransactionType.GASTO, selected, { selected = it })
+        }
+    }
+
     private fun captureCategories(name: String, dark: Boolean = true, fontScale: Float = 1f) {
         val state = categoriesState()
         val opened = mutableListOf<Triple<String, YearMonth, TransactionType>>()
@@ -831,6 +860,34 @@ class CapturasAspectoTest {
 
     @Test fun inicioPorDefinir() {
         captureHome("Inicio_por_definir", automation = UndefinedAutomation(notifications = 2, merchants = 1))
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
+    fun inicioCuadradosOscuro() = captureHomeSquares("Inicio_cuadrados_oscuro")
+
+    @Test
+    @Config(qualifiers = "w360dp-h2600dp-mdpi")
+    fun inicioCuadradosLetraGrande() = captureHomeSquares("Inicio_cuadrados_letra_grande", dark = false, fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2300dp-mdpi")
+    fun inicioCuadradosOculto() = captureHomeSquares("Inicio_cuadrados_oculto", hidden = true)
+
+    private fun captureHomeSquares(name: String, dark: Boolean = true, fontScale: Float = 1f, hidden: Boolean = false) {
+        val data = categoriesState()
+        val spent = listOf("vivienda" to 65_000L, "supermercado" to 34_020L, "transporte" to 20_920L, "hogar" to 18_700L)
+        val state = buildHomeState(
+            "EUR", data.accounts,
+            spent.map { (id, amount) -> transaction(id, TransactionType.GASTO, amount).copy(categoryId = id) },
+            emptyList(), data.categories, emptyList(), today, Period.MES, hideAmounts = hidden,
+        )
+        capture(name, dark, fontScale, Destino.Inicio, before = {
+            compose.onNodeWithContentDescription("Ver en cuadrados").performScrollTo().performClick().assertIsSelected()
+            val tile = compose.onNode(hasContentDescription("Vivienda, ", substring = true))
+            tile.assertExists().performClick()
+            if (hidden) assertAmountsHidden(65_000L, 138_640L)
+        }) { HomeContent(state, data.categories) }
     }
 
     private fun captureHome(

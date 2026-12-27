@@ -40,6 +40,7 @@ data class CategoryBreakdownNode(
     val category: Category?,
     val children: List<CategoryBreakdownNode>,
     val months: List<CategoryMonthlyAmounts>,
+    /** Los de todos los meses de [months], del más reciente al más antiguo. */
     val transactions: List<Transaction>,
 )
 
@@ -109,10 +110,10 @@ object CategoryBreakdown {
                     },
                 )
             }
-            val monthTransactions = (direct[month].orEmpty().filter { it.amountMinor != 0L } +
+            val entries = (direct.values.flatten().filter { it.amountMinor != 0L } +
                 children.flatMap(CategoryBreakdownNode::transactions))
                 .sortedWith(compareByDescending(Transaction::date).thenByDescending(Transaction::createdAt))
-            return CategoryBreakdownNode(category, children, amounts, monthTransactions)
+            return CategoryBreakdownNode(category, children, amounts, entries)
         }
 
         val roots = buildList {

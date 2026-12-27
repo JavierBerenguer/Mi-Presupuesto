@@ -58,14 +58,14 @@ internal fun CategoryBreakdownResult.monthRows(type: TransactionType, uncategori
 internal fun CategoryBreakdownNode.childRows(type: TransactionType): List<CategoryRow> =
     children.map { it.row(type) }.filter { it.amount > 0L || it.previous > 0L }
 
-internal fun CategoryBreakdownNode.row(type: TransactionType, direct: Boolean = false): CategoryRow {
-    val current = months.last()
-    val previous = months[months.lastIndex - 1]
-    return if (direct) {
-        CategoryRow(this, current.directMinor(type), previous.directMinor(type))
-    } else {
-        CategoryRow(this, current.totalMinor(type), previous.totalMinor(type))
-    }
+/** [monthIndex]: posición en [CategoryBreakdownNode.months]; el primero no tiene mes anterior con el que compararse. */
+internal fun CategoryBreakdownNode.row(
+    type: TransactionType,
+    direct: Boolean = false,
+    monthIndex: Int = months.lastIndex,
+): CategoryRow {
+    fun amount(index: Int): Long = months.getOrNull(index)?.let { if (direct) it.directMinor(type) else it.totalMinor(type) } ?: 0L
+    return CategoryRow(this, amount(monthIndex), amount(monthIndex - 1))
 }
 
 internal val categoryLocale: Locale = Locale.forLanguageTag("es-ES")

@@ -28,6 +28,7 @@
     <string name="ini_chart_income_vs_expenses_desc">Gráfico de barras de ingresos y gastos por mes.</string>
     <string name="ini_chart_expense_distribution">Distribución de gastos</string>
     <string name="ini_chart_expense_distribution_desc">Gráfico circular con el reparto de gastos por categoría.</string>
+    <string name="ini_chart_expense_squares_desc">Mapa de cuadrados con el reparto de gastos por categoría.</string>
     <string name="ini_no_data_period">Sin datos en este periodo.</string>
     <string name="ini_no_category">Sin categoría</string>
     <string name="ini_hide_amounts">Ocultar importes</string>

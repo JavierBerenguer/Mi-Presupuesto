@@ -112,4 +112,10 @@ class DestinoTest {
         )
     }
 
+
+    /** Las pilas guardadas por versiones anteriores llevan este patrón: si cambia, la app no puede restaurarlas. */
+    @Test
+    fun `la ruta del detalle de categoría no cambia de patrón`() {
+        assertEquals("categorias/{id}?mes={mes}&tipo={tipo}", Rutas.CATEGORIA)
+    }
 }

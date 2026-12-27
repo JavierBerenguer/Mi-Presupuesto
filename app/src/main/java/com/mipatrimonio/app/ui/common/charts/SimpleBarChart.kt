@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.math.MathContext
 
+/** Con [onSelect], la barra elegida es la de [highlightedIndex] y la decide quien llama. */
 @Composable
 fun SimpleBarChart(
     points: List<ChartPoint>,
@@ -49,6 +51,7 @@ fun SimpleBarChart(
     color: Color = MaterialTheme.colorScheme.primary,
     valueLabel: ((ChartPoint) -> String)? = null,
     negativeColor: Color = color,
+    onSelect: ((Int) -> Unit)? = null,
 ) {
     if (points.isEmpty()) return
     DrawBarChart(
@@ -60,6 +63,7 @@ fun SimpleBarChart(
         highlightedIndex = highlightedIndex,
         valueLabels = valueLabel?.let { points.map(it) },
         negativeColor = negativeColor,
+        onSelect = onSelect,
     )
 }
 
@@ -91,9 +95,12 @@ private fun DrawBarChart(
     highlightedIndex: Int? = null,
     valueLabels: List<String>? = null,
     negativeColor: Color? = null,
+    onSelect: ((Int) -> Unit)? = null,
 ) {
     val values = series.map(ChartSeries::values)
-    var selectedIndex by remember(labels, values, highlightedIndex) { mutableStateOf<Int?>(null) }
+    var tappedIndex by remember(labels, values, highlightedIndex) { mutableStateOf<Int?>(null) }
+    val selectedIndex = if (onSelect == null) tappedIndex else highlightedIndex?.takeIf { it in labels.indices }
+    val select by rememberUpdatedState(onSelect ?: { tappedIndex = it })
     var focused by remember { mutableStateOf(false) }
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
     val selectionColor = MaterialTheme.colorScheme.primaryContainer
@@ -107,12 +114,14 @@ private fun DrawBarChart(
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                     val current = selectedIndex ?: highlightedIndex?.takeIf { it in labels.indices } ?: 0
-                    selectedIndex = when (event.key) {
-                        Key.DirectionLeft -> (current - 1).coerceAtLeast(0)
-                        Key.DirectionRight -> (current + 1).coerceAtMost(labels.lastIndex)
-                        Key.Enter -> current
-                        else -> return@onKeyEvent false
-                    }
+                    select(
+                        when (event.key) {
+                            Key.DirectionLeft -> (current - 1).coerceAtLeast(0)
+                            Key.DirectionRight -> (current + 1).coerceAtMost(labels.lastIndex)
+                            Key.Enter -> current
+                            else -> return@onKeyEvent false
+                        },
+                    )
                     true
                 }
                 .focusable()
@@ -120,14 +129,14 @@ private fun DrawBarChart(
                     contentDescription = descriptions.joinToString()
                     customActions = descriptions.mapIndexed { index, label ->
                         CustomAccessibilityAction(label) {
-                            selectedIndex = index
+                            select(index)
                             true
                         }
                     }
                 }
                 .pointerInput(labels, values, highlightedIndex) {
                     detectTapGestures { position ->
-                        selectedIndex = barIndexAt(position.x, labels.size, size.width.toFloat())
+                        select(barIndexAt(position.x, labels.size, size.width.toFloat()))
                     }
                 },
         ) {

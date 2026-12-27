@@ -83,8 +83,13 @@ class CategoryBreakdownTest {
         assertEquals(1_000L, food.months.last().directMinor(GASTO))
         assertEquals(2_000L, food.months[food.months.lastIndex - 1].totalMinor(GASTO))
         assertEquals("groceries", food.children.single().category?.id)
-        assertEquals(listOf("purchase", "direct"), food.transactions.map { it.id })
-        assertEquals(listOf(3_500L, 1_000L), food.transactions.map { it.amountMinor })
+        val foodInMonth = food.transactions.filter { YearMonth.from(it.date) == month }
+        assertEquals(listOf("purchase", "direct"), foodInMonth.map { it.id })
+        assertEquals(listOf(3_500L, 1_000L), foodInMonth.map { it.amountMinor })
+        assertEquals(
+            listOf(previousMonth.atDay(22) to 2_000L, previousMonth.atDay(1) to 500L),
+            food.transactions.drop(foodInMonth.size).map { it.date to it.amountMinor },
+        )
         assertEquals(0L, result.find("refunds")?.months?.last()?.totalMinor(INGRESO))
         assertEquals(501L, result.find("investments")?.months?.last()?.totalMinor(INGRESO))
         assertEquals(51L, result.find("investments")?.months?.last()?.totalMinor(GASTO))
