@@ -3,6 +3,7 @@ package com.mipatrimonio.app.ui.navigation
 import com.mipatrimonio.app.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,12 +30,10 @@ class DestinoTest {
 
     @Test
     fun `los tres destinos centrales corresponden al area de la pantalla`() {
-        val generales = listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
         val diarios = listOf(Destino.Movimientos, Destino.Categorias, Destino.Presupuesto)
         val patrimonio = listOf(Destino.Mes, Destino.Fondo, Destino.Hitos)
         val inversiones = listOf(Destino.Cartera, Destino.Operaciones, Destino.Rendimiento)
         val expected = mapOf(
-            Destino.Inicio to generales,
             Destino.Movimientos to diarios,
             Destino.Categorias to diarios,
             Destino.Presupuesto to diarios,
@@ -45,18 +44,17 @@ class DestinoTest {
             Destino.Operaciones to inversiones,
             Destino.Rendimiento to inversiones,
         )
-        assertEquals(expected, Destino.entries.associateWith { destinosCentrales(it.area) })
+        assertEquals(expected, (Destino.entries - Destino.Inicio).associateWith { destinosCentrales(requireNotNull(it.area)) })
     }
 
     @Test
-    fun `cartera se llama inversiones desde fuera de su area`() {
-        assertEquals(R.string.nav_cartera, tituloEnBarra(Destino.Cartera, Area.Inicio))
-        assertEquals(R.string.menu_portfolio, tituloEnBarra(Destino.Cartera, Area.Inversiones))
-        assertEquals(R.string.nav_movimientos, tituloEnBarra(Destino.Movimientos, Area.Inicio))
+    fun `inicio no tiene area propia ni entrada en el menu`() {
+        assertNull(Destino.Inicio.area)
+        assertTrue(menuGroups.flatMap { it.entries }.none { it.route == Destino.Inicio.ruta })
     }
 
     @Test
-    fun `el deslizamiento solo se habilita en las entradas del menu`() {
+    fun `el deslizamiento solo se habilita en inicio y en las entradas del menu`() {
         Destino.entries.forEach { assertTrue(isMenuRoute(it.ruta)) }
         assertTrue(isMenuRoute(Rutas.CUENTAS))
         assertFalse(isMenuRoute(Rutas.APUNTE))
@@ -74,17 +72,17 @@ class DestinoTest {
     @Test
     fun `el menu conserva los grupos y el orden de las rutas y titulos`() {
         assertEquals(
-            listOf(null, R.string.menu_daily, R.string.menu_wealth, R.string.nav_cartera, R.string.menu_general),
+            listOf(R.string.menu_daily, R.string.menu_wealth, R.string.nav_cartera, R.string.menu_general),
             menuGroups.map { it.title },
         )
         assertEquals(
-            listOf(1, 5, 3, 3, 4),
+            listOf(5, 3, 3, 4),
             menuGroups.map { it.entries.size },
         )
         val entries = menuGroups.flatMap { it.entries }
         assertEquals(
             listOf(
-                "inicio", "movimientos", "categorias", "presupuestos", "cuentas", "ordenes-permanentes",
+                "movimientos", "categorias", "presupuestos", "cuentas", "ordenes-permanentes",
                 "patrimonio/mes", "patrimonio/fondo", "patrimonio/hitos",
                 "inversiones", "inversiones/operaciones", "inversiones/rendimiento",
                 "importar", "copias-seguridad", "sincronizacion-rumbo", "ajustes",
@@ -94,7 +92,7 @@ class DestinoTest {
         assertEquals(entries.size, entries.map { it.route }.distinct().size)
         assertEquals(
             listOf(
-                R.string.nav_inicio, R.string.nav_movimientos, R.string.nav_categorias, R.string.menu_budgets,
+                R.string.nav_movimientos, R.string.nav_categorias, R.string.menu_budgets,
                 R.string.nav_cuentas, R.string.recurring_title,
                 R.string.wealth_month, R.string.wealth_fund, R.string.wealth_milestones_projection,
                 R.string.menu_portfolio, R.string.ops_title, R.string.perf_title,

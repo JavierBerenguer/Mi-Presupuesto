@@ -136,15 +136,13 @@ internal fun AppMenuContent(
             }
         }
         menuGroups.forEach { group ->
-            group.title?.let { title ->
-                Text(
-                    stringResource(title),
-                    Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 4.dp)
-                        .semantics { heading() },
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
+            Text(
+                stringResource(group.title),
+                Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 4.dp)
+                    .semantics { heading() },
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.titleSmall,
+            )
             group.entries.forEach { entry ->
                 val selected = entry.route == currentRoute
                 val color = if (selected) colors.primary else colors.onSurface

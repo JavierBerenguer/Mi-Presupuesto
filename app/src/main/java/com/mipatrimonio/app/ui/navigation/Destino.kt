@@ -7,15 +7,22 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.TransactionType
 import java.time.YearMonth
 
-enum class Area { Inicio, DiaADia, Patrimonio, Inversiones }
+enum class Area { DiaADia, Patrimonio, Inversiones }
 
-enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: ImageVector, val area: Area) {
-    Inicio("inicio", R.string.nav_inicio, MenuIcons.inicio, Area.Inicio),
+/** Inicio no tiene área propia: es común a todas. */
+enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: ImageVector, val area: Area?) {
+    Inicio("inicio", R.string.nav_inicio, MenuIcons.inicio, null),
     Movimientos("movimientos", R.string.nav_movimientos, MenuIcons.apuntes, Area.DiaADia),
     Categorias("categorias", R.string.nav_categorias, MenuIcons.categorias, Area.DiaADia),
     Presupuesto("presupuestos", R.string.nav_presupuesto, MenuIcons.presupuestos, Area.DiaADia),
@@ -34,16 +41,19 @@ enum class Destino(val ruta: String, @StringRes val titulo: Int, val icono: Imag
 }
 
 internal fun destinosCentrales(area: Area): List<Destino> = when (area) {
-    Area.Inicio -> listOf(Destino.Movimientos, Destino.Presupuesto, Destino.Cartera)
     Area.DiaADia -> listOf(Destino.Movimientos, Destino.Categorias, Destino.Presupuesto)
     Area.Patrimonio -> listOf(Destino.Mes, Destino.Fondo, Destino.Hitos)
     Area.Inversiones -> listOf(Destino.Cartera, Destino.Operaciones, Destino.Rendimiento)
 }
 
-/** Desde Inicio, Cartera es la puerta de toda el área y lleva su nombre. */
-@StringRes
-internal fun tituloEnBarra(destino: Destino, area: Area): Int =
-    if (destino == Destino.Cartera && area != Area.Inversiones) R.string.nav_cartera else destino.titulo
+/** El área de la barra inferior. En Inicio y en las pantallas secundarias se mantiene la última visitada. */
+@Composable
+internal fun rememberAreaDeBarra(destino: Destino?): Area {
+    var ultima by rememberSaveable { mutableStateOf(Area.DiaADia) }
+    val area = destino?.area ?: ultima
+    SideEffect { ultima = area }
+    return area
+}
 
 /** Rutas secundarias (con flecha atrás y sin barra inferior). */
 object Rutas {

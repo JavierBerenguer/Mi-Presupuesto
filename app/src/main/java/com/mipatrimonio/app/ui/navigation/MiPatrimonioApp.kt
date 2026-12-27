@@ -100,6 +100,7 @@ fun MiPatrimonioApp(
     val entry = navController.currentBackStackEntryAsState().value
     val route = entry?.destination?.route
     val destino = Destino.principales.firstOrNull { it.ruta == route }
+    val area = rememberAreaDeBarra(destino)
     val hasOwnTopBar = destino != null || route == Rutas.APUNTE || route == Rutas.ESTRUCTURA
 
     LaunchedEffect(entry) {
@@ -143,6 +144,7 @@ fun MiPatrimonioApp(
                 destino?.let { selected ->
                     BottomNavBar(
                         selected = selected,
+                        area = area,
                         onSelected = navController::navigateMain,
                         menuOpen = menuOpen,
                         onMenu = {

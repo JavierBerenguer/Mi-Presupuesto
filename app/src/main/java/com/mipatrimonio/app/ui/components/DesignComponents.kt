@@ -84,10 +84,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.ui.navigation.Area
 import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.navigation.MenuIcons
 import com.mipatrimonio.app.ui.navigation.destinosCentrales
-import com.mipatrimonio.app.ui.navigation.tituloEnBarra
 import com.mipatrimonio.app.ui.theme.LargeAmountStyle
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import com.mipatrimonio.app.ui.theme.extras
@@ -419,6 +419,7 @@ private const val LONGEST_LABEL_WIDTHS = 6.6f
 @Composable
 fun BottomNavBar(
     selected: Destino,
+    area: Area,
     onSelected: (Destino) -> Unit,
     onMenu: () -> Unit,
     menuOpen: Boolean = false,
@@ -437,7 +438,7 @@ fun BottomNavBar(
                 .selectableGroup()
                 .drawBehind { drawLine(borderColor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) },
         ) {
-            (listOf(Destino.Inicio) + destinosCentrales(selected.area) + listOf(null)).forEach { destination ->
+            (listOf(Destino.Inicio) + destinosCentrales(area) + listOf(null)).forEach { destination ->
                 val isSelected = if (destination == null) menuOpen else !menuOpen && destination == selected
                 val color = if (isSelected) activeColor else inactiveColor
                 val action = if (destination == null) {
@@ -463,7 +464,7 @@ fun BottomNavBar(
                         Icon(destination?.icono ?: MenuIcons.menu, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                     }
                     Text(
-                        stringResource(destination?.let { tituloEnBarra(it, selected.area) } ?: R.string.nav_menu),
+                        stringResource(destination?.titulo ?: R.string.nav_menu),
                         color = color,
                         fontSize = labelSize,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
@@ -599,13 +600,13 @@ private fun SegmentedControlShortOptionsPreview() = MiPatrimonioTheme {
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)
 @Composable
 private fun BottomNavBarDarkPreview() = MiPatrimonioTheme {
-    BottomNavBar(Destino.Inicio, {}, {})
+    BottomNavBar(Destino.Inicio, Area.DiaADia, {}, {})
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C, widthDp = 320, fontScale = 2f)
 @Composable
 private fun BottomNavBarNarrowLargeTextPreview() = MiPatrimonioTheme {
-    BottomNavBar(Destino.Presupuesto, {}, {})
+    BottomNavBar(Destino.Presupuesto, Area.DiaADia, {}, {})
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF15201C)
