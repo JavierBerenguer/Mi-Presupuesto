@@ -116,6 +116,30 @@ class LedgerSyncRepositoryTest {
         assertEquals(nameUuid("mipatrimonio:presupuesto_categorias:${budget.getString("id")}:$remoteCategory"), rule.getString("id"))
     }
 
+    @Test fun `una fila cifrada alterada detiene toda la pagina sin avanzar el cursor`() = runBlocking {
+        val key = ByteArray(32) { it.toByte() }
+        val vault = FakeVault()
+        vault.record.write(JSONObject().put("owner", server.userId).put("id", "m")
+            .put("key", java.util.Base64.getEncoder().encodeToString(key)).toString())
+        server.encryption = "activo"
+        server.device = JSONObject().put("id", "m").put("estado", "autorizado")
+        val client = server.client(vault)
+        val codec = CloudCipher(key)
+        val valid = codec.encrypt("categorias", remoteCategory(catFood, t0))
+        val bad = codec.encrypt("categorias", remoteCategory(accountB, t0))
+        bad.getJSONObject("cifrado").put("nombre", valid.getJSONObject("cifrado").getString("nombre"))
+        server.seed("categorias", valid)
+        server.seed("categorias", bad)
+        val failure = runCatching { sync.pullLedgerTable(LedgerTable.CATEGORIAS, client) }.exceptionOrNull()
+        assertTrue(failure is CloudAccessException)
+        assertNull(db.syncDao().cursor("categorias"))
+        assertNull(db.syncDao().categoryIncludingDeleted(catFood))
+        server.seed("categorias", codec.encrypt("categorias", remoteCategory(accountB, t0)))
+        sync.pullLedgerTable(LedgerTable.CATEGORIAS, client)
+        assertNotNull(db.syncDao().cursor("categorias"))
+        assertEquals("Web", db.syncDao().categoryIncludingDeleted(catFood)?.name)
+    }
+
     @Test fun `reintento identico no duplica ni vuelve a enviar`() = runBlocking {
         db.categoryDao().upsert(category())
         db.transactionDao().upsert(txn("33333333-0000-0000-0000-000000000001"))

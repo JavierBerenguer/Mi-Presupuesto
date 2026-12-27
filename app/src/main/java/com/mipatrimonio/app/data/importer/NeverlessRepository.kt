@@ -7,6 +7,8 @@ import com.mipatrimonio.app.data.prices.MarketHttp
 import com.mipatrimonio.app.data.prices.RestrictedMarketHttp
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.CloudAccessException
+import com.mipatrimonio.app.data.sync.CloudCipher
 import com.mipatrimonio.app.data.sync.NEVERLESS_ID
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
@@ -55,7 +57,7 @@ internal suspend fun neverlessPages(client: SyncAuthClient, path: String): List<
         }
         if (response.status == 401) throw NeverlessException(NeverlessError.SESSION)
         if (response.status !in 200..299) throw NeverlessException(NeverlessError.CONNECTION)
-        val rows = JSONArray(response.body)
+        val rows = CloudCipher.parseJson(response.body) as JSONArray
         repeat(rows.length()) { result.add(rows.getJSONObject(it)) }
     } while (rows.length() == limit)
     return result
@@ -94,7 +96,7 @@ private fun mergedMovements(
 ): List<NeverlessMovement> {
     val rows = remote.associateByTo(linkedMapOf()) { it.row.id }
     for (item in pending.sortedBy { it.id }) {
-        val row = JSONObject(item.json)
+        val row = CloudCipher.parseJson(item.json) as JSONObject
         if (row.getString("perfil_id") != profile) continue
         if (!row.isNull("deleted_at")) {
             rows.remove(item.filaId)
@@ -168,8 +170,10 @@ class NeverlessRepository(
         val before = dao.outboxFor("movimientos")
         val today = Instant.ofEpochMilli(now()).atZone(ZoneId.systemDefault()).toLocalDate()
         safely(NeverlessError.INVALID) {
-            val accounts = neverlessPages(client, "/rest/v1/cuentas_app?select=id,nombre&moneda=eq.EUR&archivada=eq.false&$filter")
-                .filter { matchesName(it.getString("nombre")) }
+            val encrypted = client.isEncrypted()
+            val fields = if (encrypted) "id,nombre,moneda" else "id,nombre&moneda=eq.EUR"
+            val accounts = neverlessPages(client, "/rest/v1/cuentas_app?select=$fields&archivada=eq.false&$filter")
+                .filter { (!encrypted || it.optString("moneda") == "EUR") && matchesName(it.getString("nombre")) }
             if (accounts.size > 1) throw NeverlessException(NeverlessError.MULTIPLE_ACCOUNTS)
             if (accounts.singleOrNull()?.getString("id") != remoteId) throw NeverlessException(NeverlessError.NO_ACCOUNT)
             val products = neverlessPages(client, "/rest/v1/productos?select=*&$filter")
@@ -247,6 +251,10 @@ class NeverlessRepository(
         throw known
     } catch (_: SyncSessionExpiredException) {
         throw NeverlessException(NeverlessError.SESSION)
+    } catch (_: CloudAccessException) {
+        throw NeverlessException(NeverlessError.SESSION)
+    } catch (_: IOException) {
+        throw NeverlessException(NeverlessError.CONNECTION)
     } catch (_: Exception) {
         throw NeverlessException(error)
     }

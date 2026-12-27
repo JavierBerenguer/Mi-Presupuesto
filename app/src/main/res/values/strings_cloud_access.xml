@@ -1,0 +1,27 @@
+<resources>
+    <string name="cloud_request">Autoriza este móvil en tu ordenador</string>
+    <string name="cloud_request_action">Pedir autorización</string>
+    <string name="cloud_wait">Escribe este código en el ordenador principal y acepta la solicitud.</string>
+    <string name="cloud_time">Esperando autorización. Quedan %1$d min y %2$02d s.</string>
+    <string name="cloud_rejected">El ordenador rechazó la solicitud. Puedes pedir otro código.</string>
+    <string name="cloud_expired">El código ha caducado. Pide otro para continuar.</string>
+    <string name="cloud_revoked">El ordenador retiró el acceso de este móvil. Vuelve a pedir autorización.</string>
+    <string name="cloud_lost">Falta la clave de este móvil. Cierra la sesión y vuelve a entrar para pedir autorización.</string>
+    <string name="cloud_missing">La nube ya no indica que tus datos estén cifrados. La sincronización está detenida. Revisa el cifrado en el ordenador principal.</string>
+    <string name="cloud_removed_action">He quitado el cifrado yo</string>
+    <string name="cloud_removed_title">¿Sincronizar sin cifrar?</string>
+    <string name="cloud_removed_body">Continúa solo si has quitado el cifrado desde el ordenador principal. Tus datos volverán a guardarse en la nube sin cifrar.</string>
+    <string name="cloud_removed_confirm">Sincronizar sin cifrar</string>
+    <string name="cloud_too_many">Ya hay tres solicitudes pendientes. Resuelve una en el ordenador o espera a que caduque.</string>
+    <string name="cloud_locked">La sincronización está detenida. Comprueba la autorización del móvil.</string>
+    <string name="cloud_check_failed">No se han podido verificar los datos de la nube. Vuelve a intentarlo.</string>
+    <string name="cloud_password">Contraseña de cifrado</string>
+    <string name="cloud_authorized">Móvil autorizado. Usa la contraseña que elegiste al activar el cifrado.</string>
+    <string name="cloud_password_wrong">No se pudo abrir la clave. Revisa la contraseña de cifrado.</string>
+    <string name="cloud_unlock">Desbloquear y sincronizar</string>
+    <string name="cloud_check">Volver a comprobar</string>
+    <string name="cloud_offline">No hay conexión con la nube. Comprueba la red y vuelve a intentarlo.</string>
+    <string name="cloud_session_expired">La sesión ha caducado. Inicia sesión de nuevo.</string>
+    <string name="cloud_sign_out">Si cierras la sesión, tendrás que volver a autorizar el móvil y escribir la contraseña de cifrado.</string>
+    <string name="cloud_other_account">Este móvil conserva la clave de otra cuenta. Entra con esa cuenta o cierra su sesión antes de cambiar de cuenta.</string>
+</resources>

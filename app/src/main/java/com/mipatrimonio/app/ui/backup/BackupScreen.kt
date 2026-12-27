@@ -103,6 +103,9 @@ fun BackupScreen(
                     Text(stringResource(R.string.backup_create_action))
                 }
                 if (state.operation == BackupOperation.CREATING) OperationProgress(R.string.backup_creating)
+                if (cloudState.encrypted && cloudState.availability != CloudBackupAvailability.LOCKED) {
+                    Text(stringResource(R.string.backup_cloud_encrypted))
+                }
                 OutlinedButton(
                     onClick = viewModel::requestCloudUpload,
                     enabled = !state.busy && cloudState.canUpload,
@@ -335,6 +338,7 @@ private fun cloudStatusText(state: CloudBackupUiState): String = when (state.ava
     CloudBackupAvailability.LOADING -> stringResource(R.string.backup_cloud_checking)
     CloudBackupAvailability.NO_SESSION -> stringResource(R.string.backup_cloud_no_session)
     CloudBackupAvailability.OFFLINE -> stringResource(R.string.backup_cloud_offline)
+    CloudBackupAvailability.LOCKED -> stringResource(state.accessReason ?: R.string.cloud_locked)
     CloudBackupAvailability.MISSING -> stringResource(R.string.backup_cloud_missing)
     CloudBackupAvailability.PRESENT -> state.uploadedAt?.let {
         stringResource(R.string.backup_cloud_last_date, formatUploadedAt(it))

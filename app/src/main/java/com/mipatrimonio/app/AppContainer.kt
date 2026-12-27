@@ -57,9 +57,20 @@ class AppContainer(context: Context) {
     val ledger = LedgerRepository(database)
     val settings = SettingsRepository(context.applicationContext)
     private val syncSessionStore = AndroidKeystoreSessionStore(context.applicationContext)
+    private var currentClient: Pair<Pair<String, String>, SyncAuthClient>? = null
+
+    @Synchronized
+    private fun syncClient(url: String, key: String): SyncAuthClient {
+        val config = url to key
+        currentClient?.takeIf { it.first == config }?.let { return it.second }
+        return SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore).also {
+            currentClient = config to it
+        }
+    }
+
     val sync = SyncRepository(
         database, settings, ledger,
-        authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
+        authFactory = ::syncClient,
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
         forgetAccount = { priceProviders.clear() },
         noBackupFilesDir = context.applicationContext.noBackupFilesDir,
@@ -76,7 +87,7 @@ class AppContainer(context: Context) {
     val neverless = NeverlessRepository(database, settings, sync)
     val cloudBackup = CloudBackupRepository(
         settings = settings,
-        authFactory = { url, key -> SyncAuthClient(SupabaseHttpTransport(url, key), syncSessionStore) },
+        authFactory = ::syncClient,
     )
     val neverlessDocuments = NeverlessDocumentReader(context.applicationContext.contentResolver)
     val pendingAutomationNotifier = PendingAutomationNotifier(context.applicationContext, settings)

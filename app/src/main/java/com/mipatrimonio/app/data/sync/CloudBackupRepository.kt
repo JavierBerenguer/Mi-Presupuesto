@@ -11,7 +11,10 @@ const val CLOUD_BACKUP_MAX_BYTES: Int = 2 * 1024 * 1024
 internal class RemoteStorageSession(
     val userId: String,
     val execute: suspend (SyncHttpRequest) -> SyncHttpResponse,
+    val backupKey: suspend () -> ByteArray? = { null },
 )
+
+internal data class CloudBackupInfo(val status: CloudBackupStatus, val encrypted: Boolean, val userId: String?)
 
 sealed interface CloudBackupStatus {
     data class Present(val uploadedAt: String?) : CloudBackupStatus
@@ -32,13 +35,22 @@ class CloudBackupRepository internal constructor(
                 null
             } else {
                 val client = authFactory(config.syncProjectUrl, config.syncPublishableKey)
-                if (!client.hasSession()) null else RemoteStorageSession(client.userId(), client::authorized)
+                if (!client.hasSession()) null else RemoteStorageSession(
+                    client.userId(), client::authorized, client::cloudBackupKey,
+                )
             }
         },
     )
 
-    suspend fun status(): CloudBackupStatus {
-        val session = sessionProvider() ?: return CloudBackupStatus.NoSession
+    suspend fun status(): CloudBackupStatus = info().status
+
+    internal suspend fun info(): CloudBackupInfo {
+        val session = sessionProvider() ?: return CloudBackupInfo(CloudBackupStatus.NoSession, false, null)
+        val encrypted = session.backupKey()?.also { it.fill(0) } != null
+        return CloudBackupInfo(list(session), encrypted, session.userId)
+    }
+
+    private suspend fun list(session: RemoteStorageSession): CloudBackupStatus {
         val response = session.execute(
             SyncHttpRequest(
                 method = "POST",
@@ -59,12 +71,24 @@ class CloudBackupRepository internal constructor(
         return CloudBackupStatus.Missing
     }
 
-    suspend fun upload(bytes: ByteArray) {
+    suspend fun upload(bytes: ByteArray) = uploadPrepared(null) { key ->
+        if (key != null) throw CloudBackupDamagedException()
+        bytes
+    }
+
+    internal suspend fun uploadPrepared(userId: String?, prepare: suspend (ByteArray?) -> ByteArray) {
+        val session = sessionProvider() ?: throw CloudBackupNoSessionException()
+        if (userId != null && userId != session.userId) throw CloudBackupNoSessionException()
+        val key = session.backupKey()
+        val bytes = try {
+            prepare(key)
+        } finally {
+            key?.fill(0)
+        }
         val encoded = Base64.getEncoder().encodeToString(bytes)
         if (encoded.length > CLOUD_BACKUP_MAX_BYTES) {
             throw CloudBackupTooLargeException()
         }
-        val session = sessionProvider() ?: throw CloudBackupNoSessionException()
         val response = session.execute(
             SyncHttpRequest(
                 method = "POST",
@@ -80,8 +104,20 @@ class CloudBackupRepository internal constructor(
         checkResponse(response)
     }
 
-    suspend fun download(): ByteArray {
+    suspend fun download(): ByteArray = downloadWithKey(null) { bytes, _ -> bytes }
+
+    internal suspend fun <T> downloadWithKey(userId: String?, read: suspend (ByteArray, ByteArray?) -> T): T {
         val session = sessionProvider() ?: throw CloudBackupNoSessionException()
+        if (userId != null && userId != session.userId) throw CloudBackupNoSessionException()
+        val key = session.backupKey()
+        return try {
+            read(download(session), key)
+        } finally {
+            key?.fill(0)
+        }
+    }
+
+    private suspend fun download(session: RemoteStorageSession): ByteArray {
         val response = session.execute(
             SyncHttpRequest(method = "GET", pathAndQuery = cloudBackupObjectPath(session.userId)),
         )

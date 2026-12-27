@@ -152,7 +152,9 @@ internal class LedgerSync(
     ): List<Pair<LedgerRow, String?>> {
         val response = client.authorized(
             SyncHttpRequest(
-                "POST", "/rest/v1/${table.remote}?on_conflict=id", body = JSONArray(batch.map { it.json }).toString(),
+                "POST", "/rest/v1/${table.remote}?on_conflict=id", body = JSONArray(batch.map { it.json }).let {
+                    if (client.isEncrypted()) CloudCipher.json(it) else it.toString()
+                },
                 headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"),
             ),
         )
@@ -207,20 +209,22 @@ internal class LedgerSync(
         try {
             retryWaiting(table, ctx, client, remoteError, problems, waitingIds)
             val start = parseCursor(sync.cursor(table.remote)?.ultimoUpdatedAt)
+            val encrypted = client.isEncrypted()
             var last = start
             do {
                 val response = client.authorized(SyncHttpRequest("GET", pagePath(table, last)))
                 if (response.status !in 200..299) throw remoteError(response)
-                val rows = JSONArray(response.body)
+                val rows = CloudCipher.parseJson(response.body) as JSONArray
                 db.withTransaction {
                     repeat(rows.length()) { index ->
                         val row = rows.getJSONObject(index)
                         receiveRow(table, row, ctx, problems, waitingIds)
                         last = row.getString("updated_at") to row.getString("id")
                     }
-                    if (last != start) sync.upsertCursor(SyncCursorEntity(table.remote, "${last.first}|${last.second}"))
+                    if (!encrypted && last != start) sync.upsertCursor(SyncCursorEntity(table.remote, "${last.first}|${last.second}"))
                 }
             } while (rows.length() == PAGE_SIZE)
+            if (encrypted && last != start) sync.upsertCursor(SyncCursorEntity(table.remote, "${last.first}|${last.second}"))
         } finally {
             waiting = marks.countWaiting(); publishProblems()
         }
@@ -234,7 +238,7 @@ internal class LedgerSync(
         for (chunk in waitingIds.toList().chunked(WAIT_CHUNK)) {
             val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/${table.remote}?select=*&id=in.(${chunk.joinToString(",")})"))
             if (response.status !in 200..299) throw remoteError(response)
-            val rows = JSONArray(response.body)
+            val rows = CloudCipher.parseJson(response.body) as JSONArray
             db.withTransaction {
                 val found = mutableSetOf<String>()
                 repeat(rows.length()) { index ->

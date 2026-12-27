@@ -49,6 +49,7 @@ class NeverlessRepositoryTest {
     private var movementResponse: SyncHttpResponse? = null
     private var balanceRejection: SyncHttpResponse? = null
     private var movementPosts = 0
+    private val movementQueries = mutableListOf<String>()
     private var interrupted = false
     private var online = true
     private var scheduled = 0
@@ -109,7 +110,10 @@ class NeverlessRepositoryTest {
         val params = path.substringAfter('?').split('&').map {
             URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
         }
-        if (rows === remote) movementResponse?.let { return it }
+        if (rows === remote) {
+            movementQueries.add(path)
+            movementResponse?.let { return it }
+        }
         if (rows === balances && request.method == "GET") onBalanceGet?.invoke()
         var result = rows.values.toList()
         for ((key, filter) in params) {
@@ -192,6 +196,23 @@ class NeverlessRepositoryTest {
         val row = JSONObject(db.syncDao().outboxFor("movimientos").single().json)
         assertEquals("buy", row.getJSONObject("extra").getString("neverlessId"))
         assertEquals(1, preview(csv).plan.changed)
+    }
+
+    @Test fun `busqueda local descarga cada pagina una vez por tanda sin filtrar campos privados en la URL`() = runBlocking {
+        repeat(1000) { remote["$it"] = webMovement("$it").put("extra", JSONObject.NULL) }
+        remote["a"] = webMovement("a").put("tipo", "dividendo")
+        remote["b"] = webMovement("b").put("deleted_at", "2024-01-05T00:00:00Z")
+        remote["c"] = webMovement("c").put("perfil_id", "otro")
+        remote["web"] = webMovement("web")
+        val batch = ImportedBatch()
+        assertEquals("web", batch.matches(client, "profile", "compra", "buy").single().getString("id"))
+        assertEquals("a", batch.matches(client, "profile", "dividendo", "buy").single().getString("id"))
+        assertTrue(batch.matches(client, "profile", "compra", "otro").isEmpty())
+        assertEquals(2, movementQueries.size)
+        assertTrue(movementQueries.none { "tipo" in it || "extra" in it || "buy" in it })
+        assertEquals("c", batch.matches(client, "otro", "compra", "buy").single().getString("id"))
+        remote.remove("web")
+        assertTrue(ImportedBatch().matches(client, "profile", "compra", "buy").isEmpty())
     }
 
     @Test fun `detecta en la segunda pagina la compra hecha en la web tras la vista previa`() = runBlocking {

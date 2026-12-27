@@ -19,12 +19,15 @@ class SyncOutboxWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val repository = (applicationContext as? MiPatrimonioApplication)?.container?.sync ?: return Result.failure()
         if (!repository.hasSession()) return Result.success()
         return try {
-            when (repository.processNextOutbox()) {
+            val encrypted = repository.authenticatedClient()?.isEncrypted() == true
+            when (repository.processOutboxBatch(limit = if (encrypted) 50 else 1)) {
                 OutboxResult.EMPTY, OutboxResult.BLOCKED -> Result.success()
                 OutboxResult.SENT -> { SyncScheduler.enqueueOutbox(applicationContext); Result.success() }
                 OutboxResult.RETRY -> Result.retry()
             }
         } catch (_: SyncSessionExpiredException) { Result.failure() }
+        catch (_: CloudAccessException) { Result.failure() }
+        catch (_: SyncConnectionException) { Result.retry() }
     }
 }
 
@@ -34,6 +37,7 @@ class PeriodicSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         if (!repository.hasSession()) return Result.success()
         return try { repository.synchronize(); Result.success() }
         catch (_: SyncSessionExpiredException) { Result.failure() }
+        catch (_: CloudAccessException) { Result.failure() }
         catch (_: Exception) { Result.retry() }
     }
 }
