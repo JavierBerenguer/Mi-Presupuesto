@@ -2,11 +2,13 @@ package com.mipatrimonio.app.ui.sync
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,9 +33,9 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!state.connected) {
             OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_project_url)) }, singleLine = true)
-            OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_publishable_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_publishable_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboard)
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_email)) }, singleLine = true)
-            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboard)
             Button(onClick = { viewModel.signIn(url, key, email, password); password = "" }, enabled = !state.busy && url.isNotBlank() && key.isNotBlank() && email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_sign_in)) }
             if (state.otherAccount) {
                 OutlinedButton(onClick = { confirmSignOut = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
@@ -116,6 +118,9 @@ internal fun isMissingWithholdingColumnError(error: String?): Boolean {
     )
 }
 
+/** Con este tipo, el teclado no guarda ni sugiere lo que se escribe. */
+private val passwordKeyboard = KeyboardOptions(keyboardType = KeyboardType.Password)
+
 @Composable
 private fun DeviceAuthorization(prompt: DevicePrompt, busy: Boolean, poll: Boolean, viewModel: SyncViewModel) {
     val full = Modifier.fillMaxWidth()
@@ -141,7 +146,7 @@ private fun DeviceAuthorization(prompt: DevicePrompt, busy: Boolean, poll: Boole
             Text(stringResource(R.string.cloud_authorized))
             OutlinedTextField(password, { password = it }, full, singleLine = true,
                 label = { Text(stringResource(R.string.cloud_password)) },
-                visualTransformation = PasswordVisualTransformation(), enabled = !busy,
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboard, enabled = !busy,
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant))
             Button(onClick = { viewModel.unlock(password); password = "" },
                 enabled = !busy && password.isNotEmpty(), modifier = full) {

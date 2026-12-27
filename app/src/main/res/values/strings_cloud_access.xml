@@ -19,7 +19,7 @@
     <string name="cloud_authorized">Móvil autorizado. Usa la contraseña que elegiste al activar el cifrado.</string>
     <string name="cloud_password_wrong">No se pudo abrir la clave. Revisa la contraseña de cifrado.</string>
     <string name="cloud_unlock">Desbloquear y sincronizar</string>
-    <string name="cloud_check">Comprobar autorización</string>
+    <string name="cloud_check">Volver a comprobar</string>
     <string name="cloud_offline">No hay conexión con la nube. Comprueba la red y vuelve a intentarlo.</string>
     <string name="cloud_session_expired">La sesión ha caducado. Inicia sesión de nuevo.</string>
     <string name="cloud_sign_out">Si cierras la sesión, tendrás que volver a autorizar el móvil y escribir la contraseña de cifrado.</string>
