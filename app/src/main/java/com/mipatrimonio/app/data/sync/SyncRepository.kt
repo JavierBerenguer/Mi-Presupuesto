@@ -37,6 +37,39 @@ import java.util.UUID
 
 internal const val NEVERLESS_ID = "neverlessId"
 
+private typealias ImportedIndex = Map<Pair<String, String>, List<JSONObject>>
+
+private class LookupFailure(val response: SyncHttpResponse) : Exception()
+
+internal class ImportedBatch {
+    private val byProfile = mutableMapOf<Pair<SyncAuthClient, String>, ImportedIndex>()
+
+    suspend fun matches(client: SyncAuthClient, profile: String, type: String, externalId: String): List<JSONObject> {
+        val index = byProfile.getOrPut(client to profile) { download(client, profile) }
+        return index[type to externalId].orEmpty()
+    }
+
+    private suspend fun download(client: SyncAuthClient, profile: String): ImportedIndex {
+        val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
+        val groups = mutableMapOf<Pair<String, String>, MutableList<JSONObject>>()
+        val limit = 1000
+        var offset = 0
+        do {
+            val page = "$path&order=id.asc&limit=$limit&offset=$offset"
+            val response = client.authorized(SyncHttpRequest("GET", page))
+            if (response.status !in 200..299) throw LookupFailure(response)
+            val rows = CloudCipher.parseJson(response.body) as JSONArray
+            repeat(rows.length()) { i ->
+                val movement = rows.getJSONObject(i)
+                val id = movement.optJSONObject("extra")?.presentText(NEVERLESS_ID) ?: return@repeat
+                groups.getOrPut(movement.getString("tipo") to id) { mutableListOf() }.add(movement)
+            }
+            offset += rows.length()
+        } while (rows.length() == limit)
+        return groups
+    }
+}
+
 enum class OutboxResult { EMPTY, SENT, RETRY, BLOCKED }
 
 class SyncRepository(
@@ -89,8 +122,23 @@ class SyncRepository(
         settings.setSyncEmail(session.email ?: email.trim())
         forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
         auth = client
-        synchronize()
+        if (client.devicePrompt(force = false) == null) synchronize()
         return session
+    }
+
+    internal suspend fun devicePrompt(force: Boolean = true) = authenticatedClient()?.devicePrompt(force)
+
+    internal suspend fun requestDevice(name: String) {
+        (authenticatedClient() ?: throw SyncSessionExpiredException()).requestDevice(name)
+    }
+
+    internal suspend fun acceptCloudRemoval() {
+        (authenticatedClient() ?: throw SyncSessionExpiredException()).acceptCloudRemoval()
+    }
+
+    internal suspend fun unlockDevice(password: String) {
+        (authenticatedClient() ?: throw SyncSessionExpiredException()).unlockDevice(password)
+        synchronize()
     }
 
     suspend fun hasSession(): Boolean = configuredAuth()?.hasSession() == true
@@ -143,7 +191,7 @@ class SyncRepository(
             dao.dropSupersededOutbox()
             publishAccounts()
             publishAccountBalances()
-            while (processNextOutbox() == OutboxResult.SENT) Unit
+            processOutboxBatch()
             // Primero la recepción completa del libro y solo después el envío (también cubre un móvil sin marcas).
             if (ledgerReceived) runLedgerStep("envío") { publishLedgerNow(client) }
         } finally {
@@ -175,6 +223,7 @@ class SyncRepository(
     catch (error: kotlin.coroutines.cancellation.CancellationException) { throw error }
     catch (error: SyncConnectionException) { throw error }
     catch (error: SyncSessionExpiredException) { throw error }
+    catch (error: CloudAccessException) { throw error }
     catch (error: Exception) { ledgerSync.recordFailure(step, error.message ?: "error desconocido"); false }
 
     /**
@@ -213,13 +262,14 @@ class SyncRepository(
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
+        val encrypted = client.isEncrypted()
         var greatest = cursor
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
             val path = "/rest/v1/$table?select=*&updated_at=gte.$encoded&order=updated_at.asc&limit=$PAGE_SIZE&offset=$offset"
             val response = client.authorized(SyncHttpRequest("GET", path))
             if (response.status !in 200..299) throw remoteError(response)
-            val rows = JSONArray(response.body)
+            val rows = CloudCipher.parseJson(response.body) as JSONArray
             detectAccountHistorySupport(table, rows)
             detectAccountShareSupport(table, rows)
             db.withTransaction {
@@ -228,10 +278,11 @@ class SyncRepository(
                     upsertDownloaded(table, row)
                     greatest = maxOf(greatest, row.getString("updated_at"))
                 }
-                if (greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
+                if (!encrypted && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
             }
             offset += rows.length()
         } while (rows.length() == PAGE_SIZE)
+        if (encrypted && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
     }
 
     suspend fun crearCompra(
@@ -379,9 +430,10 @@ class SyncRepository(
                 json.put("historial", accountHistory(account, transactions, transfers, liquidityMovements, balanceRecords))
             }
             if (config.syncAccountShareSupported) json.put("parte_patrimonio", account.shareBasisPoints)
-            val fingerprint = sha256(json.toString().replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
+            val payload = CloudCipher.queueJson(json)
+            val fingerprint = sha256(payload.replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
             if (dao.fingerprint(account.id)?.fingerprint != fingerprint) {
-                dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = json.toString(), creadoAt = clock()))
+                dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = payload, creadoAt = clock()))
                 dao.upsertFingerprint(SyncAccountFingerprintEntity(account.id, fingerprint))
                 enqueued = true
             }
@@ -392,7 +444,7 @@ class SyncRepository(
         }.forEach { missing ->
             val remoteId = accountIdToRemoteId(missing.accountId)
             val json = JSONObject().put("id", remoteId).put("deleted_at", nowIso())
-            dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = json.toString(), creadoAt = clock()))
+            dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = CloudCipher.queueJson(json), creadoAt = clock()))
             dao.upsertFingerprint(missing.copy(fingerprint = DELETED_FINGERPRINT))
             enqueued = true
         }
@@ -514,9 +566,10 @@ class SyncRepository(
             .put("saldo", MoneyMath.toDecimal(balance.balanceMinor, currency))
             .put("deleted_at", balance.deletedAt?.let { instantIso(it) } ?: JSONObject.NULL)
         val key = "balance:${balance.id}"
-        val fingerprint = sha256(json.toString())
+        val payload = CloudCipher.queueJson(json)
+        val fingerprint = sha256(payload)
         if (dao.fingerprint(key)?.fingerprint != fingerprint) {
-            dao.deletePendingFor("saldos_cuenta", balance.id); dao.upsertOutbox(SyncOutboxEntity(tabla = "saldos_cuenta", filaId = balance.id, json = json.toString(), creadoAt = clock()))
+            dao.deletePendingFor("saldos_cuenta", balance.id); dao.upsertOutbox(SyncOutboxEntity(tabla = "saldos_cuenta", filaId = balance.id, json = payload, creadoAt = clock()))
             dao.upsertFingerprint(SyncAccountFingerprintEntity(key, fingerprint))
             return true
         }
@@ -539,14 +592,28 @@ class SyncRepository(
 
     internal fun scheduleSync() = onOutboxEnqueued()
 
-    suspend fun processNextOutbox(): OutboxResult {
+    suspend fun processNextOutbox(): OutboxResult = processNextOutbox(ImportedBatch())
+
+    internal suspend fun processOutboxBatch(limit: Int = Int.MAX_VALUE): OutboxResult {
+        val imported = ImportedBatch()
+        repeat(limit) {
+            val result = processNextOutbox(imported)
+            if (result != OutboxResult.SENT) return result
+        }
+        return OutboxResult.SENT
+    }
+
+    private suspend fun processNextOutbox(imported: ImportedBatch): OutboxResult {
         val row = dao.firstOutbox() ?: return OutboxResult.EMPTY
         if (row.intentos >= MAX_ATTEMPTS) return OutboxResult.BLOCKED
         val client = configuredAuth() ?: return OutboxResult.RETRY
         val response = try {
-            if (row.tabla == "movimientos") resolveImportedMovement(row, client)?.let { return it }
-            client.authorized(SyncHttpRequest("POST", "/rest/v1/${row.tabla}?on_conflict=id", body = row.json,
-                headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")))
+            if (row.tabla == "movimientos") resolveImportedMovement(row, client, imported)?.let { return it }
+            client.authorizedRequest(
+                SyncHttpRequest("POST", "/rest/v1/${row.tabla}?on_conflict=id", body = row.json,
+                    headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")),
+                outboxId = row.id,
+            )
         } catch (_: SyncConnectionException) { return OutboxResult.RETRY }
         return when {
             response.status in 200..299 -> { dao.deleteOutbox(row.id); OutboxResult.SENT }
@@ -576,23 +643,37 @@ class SyncRepository(
         return OutboxResult.SENT
     }
 
-    private suspend fun resolveImportedMovement(row: SyncOutboxEntity, client: SyncAuthClient): OutboxResult? {
-        val payload = JSONObject(row.json)
+    private suspend fun resolveImportedMovement(
+        row: SyncOutboxEntity, client: SyncAuthClient, imported: ImportedBatch,
+    ): OutboxResult? {
+        val payload = CloudCipher.parseJson(row.json) as JSONObject
         val externalId = payload.optJSONObject("extra")?.presentText(NEVERLESS_ID) ?: return null
         val profile = payload.getString("perfil_id")
         val type = payload.getString("tipo")
-        val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}" +
-            "&tipo=eq.${encodePathSegment(type)}&${encodePathSegment("extra->>$NEVERLESS_ID")}=eq.${encodePathSegment(externalId)}" +
-            "&deleted_at=is.null"
-        val response = client.authorized(SyncHttpRequest("GET", path))
-        if (response.status !in 200..299) return failedResponse(row, response)
+        val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}"
         val existing = try {
-            val matches = JSONArray(response.body)
-            if (matches.length() == 0) return null
-            for (index in 0 until matches.length()) {
-                if (matches.getJSONObject(index).getString("id") == row.filaId) return null
+            val matches = if (client.isEncrypted()) {
+                imported.matches(client, profile, type, externalId)
+            } else {
+                val filtered = "$path&tipo=eq.${encodePathSegment(type)}" +
+                    "&${encodePathSegment("extra->>$NEVERLESS_ID")}=eq.${encodePathSegment(externalId)}&deleted_at=is.null"
+                val response = client.authorized(SyncHttpRequest("GET", filtered))
+                if (response.status !in 200..299) return failedResponse(row, response)
+                val rows = CloudCipher.parseJson(response.body) as JSONArray
+                List(rows.length()) { rows.getJSONObject(it) }
             }
-            matches.getJSONObject(0).toSyncMovement()
+            if (matches.isEmpty() || matches.any { it.getString("id") == row.filaId }) return null
+            matches.first().toSyncMovement()
+        } catch (error: LookupFailure) {
+            return failedResponse(row, error.response)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: CloudAccessException) {
+            throw error
+        } catch (error: SyncSessionExpiredException) {
+            throw error
+        } catch (error: SyncConnectionException) {
+            throw error
         } catch (_: Exception) {
             dao.markOutboxFailed(row.id, "No se pudo leer la operación de la nube.")
             return OutboxResult.BLOCKED
@@ -633,7 +714,7 @@ class SyncRepository(
             .put("nota", value.nota ?: JSONObject.NULL).put("deleted_at", value.deletedAt ?: JSONObject.NULL)
         // Tras el primer envío se omite extra para que el upsert conserve el de la nube.
         val metadata = extra ?: if (value.origen == "importacion") {
-            dao.latestMovementPayload(value.id)?.let { JSONObject(it).optJSONObject("extra") }
+            dao.latestMovementPayload(value.id)?.let { (CloudCipher.parseJson(it) as JSONObject).optJSONObject("extra") }
         } else null
         if (metadata != null) json.put("extra", metadata)
         if (value.retencionMinor != null) {
@@ -642,7 +723,7 @@ class SyncRepository(
             // Al recuperar una operación borrada, omitir el campo conservaría la retención anterior.
             json.put("retencion", JSONObject.NULL)
         }
-        dao.upsertOutbox(SyncOutboxEntity(tabla = "movimientos", filaId = value.id, json = json.toString(), creadoAt = clock()))
+        dao.upsertOutbox(SyncOutboxEntity(tabla = "movimientos", filaId = value.id, json = CloudCipher.queueJson(json), creadoAt = clock()))
     }
 
     private suspend fun upsertDownloaded(table: String, row: JSONObject) {
@@ -658,7 +739,7 @@ class SyncRepository(
                 ),
             )
             "movimientos" -> applyRemoteMovement(row.toSyncMovement(updated))
-            "resumen_cartera" -> dao.upsertResumen(SyncResumenEntity(row.getString("perfil_id"), row.optJSONObject("datos")?.toString() ?: "{}", row.nullableString("generado_at").orEmpty(), updated))
+            "resumen_cartera" -> dao.upsertResumen(SyncResumenEntity(row.getString("perfil_id"), row.optJSONObject("datos")?.let { CloudCipher.json(it) } ?: "{}", row.nullableString("generado_at").orEmpty(), updated))
             "cuentas_app" -> applyRemoteAccount(row, deleted, updated)
             "saldos_cuenta" -> applyRemoteBalance(row, deleted, updated)
         }

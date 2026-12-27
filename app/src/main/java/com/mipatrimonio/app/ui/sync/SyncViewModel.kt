@@ -1,5 +1,10 @@
 package com.mipatrimonio.app.ui.sync
 
+import com.mipatrimonio.app.R
+import com.mipatrimonio.app.data.sync.CloudAccessException
+import com.mipatrimonio.app.data.sync.DevicePrompt
+import com.mipatrimonio.app.data.sync.SyncConnectionException
+import com.mipatrimonio.app.data.sync.SyncSessionExpiredException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
@@ -17,6 +22,8 @@ data class SyncUiState(
     val loading: Boolean = true, val connected: Boolean = false, val email: String? = null,
     val projectUrl: String = "", val publishableKey: String = "", val profiles: List<SyncPerfilEntity> = emptyList(),
     val selectedProfileId: String? = null, val lastSyncAt: Long? = null, val pending: List<SyncOutboxEntity> = emptyList(),
+    val prompt: DevicePrompt? = null, val errorResource: Int? = null, val encrypted: Boolean = false,
+    val otherAccount: Boolean = false,
     val busy: Boolean = false, val error: String? = null, val ledger: LedgerProgress = LedgerProgress(), val ledgerEnabled: Boolean = false,
 )
 
@@ -27,27 +34,74 @@ class SyncViewModel(private val repository: SyncRepository, settings: SettingsRe
             profiles = profiles, selectedProfileId = config.syncProfileId, lastSyncAt = config.syncLastSuccessAt, pending = outbox, ledger = ledger, ledgerEnabled = config.syncLedgerEnabled)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncUiState())
 
-    init { viewModelScope.launch { local.value = local.value.copy(connected = repository.hasSession()) } }
+    init { refreshDevice() }
+
+    fun refreshDevice() = runAction { updateDevice(true) }
+
+    private suspend fun updateDevice(force: Boolean) {
+        val client = repository.authenticatedClient()
+        val prompt = client?.devicePrompt(force)
+        val encrypted = prompt != null || client?.isEncrypted() == true
+        local.value = local.value.copy(connected = client != null, prompt = prompt, encrypted = encrypted, otherAccount = false)
+    }
+
+    fun requestDevice() = runAction {
+        repository.requestDevice(android.os.Build.MODEL)
+        updateDevice(false)
+    }
+
+    fun acceptCloudRemoval() = runAction {
+        repository.acceptCloudRemoval()
+        updateDevice(false)
+    }
+
+    fun unlock(password: String) = runAction {
+        repository.unlockDevice(password)
+        updateDevice(false)
+    }
 
     fun signIn(url: String, key: String, email: String, password: String) = runAction {
         val session = repository.signIn(url, key, email, password)
-        local.value = local.value.copy(connected = true, email = session.email)
+        local.value = local.value.copy(email = session.email)
+        updateDevice(false)
     }
-    fun synchronize() = runAction { repository.synchronize() }
-    /** Encender sincroniza enseguida: primero recibe todo y después envía el historial. */
+
+    fun synchronize() = runAction { repository.synchronize(); updateDevice(false) }
+
     fun setLedgerEnabled(enabled: Boolean) = runAction {
         repository.setLedgerEnabled(enabled)
         if (enabled) repository.synchronize()
     }
+
     fun selectProfile(id: String) { viewModelScope.launch { repository.selectProfile(id) } }
-    fun signOut() = runAction { repository.signOut(); local.value = local.value.copy(connected = false, email = null) }
-    fun clearError() { local.value = local.value.copy(error = null) }
+    fun signOut() = runAction { repository.signOut(); local.value = SyncUiState() }
+    fun clearError() { local.value = local.value.copy(error = null, errorResource = null) }
 
     private fun runAction(block: suspend () -> Unit) {
         viewModelScope.launch {
-            local.value = local.value.copy(busy = true, error = null)
-            try { block() } catch (error: Exception) {
-                local.value = local.value.copy(error = error.message ?: "No se pudo completar la operación")
+            if (local.value.busy) return@launch
+            local.value = local.value.copy(busy = true, error = null, errorResource = null)
+            try {
+                block()
+            } catch (error: kotlin.coroutines.cancellation.CancellationException) {
+                throw error
+            } catch (_: SyncSessionExpiredException) {
+                local.value = local.value.copy(connected = false, prompt = null, errorResource = R.string.cloud_session_expired)
+            } catch (error: CloudAccessException) {
+                if (error.reason == R.string.cloud_other_account) {
+                    local.value = local.value.copy(otherAccount = true, encrypted = true, errorResource = error.reason)
+                    return@launch
+                }
+                val prompt = try { repository.devicePrompt(false) } catch (_: Exception) { local.value.prompt }
+                local.value = local.value.copy(connected = repository.hasSession(), prompt = prompt,
+                    encrypted = prompt != null || local.value.encrypted,
+                    errorResource = error.reason.takeUnless { prompt != null && it == R.string.cloud_locked })
+            } catch (_: SyncConnectionException) {
+                local.value = local.value.copy(connected = repository.hasSession(), errorResource = R.string.cloud_offline)
+            } catch (error: Exception) {
+                local.value = if (local.value.encrypted || error !is IllegalArgumentException || error.message == null)
+                    local.value.copy(errorResource = R.string.cloud_check_failed)
+                else local.value.copy(error = error.message)
             } finally { local.value = local.value.copy(busy = false) }
         }
     }

@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.prices
 
+import com.mipatrimonio.app.data.sync.CloudAccessException
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncConnectionException
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
@@ -139,6 +140,7 @@ class PriceProviderRepository(
         } catch (_: SyncConnectionException) {
             throw ProviderSettingsException(ProviderError.CONNECTION)
         } catch (_: SyncSessionExpiredException) { throw ProviderSettingsException(ProviderError.SESSION) }
+        catch (_: CloudAccessException) { throw ProviderSettingsException(ProviderError.SESSION) }
         if (response.status >= 500) throw ProviderSettingsException(ProviderError.CONNECTION)
         if (response.status !in 200..299) throw ProviderSettingsException(ProviderError.REJECTED)
         val saved = runCatching { JSONArray(response.body).length() }.getOrDefault(0)

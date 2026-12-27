@@ -1,5 +1,7 @@
 package com.mipatrimonio.app.data.sync
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -10,29 +12,98 @@ data class SyncSession(val accessToken: String, val expiresAtMillis: Long, val e
 }
 
 class SyncAuthClient(private val transport: SyncTransport, private val store: SessionStore, private val now: () -> Long = System::currentTimeMillis) {
+    internal constructor(transport: SyncTransport, store: SessionStore, vault: DeviceVault, now: () -> Long = System::currentTimeMillis) :
+        this(transport, store, now) {
+        cloud = CloudAccess(vault, now, ::send)
+    }
+
+    private var cloud: CloudAccess? = (store as? AndroidKeystoreSessionStore)?.let { CloudAccess(it.vault, now, ::send) }
+    private val gate = Mutex()
     private val mutex = Mutex()
     @Volatile private var session: SyncSession? = null
 
-    suspend fun signIn(email: String, password: String): SyncSession = mutex.withLock {
+    suspend fun signIn(email: String, password: String): SyncSession = gate.withLock {
         val response = transport.execute(SyncHttpRequest("POST", "/auth/v1/token?grant_type=password", body = JSONObject().put("email", email).put("password", password).toString()))
         if (response.status == 400 || response.status == 401) throw IllegalArgumentException("Las credenciales no son correctas")
         if (response.status >= 500) throw SyncConnectionException("El proyecto está pausado o no está accesible")
         require(response.status in 200..299) { "No se pudo iniciar sesión" }
-        accept(response.body, email)
+        mutex.withLock {
+            cloud?.verifyAccount(owner(subject(JSONObject(response.body).getString("access_token"))))
+            cloud?.invalidate()
+            accept(response.body, email)
+        }
     }
 
-    suspend fun authorized(request: SyncHttpRequest): SyncHttpResponse {
+    private suspend fun <T> guarded(block: suspend (CloudAccess?) -> T): T = gate.withLock {
+        if (cloud == null) return@withLock block(null)
+        withContext(Dispatchers.IO) {
+            try {
+                block(cloud)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+            catch (e: SyncSessionExpiredException) { throw e }
+            catch (e: SyncConnectionException) { throw e }
+            catch (e: CloudAccessException) { throw e }
+            catch (_: Exception) { throw CloudAccessException(com.mipatrimonio.app.R.string.cloud_check_failed) }
+        }
+    }
+
+    internal suspend fun devicePrompt(force: Boolean = true): DevicePrompt? = guarded {
+        it?.check(owner(userId()), force)
+        it?.prompt
+    }
+
+    internal suspend fun requestDevice(name: String) = guarded {
+        requireNotNull(it).request(owner(userId()), name)
+    }
+
+    internal suspend fun unlockDevice(password: String) = guarded {
+        requireNotNull(it).open(owner(userId()), password)
+    }
+
+    internal suspend fun acceptCloudRemoval() = guarded {
+        requireNotNull(it).acceptRemoval(owner(userId()))
+    }
+
+    internal suspend fun isEncrypted(): Boolean = guarded {
+        it?.check(owner(userId()))
+        it?.ensureReady()
+        it?.cipher != null
+    }
+
+    internal suspend fun cloudBackupKey(): ByteArray? = guarded {
+        it?.check(owner(userId()), force = true)
+        it?.ensureReady()
+        it?.cipher?.key?.copyOf()
+    }
+
+    suspend fun authorized(request: SyncHttpRequest): SyncHttpResponse = authorizedRequest(request, null)
+
+    internal suspend fun authorizedRequest(request: SyncHttpRequest, outboxId: Long?): SyncHttpResponse = guarded { access ->
+        if (access == null) return@guarded send(request)
+        access.check(owner(userId()))
+        access.ensureReady()
+        val table = request.pathAndQuery.removePrefix("/rest/v1/").substringBefore('?')
+        val prepared = access.prepare(table, request, outboxId)
+        access.receive(table, send(prepared))
+    }
+
+    private suspend fun send(request: SyncHttpRequest): SyncHttpResponse {
         var current = accessToken()
         var response = transport.execute(request.copy(accessToken = current))
         if (response.status == 401) {
             current = refresh(force = true).accessToken
             response = transport.execute(request.copy(accessToken = current))
         }
+        if (response.status == 401) throw SyncSessionExpiredException()
         return response
     }
 
-    suspend fun userId(): String {
-        val token = accessToken()
+    suspend fun userId(): String = subject(accessToken())
+
+    private fun owner(user: String): String =
+        (transport as? SupabaseHttpTransport)?.let { "${it.projectHost}/$user" } ?: user
+
+    private fun subject(token: String): String {
         return runCatching {
             val payload = token.split('.').getOrNull(1) ?: error("JWT incompleto")
             val padded = payload.padEnd((payload.length + 3) / 4 * 4, '=')
@@ -44,7 +115,14 @@ class SyncAuthClient(private val transport: SyncTransport, private val store: Se
     }
 
     suspend fun hasSession(): Boolean = session != null || store.readRefreshToken() != null
-    suspend fun signOut() { mutex.withLock { session = null; store.clear() } }
+    suspend fun signOut() = gate.withLock {
+        mutex.withLock {
+            session = null
+            store.clear()
+            cloud?.clear()
+            Unit
+        }
+    }
 
     private suspend fun accessToken(): String {
         val value = session

@@ -8,12 +8,14 @@ import com.mipatrimonio.app.data.backup.BackupFileAccess
 import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.backup.BackupService
 import com.mipatrimonio.app.data.backup.BackupException
+import com.mipatrimonio.app.data.backup.CloudBackupContainer
 import com.mipatrimonio.app.data.db.AccountEntity
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.export.CsvExportRepository
 import com.mipatrimonio.app.data.export.CsvExportService
 import com.mipatrimonio.app.data.sync.CloudBackupRepository
+import com.mipatrimonio.app.data.sync.CloudAccessException
 import com.mipatrimonio.app.data.sync.RemoteStorageSession
 import com.mipatrimonio.app.data.sync.SyncConnectionException
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
@@ -397,6 +399,84 @@ class BackupViewModelTest {
 
         assertEquals("Actual", db.accountDao().getAllForBackup().single().name)
         assertFalse(viewModel.uiState.value.showRestoreConfirmation)
+    }
+
+    @Test
+    fun `sin acceso a la clave no llega a listar ni a descargar o subir`() = runTest {
+        var storageCalls = 0
+        val cloud = CloudBackupRepository(sessionProvider = {
+            RemoteStorageSession("user-1", execute = {
+                storageCalls++
+                SyncHttpResponse(200, "[]")
+            }, backupKey = { throw CloudAccessException() })
+        })
+        val vm = viewModel(cloud)
+        val locked = vm.cloudState.first { !it.busy && it.availability == CloudBackupAvailability.LOCKED }
+        assertFalse(locked.canUpload)
+        assertFalse(locked.canRestore)
+        assertTrue(locked.canRetry)
+        assertTrue(runCatching { cloud.download() }.exceptionOrNull() is CloudAccessException)
+        assertTrue(runCatching { cloud.upload(byteArrayOf(1)) }.exceptionOrNull() is CloudAccessException)
+        assertEquals(0, storageCalls)
+    }
+
+    @Test
+    fun `dos moviles autorizados comparten copia sin pedir contraseña y siguen leyendo copias antiguas`() = runTest {
+        val original = AccountEntity("a", "Nombre privado", "CORRIENTE", "EUR", 100, false, 1, 1)
+        db.accountDao().insertAllForRestore(listOf(original))
+        val service = backupService()
+        val old = service.create("12345678".toCharArray()).first
+        var stored: String? = null
+        var checked = false
+        var key = ByteArray(32) { it.toByte() }
+        fun mobile() = CloudBackupRepository(sessionProvider = {
+            RemoteStorageSession("user-1", execute = { request ->
+                check(checked)
+                checked = false
+                when {
+                    request.pathAndQuery.contains("/list/") -> SyncHttpResponse(
+                        200, if (stored == null) "[]" else """[{"name":"copia-movil.mipatrimonio.b64"}]""",
+                    )
+                    request.method == "POST" -> {
+                        stored = request.body
+                        SyncHttpResponse(200, "{}")
+                    }
+                    else -> SyncHttpResponse(200, requireNotNull(stored))
+                }
+            }, backupKey = {
+                checked = true
+                key.copyOf()
+            })
+        })
+        val sender = viewModel(mobile())
+        sender.cloudState.first { it.canUpload }
+        sender.requestCloudUpload()
+        val sent = sender.cloudState.first { !it.busy && (it.sentRecordCount != null || it.message != null || it.showCreatePassword) }
+        assertFalse(sent.showCreatePassword)
+        assertNull(sent.message)
+        val cloud = Base64.getDecoder().decode(requireNotNull(stored))
+        assertTrue(CloudBackupContainer.matches(cloud))
+        assertFalse(cloud.decodeToString().contains(original.name))
+        db.accountDao().deleteAllForRestore()
+        val receiver = viewModel(mobile())
+        receiver.cloudState.first { it.canRestore }
+        receiver.requestCloudRestore()
+        receiver.uiState.first { it.showRestoreConfirmation }
+        assertFalse(receiver.cloudState.value.showRestorePassword)
+        assertTrue(db.accountDao().getAllForBackup().isEmpty())
+        receiver.confirmRestore()
+        receiver.uiState.first { it.notice == BackupNotice.RESTORED }
+        assertEquals(original.name, db.accountDao().getAllForBackup().single().name)
+
+        key = ByteArray(32)
+        receiver.requestCloudRestore()
+        receiver.cloudState.first { it.message == CloudBackupMessage.DAMAGED }
+        assertFalse(receiver.uiState.value.showRestoreConfirmation)
+        stored = Base64.getEncoder().encodeToString(old)
+        receiver.requestCloudRestore()
+        receiver.cloudState.first { it.showRestorePassword }
+        receiver.inspectCloudRestore("12345678")
+        receiver.uiState.first { it.showRestoreConfirmation }
     }
 
     @Test

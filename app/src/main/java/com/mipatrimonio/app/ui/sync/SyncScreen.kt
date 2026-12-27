@@ -13,6 +13,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.LedgerPhase
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.data.sync.DevicePrompt
+import com.mipatrimonio.app.data.sync.DeviceStep
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
@@ -31,28 +34,38 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
             OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_publishable_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_email)) }, singleLine = true)
             OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-            Button(onClick = { viewModel.signIn(url, key, email, password) }, enabled = !state.busy && url.isNotBlank() && key.isNotBlank() && email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_sign_in)) }
+            Button(onClick = { viewModel.signIn(url, key, email, password); password = "" }, enabled = !state.busy && url.isNotBlank() && key.isNotBlank() && email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_sign_in)) }
+            if (state.otherAccount) {
+                OutlinedButton(onClick = { confirmSignOut = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.sync_sign_out))
+                }
+            }
         } else {
             Text(stringResource(R.string.sync_connected_as, state.email ?: email), style = MaterialTheme.typography.titleMedium)
-            Text(state.lastSyncAt?.let { stringResource(R.string.sync_last_sync, DateFormat.getDateTimeInstance().format(Date(it))) } ?: stringResource(R.string.sync_never_synced))
-            state.profiles.firstOrNull { it.id == state.selectedProfileId }?.let { profile ->
-                Text(stringResource(R.string.sync_profile_principal, profile.nombre), style = MaterialTheme.typography.bodyMedium)
-            }
-            Button(onClick = viewModel::synchronize, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_now)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(stringResource(R.string.sync_ledger_switch), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                Switch(checked = state.ledgerEnabled, onCheckedChange = viewModel::setLedgerEnabled, enabled = !state.busy)
-            }
-            Text(stringResource(R.string.sync_ledger_warning), style = MaterialTheme.typography.bodySmall)
-            if (state.ledgerEnabled) {
-                val ledger = state.ledger
-                if (ledger.phase == LedgerPhase.RECEIVING) Text(stringResource(R.string.sync_ledger_receiving, ledger.table ?: ""))
-                else if (ledger.phase == LedgerPhase.SENDING) Text(stringResource(R.string.sync_ledger_progress, ledger.table ?: "", ledger.sent))
-                if (ledger.waiting > 0) Text(stringResource(R.string.sync_ledger_waiting, ledger.waiting))
-                if (ledger.errors > 0) Text(
-                    stringResource(R.string.sync_ledger_errors, ledger.errors, ledger.lastError.orEmpty()),
-                    color = MaterialTheme.colorScheme.error,
-                )
+            val prompt = state.prompt
+            if (prompt != null) {
+                DeviceAuthorization(prompt, state.busy, state.errorResource == null, viewModel)
+            } else {
+                Text(state.lastSyncAt?.let { stringResource(R.string.sync_last_sync, DateFormat.getDateTimeInstance().format(Date(it))) } ?: stringResource(R.string.sync_never_synced))
+                state.profiles.firstOrNull { it.id == state.selectedProfileId }?.let { profile ->
+                    Text(stringResource(R.string.sync_profile_principal, profile.nombre), style = MaterialTheme.typography.bodyMedium)
+                }
+                Button(onClick = viewModel::synchronize, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_now)) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(stringResource(R.string.sync_ledger_switch), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = state.ledgerEnabled, onCheckedChange = viewModel::setLedgerEnabled, enabled = !state.busy)
+                }
+                Text(stringResource(R.string.sync_ledger_warning), style = MaterialTheme.typography.bodySmall)
+                if (state.ledgerEnabled) {
+                    val ledger = state.ledger
+                    if (ledger.phase == LedgerPhase.RECEIVING) Text(stringResource(R.string.sync_ledger_receiving, ledger.table ?: ""))
+                    else if (ledger.phase == LedgerPhase.SENDING) Text(stringResource(R.string.sync_ledger_progress, ledger.table ?: "", ledger.sent))
+                    if (ledger.waiting > 0) Text(stringResource(R.string.sync_ledger_waiting, ledger.waiting))
+                    if (ledger.errors > 0) Text(
+                        stringResource(R.string.sync_ledger_errors, ledger.errors, ledger.lastError.orEmpty()),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             OutlinedButton(onClick = { confirmSignOut = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_sign_out)) }
             if (state.pending.isNotEmpty()) {
@@ -68,7 +81,7 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
         }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
-    state.error?.let { error ->
+    (state.errorResource?.let { stringResource(it) } ?: state.error)?.let { error ->
         AlertDialog(
             onDismissRequest = viewModel::clearError,
             title = { Text(stringResource(R.string.common_operation_error_title)) },
@@ -76,7 +89,24 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
             confirmButton = { TextButton(onClick = viewModel::clearError) { Text(stringResource(R.string.common_accept)) } },
         )
     }
-    if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false }, title = { Text(stringResource(R.string.sync_sign_out_confirm_title)) }, text = { Text(stringResource(R.string.sync_sign_out_confirm_body)) }, confirmButton = { TextButton(onClick = { confirmSignOut = false; viewModel.signOut() }) { Text(stringResource(R.string.sync_sign_out)) } }, dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.common_cancel)) } })
+    if (confirmSignOut) AlertDialog(
+        onDismissRequest = { confirmSignOut = false },
+        title = { Text(stringResource(R.string.sync_sign_out_confirm_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.sync_sign_out_confirm_body))
+                if (state.encrypted) Text(stringResource(R.string.cloud_sign_out))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { confirmSignOut = false; viewModel.signOut() }) {
+                Text(stringResource(R.string.sync_sign_out))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
 }
 
 internal fun isMissingWithholdingColumnError(error: String?): Boolean {
@@ -84,4 +114,74 @@ internal fun isMissingWithholdingColumnError(error: String?): Boolean {
     return "retencion" in normalized && (
         "column" in normalized || "columna" in normalized || "schema cache" in normalized
     )
+}
+
+@Composable
+private fun DeviceAuthorization(prompt: DevicePrompt, busy: Boolean, poll: Boolean, viewModel: SyncViewModel) {
+    val full = Modifier.fillMaxWidth()
+    when (prompt.step) {
+        DeviceStep.WAIT -> {
+            var seconds by remember(prompt.until) { mutableLongStateOf(0L) }
+            LaunchedEffect(prompt.until, poll) {
+                if (!poll) return@LaunchedEffect
+                var ticks = 0
+                while (true) {
+                    seconds = ((prompt.until - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
+                    if (seconds == 0L || ++ticks % 5 == 0) viewModel.refreshDevice()
+                    delay(if (seconds == 0L) 5000L else 1000L)
+                }
+            }
+            Text(stringResource(R.string.cloud_request), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.cloud_wait))
+            Text(prompt.code.chunked(4).joinToString(" "), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.cloud_time, seconds / 60, seconds % 60))
+        }
+        DeviceStep.PASSWORD -> {
+            var password by remember { mutableStateOf("") }
+            Text(stringResource(R.string.cloud_authorized))
+            OutlinedTextField(password, { password = it }, full, singleLine = true,
+                label = { Text(stringResource(R.string.cloud_password)) },
+                visualTransformation = PasswordVisualTransformation(), enabled = !busy,
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant))
+            Button(onClick = { viewModel.unlock(password); password = "" },
+                enabled = !busy && password.isNotEmpty(), modifier = full) {
+                Text(stringResource(R.string.cloud_unlock))
+            }
+        }
+        DeviceStep.LOST -> Text(stringResource(R.string.cloud_lost))
+        DeviceStep.MISSING -> {
+            var confirm by remember { mutableStateOf(false) }
+            Text(stringResource(R.string.cloud_missing))
+            OutlinedButton(onClick = viewModel::refreshDevice, enabled = !busy, modifier = full) {
+                Text(stringResource(R.string.cloud_check))
+            }
+            TextButton(onClick = { confirm = true }, enabled = !busy, modifier = full) {
+                Text(stringResource(R.string.cloud_removed_action))
+            }
+            if (confirm) AlertDialog(
+                onDismissRequest = { confirm = false },
+                title = { Text(stringResource(R.string.cloud_removed_title)) },
+                text = { Text(stringResource(R.string.cloud_removed_body)) },
+                confirmButton = {
+                    TextButton(onClick = { confirm = false; viewModel.acceptCloudRemoval() }) {
+                        Text(stringResource(R.string.cloud_removed_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) }
+                },
+            )
+        }
+        else -> {
+            Text(stringResource(when (prompt.step) {
+                DeviceStep.REJECTED -> R.string.cloud_rejected
+                DeviceStep.EXPIRED -> R.string.cloud_expired
+                DeviceStep.REVOKED -> R.string.cloud_revoked
+                else -> R.string.cloud_request
+            }))
+            Button(onClick = viewModel::requestDevice, enabled = !busy, modifier = full) {
+                Text(stringResource(R.string.cloud_request_action))
+            }
+        }
+    }
 }
