@@ -59,7 +59,7 @@ sealed interface PortfolioSummaryResult {
 
 object PortfolioSummaryParser {
     fun parse(json: String): PortfolioSummaryResult = runCatching {
-        val root = JSONObject(json)
+        val root = CloudCipher.parseJson(json) as JSONObject
         require(root.optInt("version", -1) == 1) { "La versión del resumen no es compatible" }
         val totalJson = root.getJSONObject("total")
         val array = root.getJSONArray("productos")

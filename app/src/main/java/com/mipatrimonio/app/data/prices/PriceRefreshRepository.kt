@@ -3,6 +3,7 @@ package com.mipatrimonio.app.data.prices
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.sync.CloudCipher
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import java.math.BigDecimal
@@ -160,7 +161,7 @@ class PriceRefreshRepository(
         do {
             val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/productos?select=id,tipo,fuente,codigo,moneda,extra&deleted_at=is.null&order=id.asc&limit=$PAGE_SIZE&offset=$offset"))
             if (response.status !in 200..299) error("No se pudieron leer los productos")
-            val page = JSONArray(response.body)
+            val page = CloudCipher.parseJson(response.body) as JSONArray
             for (index in 0 until page.length()) {
                 val row = page.getJSONObject(index)
                 val extra = row.optJSONObject("extra")
@@ -213,7 +214,8 @@ class PriceRefreshRepository(
 
     private suspend fun post(client: SyncAuthClient, table: String, conflict: String, rows: List<JSONObject>): PostResult = try {
         val response = client.authorized(SyncHttpRequest(
-            "POST", "/rest/v1/$table?on_conflict=$conflict", body = JSONArray(rows).toString(),
+            "POST", "/rest/v1/$table?on_conflict=$conflict",
+            body = if (table == "precios" && client.isEncrypted()) CloudCipher.json(JSONArray(rows)) else JSONArray(rows).toString(),
             headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"),
         ))
         when (response.status) {

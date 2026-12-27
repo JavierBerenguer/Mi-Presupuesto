@@ -17,6 +17,7 @@ interface SessionStore {
 }
 
 class AndroidKeystoreSessionStore(context: Context) : SessionStore {
+    internal val vault = AndroidDeviceVault(context.noBackupFilesDir)
     private val file = EncryptedFile(context.noBackupFilesDir.resolve("sync_session.bin"))
 
     override suspend fun readRefreshToken(): String? = file.read()

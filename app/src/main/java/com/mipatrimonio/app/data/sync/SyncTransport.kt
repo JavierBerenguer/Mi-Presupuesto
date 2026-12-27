@@ -22,6 +22,8 @@ fun interface SyncTransport { suspend fun execute(request: SyncHttpRequest): Syn
 class SupabaseHttpTransport(projectUrl: String, private val publishableKey: String) : SyncTransport {
     private val baseUri = validateConfiguration(projectUrl, publishableKey)
 
+    internal val projectHost: String get() = baseUri.host.lowercase()
+
     override suspend fun execute(request: SyncHttpRequest): SyncHttpResponse = withContext(Dispatchers.IO) {
         require(request.method in ALLOWED_METHODS) { "Método HTTP no permitido" }
         require(request.pathAndQuery.startsWith('/')) { "Ruta remota no válida" }

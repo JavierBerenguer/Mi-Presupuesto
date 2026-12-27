@@ -8,6 +8,9 @@ import com.mipatrimonio.app.data.backup.BackupException
 import com.mipatrimonio.app.data.backup.BackupFileAccess
 import com.mipatrimonio.app.data.backup.BackupService
 import com.mipatrimonio.app.data.backup.BackupSummary
+import com.mipatrimonio.app.data.backup.CloudBackupContainer
+import com.mipatrimonio.app.data.sync.CloudAccessException
+import com.mipatrimonio.app.data.sync.CloudBackupInfo
 import com.mipatrimonio.app.data.export.CsvExportArchive
 import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.export.CsvExportService
@@ -29,12 +32,14 @@ import kotlinx.coroutines.launch
 
 enum class BackupPasswordError { TOO_SHORT, DOES_NOT_MATCH }
 enum class BackupNotice { CREATED, RESTORED, CSV_EXPORTED }
-enum class CloudBackupAvailability { LOADING, NO_SESSION, OFFLINE, MISSING, PRESENT, ERROR }
+enum class CloudBackupAvailability { LOADING, NO_SESSION, OFFLINE, MISSING, PRESENT, ERROR, LOCKED }
 enum class CloudBackupMessage { SESSION_EXPIRED, STORAGE_ERROR, MISSING, DAMAGED, TOO_LARGE, SENT_UNVERIFIED }
 enum class CloudBackupOperation { CHECKING, UPLOADING, DOWNLOADING }
 enum class BackupOperation { CREATING, RESTORING, EXPORTING_CSV }
 
 data class CloudBackupUiState(
+    val encrypted: Boolean = false,
+    val accessReason: Int? = null,
     val availability: CloudBackupAvailability = CloudBackupAvailability.LOADING,
     val uploadedAt: String? = null,
     val busy: Boolean = false,
@@ -49,7 +54,9 @@ data class CloudBackupUiState(
 ) {
     val canUpload: Boolean get() = !busy && availability in setOf(CloudBackupAvailability.MISSING, CloudBackupAvailability.PRESENT)
     val canRestore: Boolean get() = !busy && availability == CloudBackupAvailability.PRESENT
-    val canRetry: Boolean get() = !busy && availability in setOf(CloudBackupAvailability.OFFLINE, CloudBackupAvailability.ERROR)
+    val canRetry: Boolean get() = !busy && availability in setOf(
+        CloudBackupAvailability.OFFLINE, CloudBackupAvailability.ERROR, CloudBackupAvailability.LOCKED,
+    )
 }
 
 data class BackupUiState(
@@ -87,6 +94,7 @@ class BackupViewModel(
     private var restoreData: BackupData? = null
     private var csvArchive: CsvExportArchive? = null
     private var cloudRestoreBytes: ByteArray? = null
+    private var cloudUserId: String? = null
 
     init {
         if (cloudRepository == null) {
@@ -120,7 +128,7 @@ class BackupViewModel(
             mutableCloudState.value = mutableCloudState.value.copy(
                 busy = true, message = null, storageErrorCode = null, operation = CloudBackupOperation.CHECKING,
             )
-            runCatching { repository.status() }
+            runCatching { repository.info() }
                 .onSuccess(::applyCloudStatus)
                 .onFailure { showCloudError(it, showMessage = showFailure) }
         }
@@ -133,23 +141,25 @@ class BackupViewModel(
                 busy = true, message = null, storageErrorCode = null, sentRecordCount = null,
                 operation = CloudBackupOperation.CHECKING,
             )
-            runCatching { repository.status() }
-                .onSuccess { status ->
-                    applyCloudStatus(status)
+            runCatching { repository.info() }
+                .onSuccess { info ->
+                    applyCloudStatus(info)
                     mutableCloudState.value = mutableCloudState.value.copy(
-                        showReplacementConfirmation = status is CloudBackupStatus.Present,
-                        showCreatePassword = status == CloudBackupStatus.Missing,
+                        showReplacementConfirmation = info.status is CloudBackupStatus.Present,
                     )
+                    if (info.status == CloudBackupStatus.Missing) confirmCloudReplacement()
                 }
                 .onFailure(::showCloudError)
         }
     }
 
     fun confirmCloudReplacement() {
+        val encrypted = mutableCloudState.value.encrypted
         mutableCloudState.value = mutableCloudState.value.copy(
             showReplacementConfirmation = false,
-            showCreatePassword = true,
+            showCreatePassword = !encrypted,
         )
+        if (encrypted) uploadCloud(null)
     }
 
     fun dismissCloudDialog() {
@@ -169,9 +179,12 @@ class BackupViewModel(
             mutableCloudState.value = mutableCloudState.value.copy(passwordError = validation)
             return
         }
+        uploadCloud(password.toCharArray())
+    }
+
+    private fun uploadCloud(password: CharArray?) {
         val repository = cloudRepository ?: return
-        val createPassword = password.toCharArray()
-        val verifyPassword = password.toCharArray()
+        val owner = cloudUserId
         viewModelScope.launch {
             mutableCloudState.value = mutableCloudState.value.copy(
                 busy = true,
@@ -183,18 +196,41 @@ class BackupViewModel(
             var bytes: ByteArray? = null
             var uploaded = false
             runCatching {
-                val created = createCloudBackup(createPassword)
-                bytes = created.first
-                verifyCloudBackup(created.first, verifyPassword, created.second)
-                repository.upload(created.first)
-                uploaded = true
-                val downloaded = repository.download()
-                try {
-                    check(downloaded.contentEquals(created.first)) { "La copia descargada no coincide con la enviada" }
-                } finally {
-                    downloaded.fill(0)
+                lateinit var summary: BackupSummary
+                repository.uploadPrepared(owner) { key ->
+                    val created = when {
+                        key != null -> service.createCloud(key)
+                        password != null -> {
+                            val copy = password.copyOf()
+                            try {
+                                createCloudBackup(copy)
+                            } finally {
+                                copy.fill('\u0000')
+                            }
+                        }
+                        else -> throw CloudBackupNoSessionException()
+                    }
+                    bytes = created.first
+                    summary = created.second
+                    if (key != null) {
+                        val data = service.inspectCloud(created.first, key)
+                        if (BackupSummary(data.createdAt, data.visibleCounts(), data.counts()) != summary) {
+                            throw CloudBackupDamagedException()
+                        }
+                    } else {
+                        verifyCloudBackup(created.first, requireNotNull(password), summary)
+                    }
+                    created.first
                 }
-                created.second
+                uploaded = true
+                repository.downloadWithKey(owner) { downloaded, _ ->
+                    try {
+                        check(downloaded.contentEquals(requireNotNull(bytes)))
+                    } finally {
+                        downloaded.fill(0)
+                    }
+                }
+                summary
             }.onSuccess { summary ->
                 val refreshed = runCatching { repository.status() }.getOrNull()
                 val uploadedAt = (refreshed as? CloudBackupStatus.Present)?.uploadedAt
@@ -224,8 +260,7 @@ class BackupViewModel(
                     showCloudError(error)
                 }
             }
-            createPassword.fill('\u0000')
-            verifyPassword.fill('\u0000')
+            password?.fill('\u0000')
             bytes?.fill(0)
         }
     }
@@ -236,16 +271,39 @@ class BackupViewModel(
             mutableCloudState.value = mutableCloudState.value.copy(
                 busy = true, message = null, storageErrorCode = null, operation = CloudBackupOperation.DOWNLOADING,
             )
-            runCatching { repository.download() }
-                .onSuccess { bytes ->
+            runCatching {
+                repository.downloadWithKey(cloudUserId) { bytes, key ->
                     cloudRestoreBytes?.fill(0)
-                    cloudRestoreBytes = bytes
-                    mutableCloudState.value = mutableCloudState.value.copy(
-                        busy = false, operation = null, showRestorePassword = true,
-                    )
+                    cloudRestoreBytes = null
+                    if (CloudBackupContainer.matches(bytes)) {
+                        try {
+                            val data = service.inspectCloud(bytes, key ?: throw CloudBackupDamagedException())
+                            previewCloudRestore(data)
+                        } finally {
+                            bytes.fill(0)
+                        }
+                    } else {
+                        if (key != null && !CloudBackupContainer.usesPassword(bytes)) {
+                            bytes.fill(0)
+                            throw CloudBackupDamagedException()
+                        }
+                        cloudRestoreBytes = bytes
+                        mutableCloudState.value = mutableCloudState.value.copy(
+                            busy = false, operation = null, showRestorePassword = true,
+                        )
+                    }
                 }
-                .onFailure(::showCloudError)
+            }.onFailure(::showCloudError)
         }
+    }
+
+    private fun previewCloudRestore(data: BackupData) {
+        restoreData = data
+        mutableState.value = BackupUiState(
+            restorePreview = BackupSummary(data.createdAt, data.visibleCounts(), data.counts()),
+            showRestoreConfirmation = true,
+        )
+        mutableCloudState.value = mutableCloudState.value.copy(busy = false, operation = null)
     }
 
     fun inspectCloudRestore(password: String) {
@@ -263,14 +321,7 @@ class BackupViewModel(
                 passwordError = null,
             )
             runCatching { service.inspect(bytes, passwordChars) }
-                .onSuccess { data ->
-                    restoreData = data
-                    mutableState.value = BackupUiState(
-                        restorePreview = BackupSummary(data.createdAt, data.visibleCounts(), data.counts()),
-                        showRestoreConfirmation = true,
-                    )
-                    mutableCloudState.value = mutableCloudState.value.copy(busy = false, operation = null)
-                }
+                .onSuccess(::previewCloudRestore)
                 .onFailure { error ->
                     showError(error)
                     mutableCloudState.value = mutableCloudState.value.copy(busy = false, operation = null)
@@ -438,8 +489,12 @@ class BackupViewModel(
         mutableState.value = BackupUiState(error = (error as? BackupException)?.message ?: error.message.orEmpty())
     }
 
-    private fun applyCloudStatus(status: CloudBackupStatus) {
+    private fun applyCloudStatus(info: CloudBackupInfo) {
+        val status = info.status
+        cloudUserId = info.userId
         mutableCloudState.value = mutableCloudState.value.copy(
+            encrypted = info.encrypted,
+            accessReason = null,
             availability = when (status) {
                 is CloudBackupStatus.Present -> CloudBackupAvailability.PRESENT
                 CloudBackupStatus.Missing -> CloudBackupAvailability.MISSING
@@ -455,7 +510,9 @@ class BackupViewModel(
 
     private fun showCloudError(error: Throwable, showMessage: Boolean = true) {
         mutableCloudState.value = mutableCloudState.value.copy(
+            accessReason = (error as? CloudAccessException)?.reason,
             availability = when (error) {
+                is CloudAccessException -> CloudBackupAvailability.LOCKED
                 is SyncConnectionException -> CloudBackupAvailability.OFFLINE
                 is SyncSessionExpiredException, is CloudBackupNoSessionException -> CloudBackupAvailability.NO_SESSION
                 is CloudBackupMissingException -> CloudBackupAvailability.MISSING
@@ -466,7 +523,7 @@ class BackupViewModel(
             busy = false,
             operation = null,
             storageErrorCode = (error as? CloudBackupStorageException)?.statusCode,
-            message = if (!showMessage) null else when (error) {
+            message = if (!showMessage || error is CloudAccessException) null else when (error) {
                 is SyncSessionExpiredException -> CloudBackupMessage.SESSION_EXPIRED
                 is CloudBackupMissingException -> CloudBackupMessage.MISSING
                 is CloudBackupDamagedException -> CloudBackupMessage.DAMAGED

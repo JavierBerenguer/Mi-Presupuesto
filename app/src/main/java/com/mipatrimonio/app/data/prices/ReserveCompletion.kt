@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.prices
 
+import com.mipatrimonio.app.data.sync.CloudCipher
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import java.math.BigDecimal
@@ -71,7 +72,7 @@ internal class ReserveCompletion(
             val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/$table?select=$key,fecha,$value$extraField" +
                 "&$key=in.(${ids.joinToString(",")})&deleted_at=is.null&fecha=gte.${today.minusDays(REFERENCE_DAYS)}&order=fecha.desc"))
             if (response.status !in 200..299) return emptyMap()
-            val rows = JSONArray(response.body)
+            val rows = CloudCipher.parseJson(response.body) as JSONArray
             val result = mutableMapOf<String, MarketQuote>()
             for (index in 0 until rows.length()) {
                 val row = rows.optJSONObject(index) ?: continue
