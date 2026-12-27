@@ -13,6 +13,32 @@ class DevicePrompt(val step: DeviceStep, val code: String = "", val until: Long 
 
 class CloudAccessException(val reason: Int = R.string.cloud_locked) : IllegalStateException()
 
+private class UnexpectedEncryption : IllegalStateException()
+
+/** Lo que necesita una petición para salir y abrir su respuesta sin retener el acceso mientras espera a la red. */
+internal class CloudPass(
+    val owner: String,
+    val request: SyncHttpRequest,
+    private val table: String,
+    private val cipher: CloudCipher?,
+    private val active: Boolean,
+) {
+    fun receive(response: SyncHttpResponse): SyncHttpResponse {
+        val denied = response.status == 403 && (cipher != null || "DISPOSITIVO_NO_AUTORIZADO" in response.body)
+        if (denied || (response.status == 409 && "TEXTO_EN_CLARO" in response.body)) throw UnexpectedEncryption()
+        if (response.status !in 200..299) return if (cipher != null) response.copy(body = "") else response
+        if (table !in CloudCipher.columns || response.body.isBlank()) return response
+        if (cipher == null && "cifrado" !in response.body) return response
+        return response.copy(body = transformRows(response.body) { row ->
+            if (cipher != null) cipher.decrypt(table, row, active)
+            else {
+                if (!row.isNull("cifrado")) throw UnexpectedEncryption()
+                row.apply { remove("cifrado") }
+            }
+        })
+    }
+}
+
 internal class CloudAccess(
     private val vault: DeviceVault,
     private val now: () -> Long,
@@ -30,7 +56,6 @@ internal class CloudAccess(
 
     fun invalidate() {
         expires = 0
-        cipher?.key?.fill(0)
         cipher = null
         prompt = null
         envelope = null
@@ -179,13 +204,20 @@ internal class CloudAccess(
         if (prompt != null) throw CloudAccessException()
     }
 
-    fun unexpectedEncryption(): Nothing {
-        invalidate()
-        vault.mark(account)
-        throw CloudAccessException()
+    /** La nube está cifrada y este móvil no contaba con ello: se vuelve a comprobar antes de enviar nada más. */
+    fun block(owner: String) {
+        if (owner == account) invalidate()
+        vault.mark(owner)
     }
 
-    fun prepare(table: String, request: SyncHttpRequest, outboxId: Long?): SyncHttpRequest {
+    suspend fun admit(owner: String, request: SyncHttpRequest, outboxId: Long?): CloudPass {
+        check(owner)
+        ensureReady()
+        val table = request.pathAndQuery.removePrefix("/rest/v1/").substringBefore('?')
+        return CloudPass(owner, prepare(table, request, outboxId), table, cipher, active)
+    }
+
+    private fun prepare(table: String, request: SyncHttpRequest, outboxId: Long?): SyncHttpRequest {
         val codec = cipher ?: return request
         if (table !in CloudCipher.columns) return request
         val path = encryptedPath(table, request.pathAndQuery)
@@ -208,24 +240,6 @@ internal class CloudAccess(
         return request.copy(pathAndQuery = path, body = encrypted)
     }
 
-    fun receive(table: String, response: SyncHttpResponse): SyncHttpResponse {
-        val denied = response.status == 403 && (cipher != null || "DISPOSITIVO_NO_AUTORIZADO" in response.body)
-        if (denied || (response.status == 409 && "TEXTO_EN_CLARO" in response.body)) unexpectedEncryption()
-        if (response.status !in 200..299) return if (cipher != null) response.copy(body = "") else response
-        if (table !in CloudCipher.columns || response.body.isBlank()) return response
-        val codec = cipher
-        if (codec == null && "cifrado" !in response.body) return response
-        val body = transformRows(response.body) { row ->
-            if (codec != null) codec.decrypt(table, row, active)
-            else {
-                if (!row.isNull("cifrado")) unexpectedEncryption()
-                row.remove("cifrado")
-                row
-            }
-        }
-        return response.copy(body = body)
-    }
-
     private fun encryptedPath(table: String, path: String): String {
         if ('?' !in path) return path
         val fields = CloudCipher.columns.getValue(table)
@@ -245,12 +259,24 @@ internal class CloudAccess(
         }
         return path.substringBefore('?') + "?" + query
     }
-
-    private fun transformRows(body: String, transform: (JSONObject) -> JSONObject): String {
-        val parsed = CloudCipher.parseJson(body)
-        if (parsed is JSONObject) return CloudCipher.json(transform(parsed))
-        val rows = parsed as org.json.JSONArray
-        for (i in 0 until rows.length()) rows.put(i, transform(rows.getJSONObject(i)))
-        return CloudCipher.json(rows)
-    }
 }
+
+private fun transformRows(body: String, transform: (JSONObject) -> JSONObject): String {
+    val parsed = CloudCipher.parseJson(body)
+    if (parsed is JSONObject) return CloudCipher.json(transform(parsed))
+    val rows = parsed as org.json.JSONArray
+    for (i in 0 until rows.length()) rows.put(i, transform(rows.getJSONObject(i)))
+    return CloudCipher.json(rows)
+}
+
+/** Ejecuta [block] sin que un fallo al cifrar o descifrar revele ni un dato en su mensaje. */
+internal suspend fun <T> cloudErrors(blocked: suspend () -> Unit = {}, block: suspend () -> T): T = try {
+    block()
+} catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e
+} catch (e: SyncSessionExpiredException) { throw e
+} catch (e: SyncConnectionException) { throw e
+} catch (e: CloudAccessException) { throw e
+} catch (_: UnexpectedEncryption) {
+    blocked()
+    throw CloudAccessException()
+} catch (_: Exception) { throw CloudAccessException(R.string.cloud_check_failed) }

@@ -36,15 +36,7 @@ class SyncAuthClient(private val transport: SyncTransport, private val store: Se
 
     private suspend fun <T> guarded(block: suspend (CloudAccess?) -> T): T = gate.withLock {
         if (cloud == null) return@withLock block(null)
-        withContext(Dispatchers.IO) {
-            try {
-                block(cloud)
-            } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
-            catch (e: SyncSessionExpiredException) { throw e }
-            catch (e: SyncConnectionException) { throw e }
-            catch (e: CloudAccessException) { throw e }
-            catch (_: Exception) { throw CloudAccessException(com.mipatrimonio.app.R.string.cloud_check_failed) }
-        }
+        withContext(Dispatchers.IO) { cloudErrors { block(cloud) } }
     }
 
     internal suspend fun devicePrompt(force: Boolean = true): DevicePrompt? = guarded {
@@ -78,20 +70,26 @@ class SyncAuthClient(private val transport: SyncTransport, private val store: Se
 
     suspend fun authorized(request: SyncHttpRequest): SyncHttpResponse = authorizedRequest(request, null)
 
-    internal suspend fun authorizedRequest(request: SyncHttpRequest, outboxId: Long?): SyncHttpResponse = guarded { access ->
-        if (access == null) return@guarded send(request)
-        access.check(owner(userId()))
-        access.ensureReady()
-        val table = request.pathAndQuery.removePrefix("/rest/v1/").substringBefore('?')
-        val prepared = access.prepare(table, request, outboxId)
-        access.receive(table, send(prepared))
+    internal suspend fun authorizedRequest(request: SyncHttpRequest, outboxId: Long?): SyncHttpResponse {
+        // Se envía fuera del cerrojo: cerrar la sesión no espera a la red.
+        val pass = guarded { it?.admit(owner(userId()), request, outboxId) } ?: return send(request)
+        val response = send(pass.request, pass.owner)
+        return withContext(Dispatchers.IO) {
+            cloudErrors(blocked = { guarded { it?.block(pass.owner) } }) { pass.receive(response) }
+        }
     }
 
-    private suspend fun send(request: SyncHttpRequest): SyncHttpResponse {
-        var current = accessToken()
+    private suspend fun send(request: SyncHttpRequest): SyncHttpResponse = send(request, null)
+
+    /** Con [account], la petición solo sale con la sesión de la cuenta para la que se preparó. */
+    private suspend fun send(request: SyncHttpRequest, account: String?): SyncHttpResponse {
+        fun checked(token: String) = token.also {
+            if (account != null && owner(subject(it)) != account) throw SyncSessionExpiredException()
+        }
+        var current = checked(accessToken())
         var response = transport.execute(request.copy(accessToken = current))
         if (response.status == 401) {
-            current = refresh(force = true).accessToken
+            current = checked(refresh(force = true).accessToken)
             response = transport.execute(request.copy(accessToken = current))
         }
         if (response.status == 401) throw SyncSessionExpiredException()

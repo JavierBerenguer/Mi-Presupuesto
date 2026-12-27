@@ -28,7 +28,6 @@ import org.json.JSONObject
 import java.io.File
 import java.math.BigDecimal
 import java.net.URLEncoder
-import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.YearMonth
@@ -431,7 +430,7 @@ class SyncRepository(
             }
             if (config.syncAccountShareSupported) json.put("parte_patrimonio", account.shareBasisPoints)
             val payload = CloudCipher.queueJson(json)
-            val fingerprint = sha256(payload.replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
+            val fingerprint = digestText(payload.replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
             if (dao.fingerprint(account.id)?.fingerprint != fingerprint) {
                 dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = payload, creadoAt = clock()))
                 dao.upsertFingerprint(SyncAccountFingerprintEntity(account.id, fingerprint))
@@ -567,7 +566,7 @@ class SyncRepository(
             .put("deleted_at", balance.deletedAt?.let { instantIso(it) } ?: JSONObject.NULL)
         val key = "balance:${balance.id}"
         val payload = CloudCipher.queueJson(json)
-        val fingerprint = sha256(payload)
+        val fingerprint = digestText(payload)
         if (dao.fingerprint(key)?.fingerprint != fingerprint) {
             dao.deletePendingFor("saldos_cuenta", balance.id); dao.upsertOutbox(SyncOutboxEntity(tabla = "saldos_cuenta", filaId = balance.id, json = payload, creadoAt = clock()))
             dao.upsertFingerprint(SyncAccountFingerprintEntity(key, fingerprint))
@@ -894,7 +893,6 @@ class SyncRepository(
         fun remoteIdMatchesAccount(remoteId: String, accountId: String) = accountIdToRemoteId(accountId) == remoteId
         fun remoteIdToAccountId(remoteId: String, localAccountIds: Iterable<String>): String? =
             localAccountIds.firstOrNull { accountIdToRemoteId(it) == remoteId }
-        private fun sha256(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 }
 

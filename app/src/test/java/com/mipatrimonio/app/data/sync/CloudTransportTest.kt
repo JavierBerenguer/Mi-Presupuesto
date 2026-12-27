@@ -120,6 +120,20 @@ class CloudTransportTest {
         assertNull(vault.record.read())
     }
 
+    @Test fun cerrarSesionNoEsperaALaPeticionEnCurso() = runTest {
+        connected()
+        lateinit var client: SyncAuthClient
+        var closing = false
+        client = server.client(vault, SyncTransport { request ->
+            if (closing && request.pathAndQuery.startsWith("/rest/v1/cuentas_app")) client.signOut()
+            server.handle(request)
+        })
+        client.authorized(write)
+        closing = true
+        assertEquals(200, client.authorized(read).status)
+        assertNull(vault.record.read())
+    }
+
     @Test fun soloElUsuarioPuedeDevolverElMovilAlEnvioSinCifrar() = runTest {
         val client = connected()
         assertTrue(client.isEncrypted())

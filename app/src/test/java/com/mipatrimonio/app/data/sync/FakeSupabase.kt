@@ -59,7 +59,8 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
     private fun key(table: String, row: JSONObject) = CloudCipher.identifiers(table).joinToString("/") { row.getString(it) }
 
     fun client(): SyncAuthClient = client(FakeVault())
-    fun client(vault: DeviceVault): SyncAuthClient = SyncAuthClient(SyncTransport { handle(it) }, MemoryStore, vault, now = { 0L })
+    fun client(vault: DeviceVault, transport: SyncTransport = SyncTransport { handle(it) }): SyncAuthClient =
+        SyncAuthClient(transport, MemoryStore, vault, now = { 0L })
 
     private fun stamp(n: Long) = Instant.parse("2026-12-22T00:00:00Z").plusSeconds(n).toString()
     private fun nextStamp() = stamp(++tick)
