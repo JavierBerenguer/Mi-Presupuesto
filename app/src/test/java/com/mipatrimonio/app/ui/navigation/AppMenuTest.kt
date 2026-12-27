@@ -16,8 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -49,14 +52,15 @@ class AppMenuTest {
         compose.setContent {
             MiPatrimonioTheme {
                 val drawer = rememberDrawerState(DrawerValue.Open)
-                AppMenu(drawer, Destino.Inicio.ruta, syncStatus = null, onNavigate = { route ->
+                AppMenu(drawer, Destino.Presupuesto.ruta, syncStatus = null, onNavigate = { route ->
                     assertTrue(drawer.isClosed)
                     visited += route
                 }) {}
             }
         }
 
-        compose.onNodeWithText("Inicio").assertIsSelected()
+        compose.onNodeWithText("Inicio").assertDoesNotExist()
+        compose.onNodeWithText("Presupuestos").assertIsSelected()
         compose.onNodeWithText("Apuntes").assertIsNotSelected().performClick()
         compose.runOnIdle { assertEquals(listOf("movimientos"), visited) }
     }
@@ -74,10 +78,46 @@ class AppMenuTest {
     @Test
     fun categoriasApareceSeleccionadaEnLaBarraDelDiaADia() {
         compose.setContent {
-            MiPatrimonioTheme { BottomNavBar(Destino.Categorias, {}, {}) }
+            MiPatrimonioTheme { BottomNavBar(Destino.Categorias, Area.DiaADia, {}, {}) }
         }
         compose.onNodeWithText("Categorías").assertIsSelected()
         compose.onNodeWithText("Inversiones").assertDoesNotExist()
+    }
+
+    @Test
+    fun inicioConservaLosBotonesDelAreaDeLaQueVienes() {
+        var destino by mutableStateOf<Destino?>(Destino.Inicio)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MiPatrimonioTheme {
+                val area = rememberAreaDeBarra(destino)
+                destino?.let { BottomNavBar(it, area, { pulsado -> destino = pulsado }, {}) }
+            }
+        }
+        fun assertBar(selected: String, vararg others: String) {
+            compose.onNodeWithText(selected).assertIsSelected()
+            others.forEach { compose.onNodeWithText(it).assertIsNotSelected() }
+            compose.onAllNodes(isSelectable()).assertCountEquals(5)
+        }
+
+        assertBar("Inicio", "Apuntes", "Categorías", "Presupuesto")
+
+        compose.runOnIdle { destino = Destino.Fondo }
+        assertBar("Fondo", "Inicio", "El mes", "Hitos")
+        compose.onNodeWithText("Inicio").performClick()
+        assertBar("Inicio", "El mes", "Fondo", "Hitos")
+
+        // Cuentas y las demás pantallas secundarias no tienen barra.
+        compose.runOnIdle { destino = null }
+        compose.runOnIdle { destino = Destino.Inicio }
+        assertBar("Inicio", "El mes", "Fondo", "Hitos")
+
+        restoration.emulateSavedInstanceStateRestore()
+        assertBar("Inicio", "El mes", "Fondo", "Hitos")
+
+        compose.runOnIdle { destino = Destino.Cartera }
+        compose.onNodeWithText("Inicio").performClick()
+        assertBar("Inicio", "Cartera", "Operaciones", "Rendimiento")
     }
 
     @Test
@@ -87,7 +127,7 @@ class AppMenuTest {
             MiPatrimonioTheme { AppMenuContent(Destino.Inicio.ruta, status, onSelect = {}) }
         }
 
-        val firstEntry = compose.onNodeWithText("Inicio")
+        val firstEntry = compose.onNodeWithText("Apuntes")
         val position = firstEntry.fetchSemanticsNode().boundsInRoot.top
         compose.runOnIdle { status = MenuSyncStatus(R.string.menu_sync_date, listOf("12/12/2026", "22:35")) }
         compose.onNodeWithText("Sincronizado el 12/12/2026 a las 22:35").assertExists()

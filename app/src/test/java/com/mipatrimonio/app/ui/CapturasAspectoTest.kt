@@ -123,6 +123,7 @@ import com.mipatrimonio.app.ui.importer.NeverlessImportUiState
 import com.mipatrimonio.app.ui.importer.TradeRepublicImportContent
 import com.mipatrimonio.app.ui.importer.TradeRepublicImportUiState
 import com.mipatrimonio.app.ui.navigation.AppMenu
+import com.mipatrimonio.app.ui.navigation.Area
 import com.mipatrimonio.app.ui.navigation.Destino
 import com.mipatrimonio.app.ui.navigation.MenuSyncStatus
 import com.mipatrimonio.app.ui.portfolio.AllocationCard
@@ -1026,7 +1027,7 @@ class CapturasAspectoTest {
                             Column(Modifier.fillMaxSize()) {
                                 if (title != null) SecondaryTopBar(stringResource(title), {})
                                 Box(Modifier.weight(1f)) { content() }
-                                if (destination != null) BottomNavBar(destination, {}, {}, menuOpen = menu)
+                                if (destination != null) BottomNavBar(destination, destination.area ?: Area.DiaADia, {}, {}, menuOpen = menu)
                             }
                         }
                         if (menu) {

@@ -6,12 +6,9 @@ import com.mipatrimonio.app.R
 
 internal data class MenuEntry(val route: String, @StringRes val title: Int, val icon: ImageVector)
 
-internal data class MenuGroup(@StringRes val title: Int?, val entries: List<MenuEntry>)
+internal data class MenuGroup(@StringRes val title: Int, val entries: List<MenuEntry>)
 
 internal val menuGroups = listOf(
-    MenuGroup(null, listOf(
-        MenuEntry(Destino.Inicio.ruta, R.string.nav_inicio, MenuIcons.inicio),
-    )),
     MenuGroup(R.string.menu_daily, listOf(
         MenuEntry(Destino.Movimientos.ruta, R.string.nav_movimientos, MenuIcons.apuntes),
         MenuEntry(Destino.Categorias.ruta, Destino.Categorias.titulo, Destino.Categorias.icono),
@@ -37,5 +34,6 @@ internal val menuGroups = listOf(
     )),
 )
 
+/** Pantallas desde las que se abre el menú deslizando: las suyas e Inicio, que solo está en la barra. */
 internal fun isMenuRoute(route: String?): Boolean =
-    menuGroups.any { group -> group.entries.any { it.route == route } }
+    route == Destino.Inicio.ruta || menuGroups.any { group -> group.entries.any { it.route == route } }
