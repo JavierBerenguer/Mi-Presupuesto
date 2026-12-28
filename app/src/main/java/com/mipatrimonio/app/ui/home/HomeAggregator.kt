@@ -191,8 +191,9 @@ fun buildHomeState(
     val monthTotals = StatsCalculator.totals(
         statisticsTransactions, baseCurrency, StatsCalculator.monthRange(thisMonth), today, categories,
     )
-    val investments = portfolioSummary?.toInvestmentSummary()
-    val investmentHistory = portfolioSummary?.history.takeUnless { localOnly }
+    val portfolio = portfolioSummary?.takeUnless { localOnly && it.products.isEmpty() }
+    val investments = portfolio?.toInvestmentSummary()
+    val investmentHistory = portfolio?.history
     val selectedSeries = if (investmentHistory == null && evolutionSeries == EvolutionSeries.INVESTMENT) {
         EvolutionSeries.TOTAL
     } else {
@@ -229,8 +230,8 @@ fun buildHomeState(
         netWorthSeries = displayedSeries,
         selectedEvolutionSeries = selectedSeries,
         hasInvestmentHistory = investmentHistory != null,
-        investmentHistoryUpdated = portfolioSummary?.generated?.substringBefore('T'),
-        investmentPricesAt = portfolioSummary?.localPricesAt,
+        investmentHistoryUpdated = portfolio?.generated?.substringBefore('T'),
+        investmentPricesAt = portfolio?.localPricesAt,
         monthlySeries = StatsCalculator.monthlySeries(
             statisticsTransactions, baseCurrency, thisMonth, period.barMonths(today, firstActivity), today, categories,
         ),

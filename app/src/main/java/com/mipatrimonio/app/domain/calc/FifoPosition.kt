@@ -21,6 +21,14 @@ data class PositionMovement(
     val origen: String? = null,
 )
 
+/** Lo que mueve la operación en el producto, sin la comisión. */
+internal val PositionMovement.economic get() = when (tipo) {
+    "compra" -> importe - comision
+    "venta" -> importe + comision
+    "traspaso" -> importe
+    else -> ZERO
+}
+
 data class FifoPosition(
     val unidades: BigDecimal = ZERO,
     val aportado: BigDecimal = ZERO,

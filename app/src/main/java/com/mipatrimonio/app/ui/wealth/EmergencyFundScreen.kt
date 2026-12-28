@@ -39,7 +39,7 @@ import java.math.RoundingMode
 internal fun EmergencyFundScreen(
     onConnect: () -> Unit,
     homeViewModel: HomeViewModel = appViewModel { c -> HomeViewModel(c.ledger, c.settings, c.sync) },
-    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings) },
+    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
 ) {
     val home by homeViewModel.state.collectAsStateWithLifecycle()
     WealthPage(R.string.wealth_fund, viewModel, onConnect) { summary, amounts ->
@@ -57,7 +57,7 @@ internal fun EmergencyFundContent(
     val detail = summary.detail
     val fund = detail?.fund
     if (detail == null || fund == null) {
-        MissingWealthBlock()
+        MissingWealthBlock(amounts)
     } else {
         FundHeadline(fund, cushion?.averageLivingExpenseMinor?.takeIf { baseCurrency == WEALTH_CURRENCY }, amounts)
         FundAccounts(fund, detail.names, amounts)
@@ -96,8 +96,8 @@ private fun FundHeadline(fund: EmergencyFund, averageExpenseMinor: Long?, amount
                 amounts.money(kotlin.math.abs(surplus)),
                 valueColor = amountColor(surplus, amounts.hidden),
             )
-            WealthNote(stringResource(R.string.wealth_fund_edit_goal))
-        } else {
+            if (!amounts.localOnly) WealthNote(stringResource(R.string.wealth_fund_edit_goal))
+        } else if (!amounts.localOnly) {
             WealthNote(stringResource(R.string.wealth_fund_set_goal))
         }
     }
@@ -121,7 +121,7 @@ private fun FundAccounts(fund: EmergencyFund, names: Map<String, String>, amount
                 }
             }
         }
-        WealthNote(stringResource(R.string.wealth_fund_edit_accounts))
+        if (!amounts.localOnly) WealthNote(stringResource(R.string.wealth_fund_edit_accounts))
     }
 }
 

@@ -1,6 +1,8 @@
 package com.mipatrimonio.app.ui.home
 
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import kotlinx.coroutines.flow.Flow
 import com.mipatrimonio.app.data.repository.UndefinedAutomation
 import androidx.lifecycle.ViewModel
@@ -33,6 +35,7 @@ class HomeViewModel(
     private val settings: SettingsRepository,
     private val sync: SyncRepository? = null,
     undefinedAutomation: Flow<UndefinedAutomation> = flowOf(UndefinedAutomation()),
+    private val prices: PriceRefreshRepository? = null,
 ) : ViewModel() {
     private data class LedgerData(
         val accounts: List<Account>,
@@ -119,12 +122,13 @@ class HomeViewModel(
     private val refreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = refreshing
 
-    /** Deslizar hacia abajo: sincroniza con Supabase (los errores se ven en Menú → Sincronización). */
     fun refresh() {
         val repository = sync ?: return
         viewModelScope.launch {
             refreshing.value = true
-            runCatching { repository.synchronize() }
+            runCatching {
+                if (settings.settings.first().localOnly) prices?.refresh() else repository.synchronize()
+            }
             refreshing.value = false
         }
     }

@@ -3,6 +3,8 @@ package com.mipatrimonio.app.data.prices
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncCierreEntity
+import com.mipatrimonio.app.data.db.SyncHistoricoEntity
+import com.mipatrimonio.app.data.db.SyncSerieEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.sync.CloudCipher
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
@@ -41,15 +43,18 @@ class PriceRefreshRepository(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { return PriceRefreshResult(catalogUnavailable = true) }
-        val currencies = products.flatMap { product ->
-            listOf(product.currency, product.backupCurrency.takeIf { product.backup != null } ?: "EUR")
-        }.map(::normalizedCurrency).filter { it != "EUR" }.distinct()
-        val keys = products.flatMap { it.series().all }.toSet() +
-            currencies.map(::fxKey)
         val settings = providers.load()
         val refreshTime = now()
         val today = refreshTime.atZone(ZoneOffset.UTC).toLocalDate()
-        val downloaded = downloadSeries(keys.filterTo(mutableSetOf()) { settings.usable(it.source.provider) }, refreshTime, settings)
+        val history = if (client == null) historyPlan(products, today) else null
+        val currencies = (products.flatMap { product ->
+            listOf(product.currency, product.backupCurrency.takeIf { product.backup != null } ?: "EUR")
+        } + history?.currencies.orEmpty()).map(::normalizedCurrency).filter { it != "EUR" }.distinct()
+        val keys = products.flatMap { it.series().all }.toSet() +
+            currencies.map(::fxKey) + history?.references.orEmpty()
+        val responses = downloadSeries(keys.filterTo(mutableSetOf()) { settings.usable(it.source.provider) },
+            refreshTime, settings, history?.days.orEmpty())
+        val downloaded = responses.mapValues { it.value.orEmpty() }
         val completion = ReserveCompletion(reserves, settings, today, providers::report) { kind, ids, since ->
             if (client == null) localReferences(kind, ids, since) else client.lastShared(kind, ids, since)
         }
@@ -65,7 +70,7 @@ class PriceRefreshRepository(
         val from = today.minusDays(DOWNLOAD_DAYS)
         val closes = quotes.flatMap { (product, series) ->
             series.mapNotNull { quote ->
-                if (quote.date !in from..today) return@mapNotNull null
+                if (quote.date > today || (client != null && quote.date < from)) return@mapNotNull null
                 val value = euroValue(quote, rates) ?: return@mapNotNull null
                 SyncCierreEntity(product.id, quote.date.toString(), value.toPlainString())
             }
@@ -80,7 +85,23 @@ class PriceRefreshRepository(
                 }
                 if (newer.isNotEmpty()) dao.upsertPrecios(newer)
                 if (closes.isNotEmpty()) dao.upsertCierres(closes)
-                if (client == null) return@withTransaction
+                if (client == null) {
+                    if (history != null) {
+                        val series = history.references.associate { it.code to downloaded[it].orEmpty() } +
+                            rates.mapKeys { fxKey(it.key).code }
+                        dao.upsertSeries(series.flatMap { (code, values) ->
+                            values.filterKeys { it <= today }.map { (date, value) ->
+                                SyncSerieEntity(code, date.toString(), value.toPlainString())
+                            }
+                        })
+                        val previous = dao.historico().associate { it.clave to it.desde }
+                        dao.upsertHistorico(history.requests.filter { (mark, dependencies) ->
+                            dependencies.all { responses[it] != null } &&
+                                (previous[mark.clave]?.let { it > mark.desde } ?: true)
+                        }.keys.toList())
+                    }
+                    return@withTransaction
+                }
                 val downloadedIds = products.mapTo(mutableSetOf(), MarketProduct::id)
                 (existing.keys + dao.cierreIds()).filterNot(downloadedIds::contains)
                     .chunked(500).forEach {
@@ -154,31 +175,83 @@ class PriceRefreshRepository(
         return BuiltPrices(rows, localPrices, failed, quoteCurrencies)
     }
 
+    private class HistoryPlan {
+        val currencies = mutableSetOf<String>()
+        val references = mutableSetOf<SeriesKey>()
+        val requests = mutableMapOf<SyncHistoricoEntity, Set<SeriesKey>>()
+        val days = mutableMapOf<SeriesKey, Long>()
+    }
+
+    private suspend fun historyPlan(products: List<MarketProduct>, today: LocalDate): HistoryPlan {
+        val plan = HistoryPlan()
+        val dao = db.syncDao()
+        val marks = dao.historico().associate { it.clave to LocalDate.parse(it.desde) }
+        val operations = dao.movimientosOf(LOCAL_PROFILE).filter { it.deletedAt == null }
+        val starts = mutableMapOf<String, LocalDate>()
+        for (op in operations) {
+            val date = LocalDate.ofEpochDay(op.fecha).minusDays(15)
+            for (id in listOfNotNull(op.productoId, op.destinoId)) starts[id] = minOf(starts[id] ?: date, date)
+        }
+        val year = today.minusDays(400)
+        var earliest = minOf(year, starts.values.minOrNull() ?: year)
+        fun request(key: String, date: LocalDate, dependencies: Set<SeriesKey>) {
+            if (marks[key]?.let { it <= date } == true) return
+            plan.requests[SyncHistoricoEntity(key, date.toString())] = dependencies
+            for (series in dependencies) {
+                plan.days[series] = maxOf(plan.days[series] ?: DOWNLOAD_DAYS, today.toEpochDay() - date.toEpochDay())
+            }
+        }
+        for (product in products) {
+            val currencies = listOfNotNull(product.currency, product.backupCurrency.takeIf { product.backup != null })
+                .map(::normalizedCurrency).filter { it != "EUR" }
+            plan.currencies += currencies
+            val keys = product.series()
+            request("p:${product.id}", minOf(year, starts[product.id] ?: year),
+                setOfNotNull(keys.principal, keys.backup) + currencies.map(::fxKey))
+            for (alternative in keys.alternatives) {
+                plan.days[keys.principal]?.let { plan.days[alternative] = it }
+            }
+        }
+        for (account in db.accountDao().getAllForBackup()) {
+            if (account.archived || account.deletedAt != null || account.currency == "EUR") continue
+            plan.currencies += normalizedCurrency(account.currency)
+            dao.firstBalanceDay(account.id, account.useInApp)?.let { earliest = minOf(earliest, LocalDate.ofEpochDay(it)) }
+        }
+        if (operations.isNotEmpty()) {
+            listOf("IWDA.AS", "SXR8.DE", "EUNA.DE", "XEON.DE").mapTo(plan.references) { SeriesKey(PriceSource.YAHOO, it) }
+        }
+        for (key in plan.references + plan.currencies.map(::fxKey)) request("s:${key.code}", earliest, setOf(key))
+        return plan
+    }
+
     private suspend fun downloadSeries(
         keys: Set<SeriesKey>, refreshTime: Instant, settings: ProviderSettings,
-    ): Map<SeriesKey, Map<LocalDate, BigDecimal>> = coroutineScope {
+        days: Map<SeriesKey, Long>,
+    ): Map<SeriesKey, Map<LocalDate, BigDecimal>?> = coroutineScope {
         val permits = Semaphore(MAX_DOWNLOADS)
         val jobs = keys.associateWith { key ->
             async {
                 permits.withPermit {
                     val provider = key.source.provider
                     try {
-                        market.series(key.source, key.code, refreshTime, DOWNLOAD_DAYS, settings[provider].secret)
+                        val span = days[key] ?: DOWNLOAD_DAYS
+                        market.series(key.source, key.code, refreshTime,
+                            if (key.source == PriceSource.COINGECKO) minOf(365L, span) else span, settings[provider].secret)
                             .also { providers.report(provider, null) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: ProviderException) {
                         // Que falte un producto no es un fallo del proveedor.
                         if (error.failure != ProviderFailure.NO_DATA) providers.report(provider, error.failure)
-                        emptyMap()
-                    } catch (_: Exception) { emptyMap() }
+                        if (error.failure == ProviderFailure.NO_DATA) emptyMap() else null
+                    } catch (_: Exception) { null }
                 }
             }
         }
         withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) { jobs.values.awaitAll() }
         jobs.values.filterNot { it.isCompleted }.forEach { it.cancel() }
-        val result = mutableMapOf<SeriesKey, Map<LocalDate, BigDecimal>>()
-        for ((key, job) in jobs) result[key] = if (job.isCancelled) emptyMap() else job.await()
+        val result = mutableMapOf<SeriesKey, Map<LocalDate, BigDecimal>?>()
+        for ((key, job) in jobs) result[key] = if (job.isCancelled) null else job.await()
         result
     }
 

@@ -257,7 +257,7 @@ internal fun PortfolioContent(
                                 SecondaryText(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)))
                             }
                         }
-                        if (!state.localOnly) item {
+                        item {
                             SectionCard {
                                 PortfolioCurve(state, summary, fullReturn != null, hiddenAmount, formatValue)
                                 SegmentedControl(
@@ -577,8 +577,8 @@ private fun PortfolioMetrics(summary: PortfolioSummary, formatValue: (Long) -> S
     val amountStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!localOnly) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SecondaryText(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryText(stringResource(if (!localOnly && summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
                 val irr = summary.total.irr
                 if (irr == null) Text(stringResource(R.string.cartera_not_available), style = amountStyle)
                 else VariationText(percentSign(irr), signedPercent(irr), style = amountStyle)

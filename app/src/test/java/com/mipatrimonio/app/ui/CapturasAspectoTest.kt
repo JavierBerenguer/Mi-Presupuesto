@@ -957,8 +957,8 @@ class CapturasAspectoTest {
         "Inversiones_local_oculta", localOnly = true, hidden = true, fontScale = 1.3f,
     ) {
         assertTrue(compose.onAllNodesWithText("€", substring = true).fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("TIR", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Resumen del ordenador", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("TIR", substring = true).assertExists()
+        compose.onNodeWithText("ordenador", substring = true, ignoreCase = true).assertDoesNotExist()
     }
 
     @Test fun inicioLocal() = captureHome("Inicio_local", localOnly = true)

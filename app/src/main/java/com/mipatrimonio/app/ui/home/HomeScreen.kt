@@ -90,7 +90,7 @@ fun HomeScreen(
     onOpenAutomation: (UndefinedAutomation) -> Unit = {},
     onOpenFund: () -> Unit = {},
     viewModel: HomeViewModel = appViewModel { c ->
-        HomeViewModel(c.ledger, c.settings, c.sync, c.notifications.undefinedAutomation)
+        HomeViewModel(c.ledger, c.settings, c.sync, c.notifications.undefinedAutomation, c.prices)
     },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -312,7 +312,12 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
             formatAxis = { if (state.hideAmounts) format(it) else compactAmount(it, state.baseCurrency) },
         )
         PeriodTabs(state.period, onSelectPeriod)
-        if (state.hasInvestmentHistory) {
+        if (state.localOnly) {
+            state.investmentPricesAt?.let { downloaded ->
+                Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else if (state.hasInvestmentHistory) {
             Text(
                 state.investmentPricesAt?.let { downloaded ->
                     stringResource(R.string.ini_chart_networth_note_prices, formatDesktopTime(state.investmentHistoryUpdated), formatPortfolioPriceTime(downloaded))
@@ -321,7 +326,7 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else if (state.investments != null) Text(
-            stringResource(if (state.localOnly) R.string.local_home_history else R.string.cartera_history_partial),
+            stringResource(R.string.cartera_history_partial),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -452,8 +457,8 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
         if (summary.returnRate == null) {
             LabeledAmount(stringResource(R.string.ini_return), stringResource(R.string.ini_not_available), MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!localOnly) LabeledAmount(
-            stringResource(if (summary.localPricesAt == null) R.string.ini_irr else R.string.ini_irr_desktop),
+        LabeledAmount(
+            stringResource(if (localOnly || summary.localPricesAt == null) R.string.ini_irr else R.string.ini_irr_desktop),
             summary.irr?.let(::variationPercent)
                 ?: stringResource(R.string.ini_not_available),
             MaterialTheme.colorScheme.onSurface,
@@ -467,7 +472,10 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
                 }
             }
         }
-        if (!localOnly) Text(
+        if (localOnly) summary.localPricesAt?.let {
+            Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(it)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else Text(
             summary.localPricesAt?.let { downloaded ->
                 stringResource(R.string.ini_rumbo_updated_prices, formatDesktopTime(summary.generated), formatPortfolioPriceTime(downloaded))
             } ?: stringResource(R.string.ini_rumbo_updated, formatDesktopTime(summary.generated)),

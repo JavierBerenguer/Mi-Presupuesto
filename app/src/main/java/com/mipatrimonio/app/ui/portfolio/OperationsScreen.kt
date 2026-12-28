@@ -59,7 +59,7 @@ import java.time.YearMonth
 internal fun OperationsScreen(
     onConnect: () -> Unit,
     onOpenInvestment: (String) -> Unit,
-    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings) },
+    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
     operationsViewModel: OperationsViewModel = appViewModel { c -> OperationsViewModel(c.sync, c.ledger) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -102,7 +102,7 @@ internal fun OperationsContent(
                 )
             }
             if (state.localOnly || !showContributions) register(register, amounts, onOpenInvestment)
-            else if (summary?.detail == null) item { MissingWealthBlock() }
+            else if (summary?.detail == null) item { MissingWealthBlock(amounts) }
             else contributions(contributions, summary.detail.names, amounts)
         }
     }

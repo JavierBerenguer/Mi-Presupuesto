@@ -85,6 +85,37 @@ class PriceRefreshRepositoryTest {
         return PriceRefreshRepository(auth, db, providers, reserves, market) { fixedNow }
     }
 
+    @Test fun historialLocalSeAmpliaSoloAlRetrocederLaPrimeraCompra() = runTest {
+        val requests = mutableListOf<String>()
+        var fail = true
+        val repository = localRepository(MarketHttp { url ->
+            requests += url
+            if (fail && "/chart/A?" in url) throw IOException()
+            yahooBody("5")
+        }) { true }
+        val dao = db.syncDao()
+        repository.refresh()
+        assertTrue(dao.historico().isEmpty())
+        fail = false
+        repository.refresh()
+        assertEquals(2, requests.size)
+        assertTrue(requests.all { "period1=${fixedNow.epochSecond - 400L * 86400}" in it })
+        requests.clear()
+        repository.refresh()
+        assertTrue("period1=${fixedNow.epochSecond - 30L * 86400}" in requests.single())
+        requests.clear()
+        sync.crearCompra("a", java.time.LocalDate.of(2020, 1, 16), 100, BigDecimal.ONE)
+        repository.refresh()
+        assertEquals(5, requests.size)
+        assertEquals(5, dao.historico().size)
+        assertTrue(dao.historico().all { it.desde == "2020-01-01" })
+        assertEquals(4, dao.observeSeries().first().size)
+        sync.localInvestments.saveProduct("a", requireNotNull(dao.producto("a")).let {
+            com.mipatrimonio.app.data.sync.LocalProduct(it.nombre, it.tipo, fuente = "yahoo", codigo = "X")
+        })
+        assertFalse(dao.historico().any { it.clave == "p:a" })
+    }
+
     @Test fun `en local solo descarga productos vivos y conserva el precio sin red`() = runTest {
         var online = true
         val repository = localRepository(MarketHttp { url ->

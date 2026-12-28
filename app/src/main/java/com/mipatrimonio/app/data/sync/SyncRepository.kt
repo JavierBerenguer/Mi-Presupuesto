@@ -13,6 +13,12 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
@@ -135,9 +141,33 @@ class SyncRepository(
             }
         }.flowOn(Dispatchers.Default)
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private val localSummary by lazy {
+        val roundUps = combine(ledger.roundUpRecords, ledger.roundUpStructures) { records, structures -> records to structures }
+        val balances = combine(ledger.accountBalances, roundUps) { balances, rounding -> balances to rounding }
+        combine(localInvestments.engineInput(productTypes), ledger.accounts, ledger.transactions, ledger.transfers, balances) {
+                input, accounts, transactions, transfers, (records, rounding) ->
+            val calculate: () -> PortfolioSummaryResult? = {
+                val date = today()
+                val pending = RoundUpCalculator.pendingByAccount(accounts, transactions, rounding.first, rounding.second)
+                val cash = engineAccounts(accounts, transactions, transfers, records, input.rows, pending, date)
+                input.summary(date, java.time.Instant.ofEpochMilli(clock()), cash, missingClose)
+            }
+            calculate
+        }.debounce(100).conflate().map { calculate ->
+            try {
+                calculate()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PortfolioSummaryResult.Error("No se ha podido calcular la cartera local.")
+            }
+        }.shareIn(CoroutineScope(Dispatchers.Default), SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }
+
     val portfolioSummary: Flow<PortfolioSummaryResult?> = settings.settings.map { it.localOnly }.distinctUntilChanged().flatMapLatest { local ->
         if (!local) return@flatMapLatest connectedSummary
-        localInvestments.summary(ledger.accounts, productTypes, missingClose, clock)
+        localSummary
     }.flowOn(Dispatchers.Default)
 
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
@@ -551,7 +581,22 @@ class SyncRepository(
         liquidityMovements: List<LiquidityMovement>,
         balanceRecords: List<AccountBalanceRecord>,
     ): JSONArray {
-        if (!account.useInApp) return JSONArray()
+        val history = JSONArray()
+        for ((date, balance) in accountHistoryValues(account, transactions, transfers, liquidityMovements, balanceRecords)) {
+            history.put(JSONObject().put("fecha", date.toString()).put("saldo", MoneyMath.toDecimal(balance, account.currency)))
+        }
+        return history
+    }
+
+    internal fun accountHistoryValues(
+        account: Account,
+        transactions: List<Transaction>,
+        transfers: List<Transfer>,
+        liquidityMovements: List<LiquidityMovement>,
+        balanceRecords: List<AccountBalanceRecord>,
+        currentDate: LocalDate = today(),
+    ): List<Pair<LocalDate, Long>> {
+        if (!account.useInApp) return emptyList()
         val activityDates = mutableListOf<LocalDate>()
         transactions.forEach {
             if (it.accountId == account.id) activityDates.add(it.date)
@@ -562,22 +607,17 @@ class SyncRepository(
         liquidityMovements.forEach {
             if (it.accountId == account.id) activityDates.add(it.date)
         }
-        val firstActivityDate = activityDates.minOrNull() ?: return JSONArray()
+        val firstActivityDate = activityDates.minOrNull() ?: return emptyList()
         val firstMonth = YearMonth.from(firstActivityDate)
-        val currentDate = today()
         val lastClosedMonth = YearMonth.from(currentDate).minusMonths(1)
-        val history = JSONArray()
+        val history = mutableListOf<Pair<LocalDate, Long>>()
         val includedDates = mutableSetOf<LocalDate>()
         val openingDate = firstActivityDate.minusDays(1)
         if (openingDate.isBefore(currentDate)) {
             val openingBalance = BalanceCalculator.balance(
                 account, transactions, transfers, openingDate, liquidityMovements, balanceRecords,
             )
-            history.put(
-                JSONObject()
-                    .put("fecha", openingDate.toString())
-                    .put("saldo", MoneyMath.toDecimal(openingBalance, account.currency)),
-            )
+            history += openingDate to openingBalance
             includedDates.add(openingDate)
         }
         var month = firstMonth
@@ -587,11 +627,7 @@ class SyncRepository(
                 val balance = BalanceCalculator.balance(
                     account, transactions, transfers, date, liquidityMovements, balanceRecords,
                 )
-                history.put(
-                    JSONObject()
-                        .put("fecha", date.toString())
-                        .put("saldo", MoneyMath.toDecimal(balance, account.currency)),
-                )
+                history += date to balance
             }
             month = month.plusMonths(1)
         }

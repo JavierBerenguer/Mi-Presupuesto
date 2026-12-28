@@ -164,6 +164,26 @@ interface SyncDao {
     @Query("DELETE FROM sync_valoracion WHERE id = :id") suspend fun deleteValoracion(id: String)
     @Query("DELETE FROM sync_valoracion WHERE perfilId IN (:ids)") suspend fun deleteValoracionesOf(ids: List<String>)
     @Query("DELETE FROM sync_valoracion") suspend fun clearValoraciones()
+    @Query("""
+        SELECT MIN(day) FROM (
+            SELECT epochDay AS day FROM account_balance WHERE accountId = :id AND deletedAt IS NULL AND NOT :active
+            UNION ALL SELECT epochDay - 1 FROM txn WHERE accountId = :id AND deletedAt IS NULL AND :active
+            UNION ALL SELECT epochDay - 1 FROM transfer WHERE (fromAccountId = :id OR toAccountId = :id)
+                AND deletedAt IS NULL AND :active
+        )
+    """)
+    suspend fun firstBalanceDay(id: String, active: Boolean): Long?
+
+    @Query("SELECT * FROM sync_serie") fun observeSeries(): Flow<List<SyncSerieEntity>>
+    @Upsert suspend fun upsertSeries(values: List<SyncSerieEntity>)
+    @Query("DELETE FROM sync_serie") suspend fun clearSeries()
+    @Query("SELECT * FROM sync_historico") suspend fun historico(): List<SyncHistoricoEntity>
+    @Upsert suspend fun upsertHistorico(values: List<SyncHistoricoEntity>)
+    @Query("DELETE FROM sync_historico") suspend fun clearHistorico()
+    @Query("DELETE FROM sync_historico WHERE clave = :key") suspend fun deleteHistorico(key: String)
+    @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
+    fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
+
     @Query("SELECT * FROM sync_cierre") fun observeCierres(): Flow<List<SyncCierreEntity>>
     @Upsert suspend fun upsertCierres(values: List<SyncCierreEntity>)
     @Query("DELETE FROM sync_cierre") suspend fun clearCierres()

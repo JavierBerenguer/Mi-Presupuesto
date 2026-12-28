@@ -41,6 +41,9 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.MoneyColors
 import com.mipatrimonio.app.ui.portfolio.formatDesktopTime
+import com.mipatrimonio.app.ui.portfolio.formatPortfolioPriceTime
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +55,8 @@ import kotlinx.coroutines.launch
 
 internal class WealthViewModel(
     private val sync: SyncRepository,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
+    private val prices: PriceRefreshRepository,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(false)
     private val refreshFailed = MutableStateFlow(false)
@@ -74,7 +78,10 @@ internal class WealthViewModel(
         viewModelScope.launch {
             try {
                 refreshFailed.value = false
-                sync.synchronize()
+                if (settings.settings.first().localOnly) {
+                    val result = prices.refresh()
+                    refreshFailed.value = result.catalogUnavailable || result.failedProducts > 0
+                } else sync.synchronize()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -94,7 +101,8 @@ internal data class WealthState(
     val localOnly: Boolean = false,
 )
 
-internal class WealthAmounts(val hidden: Boolean, private val placeholder: String) {
+internal class WealthAmounts(val hidden: Boolean, private val placeholder: String, val localOnly: Boolean = false) {
+    val missingText get() = if (localOnly) R.string.local_sections_empty else R.string.wealth_missing_block
     fun money(minor: Long, currency: String = Currencies.EUR): String =
         if (hidden) placeholder else MoneyMath.format(minor, currency)
 
@@ -124,26 +132,20 @@ internal fun WealthContent(
     content: @Composable (PortfolioSummary, WealthAmounts) -> Unit,
 ) {
     val shown = state ?: run { LoadingBox(); return }
-    val amounts = WealthAmounts(shown.hidden, stringResource(R.string.common_hidden_amount))
-    DesktopDataRefresh(shown.refreshing, onRefresh, enabled = !shown.localOnly) {
+    val amounts = WealthAmounts(shown.hidden, stringResource(R.string.common_hidden_amount), shown.localOnly)
+    DesktopDataRefresh(shown.refreshing, onRefresh) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             DesktopDataHeader(title, shown.summary?.generated?.takeUnless { shown.localOnly })
-            if (shown.localOnly) {
-                SectionCard {
-                    Text(stringResource(R.string.local_sections_desktop))
-                    Button(onClick = onConnect, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.local_sections_connect))
-                    }
-                }
-                return@Column
+            if (shown.localOnly) shown.summary?.localPricesAt?.let {
+                WealthNote(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(it)))
             }
-            if (shown.failed) WealthNote(stringResource(R.string.wealth_sync_failed))
+            if (shown.failed) WealthNote(stringResource(if (shown.localOnly) R.string.local_prices_failed else R.string.wealth_sync_failed))
             if (shown.summary == null) {
-                DesktopDataUnavailable(onConnect)
+                if (shown.localOnly) MissingWealthBlock(amounts) else DesktopDataUnavailable(onConnect)
             } else {
                 content(shown.summary, amounts)
             }
@@ -202,8 +204,8 @@ private fun desktopCaption(generated: String): String {
 }
 
 @Composable
-internal fun MissingWealthBlock() {
-    SectionCard { Text(stringResource(R.string.wealth_missing_block)) }
+internal fun MissingWealthBlock(amounts: WealthAmounts) {
+    SectionCard { Text(stringResource(amounts.missingText)) }
 }
 
 @Composable

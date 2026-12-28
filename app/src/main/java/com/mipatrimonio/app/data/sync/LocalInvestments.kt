@@ -7,12 +7,9 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.prices.ProductCandidate
 import com.mipatrimonio.app.data.repository.SettingsRepository
-import com.mipatrimonio.app.domain.model.Account
 import java.math.BigDecimal
-import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -72,31 +69,13 @@ class LocalInvestments internal constructor(
         if (it.localOnly) dao.observeValoraciones(LOCAL_PROFILE) else flowOf(emptyList())
     }
 
-    internal fun summary(
-        accounts: Flow<List<Account>>,
-        productTypes: Map<String, String>,
-        missingClose: (LocalDate, String) -> String,
-        clock: () -> Long,
-    ): Flow<PortfolioSummaryResult?> {
+    internal fun engineInput(productTypes: Map<String, String>): Flow<LocalEngineInput> {
         val market = combine(dao.observeProductos(LOCAL_PROFILE), dao.observePrecios(), dao.observeCierres()) { products, prices, closes ->
-            val ids = products.mapTo(mutableSetOf()) { it.id }
-            PortfolioMarket(products, prices.filter { it.productoId in ids }, closes.filter { it.productoId in ids }, productTypes)
+            PortfolioMarket(products, prices, closes, productTypes)
         }
-        return combine(market, dao.observeMovimientos(LOCAL_PROFILE), dao.observeValoraciones(LOCAL_PROFILE), accounts) {
-                quotes, rows, points, ledgerAccounts ->
-            if (quotes.products.isEmpty()) return@combine null
-            try {
-                val brokers = ledgerAccounts.filterNot(Account::archived).associate {
-                    SyncRepository.accountIdToRemoteId(it.id) to it.institution
-                }
-                PortfolioSummaryResult.Success(
-                    localPortfolioSummary(quotes, rows, points, brokers, missingClose, Instant.ofEpochMilli(clock())),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: RuntimeException) {
-                PortfolioSummaryResult.Error("No se ha podido calcular la cartera local.")
-            }
+        return combine(market, dao.observeMovimientos(LOCAL_PROFILE), dao.observeValoraciones(LOCAL_PROFILE),
+            dao.observeSeries(), dao.observeAjustes(LOCAL_PROFILE)) { quotes, rows, points, series, adjustments ->
+            LocalEngineInput(quotes, rows, points, series, adjustments?.datosJson)
         }
     }
 
@@ -141,6 +120,7 @@ class LocalInvestments internal constructor(
     private suspend fun clearPrices(id: String) {
         dao.deletePrecios(listOf(id))
         dao.deleteCierres(listOf(id))
+        dao.deleteHistorico("p:$id")
     }
 
     suspend fun deleteProduct(id: String) = write {

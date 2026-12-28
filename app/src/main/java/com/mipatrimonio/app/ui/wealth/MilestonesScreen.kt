@@ -60,7 +60,7 @@ private val projectionMonthFormat = DateTimeFormatter.ofPattern("MM/yy")
 @Composable
 internal fun MilestonesScreen(
     onConnect: () -> Unit,
-    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings) },
+    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
 ) {
     WealthPage(R.string.wealth_milestones_projection, viewModel, onConnect) { summary, amounts ->
         MilestonesContent(summary, amounts)
@@ -71,13 +71,13 @@ internal fun MilestonesScreen(
 internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts) {
     val detail = summary.detail
     if (detail == null || (detail.milestones.isNullOrEmpty() && detail.projection == null)) {
-        MissingWealthBlock()
+        MissingWealthBlock(amounts)
         return
     }
     val milestones = detail.milestones
     if (milestones.isNullOrEmpty()) {
         SectionCard(title = stringResource(R.string.wealth_milestones)) {
-            WealthNote(stringResource(R.string.wealth_missing_block))
+            WealthNote(stringResource(amounts.missingText))
         }
     } else {
         MilestonesCard(milestones, detail.netWorthMinor, amounts)
@@ -85,7 +85,7 @@ internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts
     val projection = detail.projection
     if (projection == null) {
         SectionCard(title = stringResource(R.string.wealth_projection)) {
-            WealthNote(stringResource(R.string.wealth_missing_block))
+            WealthNote(stringResource(amounts.missingText))
         }
     } else {
         ProjectionCard(projection, detail.date, amounts)
@@ -204,7 +204,7 @@ private fun ProjectionGraph(points: List<ProjectionPoint>, date: LocalDate?, amo
         points = chartPoints,
         formatValue = { amounts.money(it) },
         description = stringResource(R.string.wealth_projection_chart),
-        emptyText = stringResource(R.string.wealth_missing_block),
+        emptyText = stringResource(amounts.missingText),
         formatAxis = { compactAmount(it, WEALTH_CURRENCY) },
         overlay = ChartSeries(contributed, points.map(ProjectionPoint::contributedMinor), colors.tertiary),
         primaryLabel = value,
