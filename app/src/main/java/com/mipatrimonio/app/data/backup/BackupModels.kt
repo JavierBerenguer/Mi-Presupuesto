@@ -12,18 +12,22 @@ import com.mipatrimonio.app.data.db.NotificationRuleEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.PendingProposalEntity
 import com.mipatrimonio.app.data.db.RecurringRuleEntity
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 
 const val BACKUP_FORMAT = "mipatrimonio-backup"
-const val BACKUP_FORMAT_VERSION = 1
+const val BACKUP_FORMAT_VERSION = 2
 const val BACKUP_DB_VERSION = 27
 
+internal val investmentTables = listOf("investment_product", "investment_movement", "investment_valuation")
 val BACKUP_TABLE_NAMES = listOf(
     "account", "account_balance", "category", "txn", "transfer", "budget", "budget_category",
     "recurring_rule", "notification_authorization", "notification_account_mapping", "pending_proposal",
     "notification_structure", "notification_rule", "notification_record",
-)
+) + investmentTables
 
 data class BackupData(
     val createdAt: Long,
@@ -43,7 +47,13 @@ data class BackupData(
     val notificationStructures: List<NotificationStructureEntity> = emptyList(),
     val notificationRules: List<NotificationRuleEntity> = emptyList(),
     val notificationRecords: List<NotificationRecordEntity> = emptyList(),
+    val investmentProducts: List<SyncProductoEntity> = emptyList(),
+    val investmentMovements: List<SyncMovimientoEntity> = emptyList(),
+    val investmentValuations: List<SyncValoracionEntity> = emptyList(),
 ) {
+    val hasInvestments: Boolean
+        get() = investmentProducts.isNotEmpty() || investmentMovements.isNotEmpty() || investmentValuations.isNotEmpty()
+
     fun counts(): Map<String, Int> = linkedMapOf(
         "account" to accounts.size,
         "account_balance" to accountBalances.size,
@@ -59,7 +69,13 @@ data class BackupData(
         "notification_structure" to notificationStructures.size,
         "notification_rule" to notificationRules.size,
         "notification_record" to notificationRecords.size,
-    )
+    ).apply {
+        if (hasInvestments) {
+            put("investment_product", investmentProducts.size)
+            put("investment_movement", investmentMovements.size)
+            put("investment_valuation", investmentValuations.size)
+        }
+    }
 
     /** Lo que ve el usuario: sin lo marcado como borrado (cuentas y saldos, como siempre). */
     fun visibleCounts(): Map<String, Int> = counts().toMutableMap().apply {
@@ -68,6 +84,10 @@ data class BackupData(
         put("transfer", transfers.count { it.deletedAt == null })
         put("budget", budgets.count { it.deletedAt == null })
         put("budget_category", budgetCategories.count { it.deletedAt == null })
+        if (hasInvestments) {
+            put("investment_product", investmentProducts.count { it.deletedAt == null })
+            put("investment_movement", investmentMovements.count { it.deletedAt == null })
+        }
     }
 }
 

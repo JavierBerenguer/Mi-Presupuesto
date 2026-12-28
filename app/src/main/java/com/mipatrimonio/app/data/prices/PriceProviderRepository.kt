@@ -37,6 +37,7 @@ class PriceProviderRepository(
     private val store: TextStore,
     private val reserves: ReservePrices,
     private val market: MarketHttp = RestrictedMarketHttp(),
+    internal val localOnly: suspend () -> Boolean = { false },
     private val now: () -> Instant = Instant::now,
 ) {
     private val mutex = Mutex()   // lecturas y cambios en la nube, de uno en uno
@@ -54,6 +55,7 @@ class PriceProviderRepository(
 
     private suspend fun read(): ProviderSettings {
         restore()
+        if (localOnly()) return state.value.settings
         val started = currentGeneration()
         try {
             val client = authProvider()
@@ -95,10 +97,11 @@ class PriceProviderRepository(
     suspend fun setKey(provider: DataProvider, text: String) {
         val secret = ProviderSecret(text.trim())
         if (provider.key == ProviderKey.NONE || !KEY.matches(secret.value)) throw ProviderSettingsException(ProviderError.INVALID_KEY)
-        authProvider() ?: throw ProviderSettingsException(ProviderError.SESSION)
+        val local = localOnly()
+        if (!local && authProvider() == null) throw ProviderSettingsException(ProviderError.SESSION)
         val failure = check(provider, secret)
         if (failure == ProviderFailure.KEY) throw ProviderSettingsException(ProviderError.INVALID_KEY)
-        save(withKey = true) { mapOf(provider to it[provider].copy(active = true, secret = secret)) }
+        save(withKey = true, expectedLocal = local) { mapOf(provider to it[provider].copy(active = true, secret = secret)) }
         report(provider, failure)
     }
 
@@ -122,9 +125,32 @@ class PriceProviderRepository(
         throw cancelled
     } catch (error: ProviderException) { error.failure } catch (_: Exception) { ProviderFailure.NETWORK }
 
-    private suspend fun save(withKey: Boolean = false, changes: (ProviderSettings) -> Map<DataProvider, ProviderSetting>) = mutex.withLock {
-        val client = authProvider() ?: throw ProviderSettingsException(ProviderError.SESSION)
+    private suspend fun save(
+        withKey: Boolean = false, expectedLocal: Boolean? = null,
+        changes: (ProviderSettings) -> Map<DataProvider, ProviderSetting>,
+    ) = mutex.withLock {
         val started = currentGeneration()
+        val local = localOnly()
+        if (expectedLocal != null && local != expectedLocal) throw ProviderSettingsException(ProviderError.SESSION)
+        if (local) {
+            restore()
+            val current = state.value.settings
+            val updated = current.with(changes(current))
+            withContext(Dispatchers.IO) {
+                if (!localOnly()) throw ProviderSettingsException(ProviderError.SESSION)
+                synchronized(lock) {
+                    if (generation != started) throw ProviderSettingsException(ProviderError.SESSION)
+                    try {
+                        store.write(updated.toJson())
+                    } catch (_: Exception) {
+                        throw ProviderSettingsException(ProviderError.REJECTED)
+                    }
+                    apply(updated)
+                }
+            }
+            return@withLock
+        }
+        val client = authProvider() ?: throw ProviderSettingsException(ProviderError.SESSION)
         val changed = changes(read())   // lo que no cambia se envía como esté ahora, también si lo tocó la web
         val timestamp = now().atOffset(ZoneOffset.UTC).toString()
         val rows = changed.map { (provider, setting) ->

@@ -3,6 +3,9 @@ package com.mipatrimonio.app.data.backup
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 
 class BackupRepository(
     private val db: AppDatabase,
@@ -14,6 +17,8 @@ class BackupRepository(
     suspend fun export(): BackupData {
         val exportedSettings = settings.exportForBackup()
         return db.withTransaction {
+            // Si solo quedan marcas de borrado, la copia no lleva inversiones y se puede restaurar también con cuenta.
+            val local = LOCAL_PROFILE.takeIf { db.syncDao().hasInvestments(it) }
             BackupData(
                 createdAt = clock(),
                 appVersion = appVersion,
@@ -32,13 +37,19 @@ class BackupRepository(
                 notificationStructures = db.notificationDao().getAllStructuresForBackup(),
                 notificationRules = db.notificationDao().getAllRulesForBackup(),
                 notificationRecords = db.notificationDao().getAllRecordsForBackup(),
+                investmentProducts = local?.let { db.syncDao().productosForBackup(it) }.orEmpty(),
+                investmentMovements = local?.let { db.syncDao().movimientosOf(it) }.orEmpty(),
+                investmentValuations = local?.let { db.syncDao().valoracionesForBackup(it) }.orEmpty(),
             )
         }
     }
 
-    suspend fun restore(data: BackupData) {
+    suspend fun restore(data: BackupData) = settings.investmentModeLock.withLock {
         BackupValidator.validate(data)
         db.withTransaction {
+            if (data.hasInvestments && !settings.settings.first().localOnly) {
+                throw BackupException.InvalidData("Cierra sesión antes de restaurar una copia con inversiones locales.")
+            }
             val sync = db.syncDao()
             sync.clearOutbox()
             sync.clearResumen()
@@ -69,6 +80,9 @@ class BackupRepository(
             restoreCheckpoint("deleted")
 
             db.accountDao().insertAllForRestore(data.accounts)
+            data.investmentProducts.forEach { sync.upsertProducto(it) }
+            data.investmentMovements.forEach { sync.upsertMovimiento(it) }
+            data.investmentValuations.forEach { sync.upsertValoracion(it) }
             db.accountBalanceDao().insertAllForRestore(data.accountBalances)
             db.categoryDao().insertAllForRestore(data.categories)
             budget.insertAllForRestore(data.budgets)

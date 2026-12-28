@@ -22,9 +22,14 @@ class BackupJson {
             .putRows("notification_structure", data.notificationStructures) { notificationStructure(it) }
             .putRows("notification_rule", data.notificationRules) { notificationRule(it) }
             .putRows("notification_record", data.notificationRecords) { notificationRecord(it) }
+        if (data.hasInvestments) {
+            tables.putRows("investment_product", data.investmentProducts, ::product)
+                .putRows("investment_movement", data.investmentMovements, ::movement)
+                .putRows("investment_valuation", data.investmentValuations, ::valuation)
+        }
         val root = JSONObject()
             .put("format", BACKUP_FORMAT)
-            .put("formatVersion", BACKUP_FORMAT_VERSION)
+            .put("formatVersion", if (data.hasInvestments) BACKUP_FORMAT_VERSION else 1)
             .put("dbVersion", BACKUP_DB_VERSION)
             .put("createdAt", data.createdAt)
             .put("appVersion", data.appVersion)
@@ -37,10 +42,21 @@ class BackupJson {
     fun decode(bytes: ByteArray): BackupData = try {
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
         if (root.optString("format") != BACKUP_FORMAT) throw BackupException.NotABackup()
-        if (root.requiredInt("formatVersion") > BACKUP_FORMAT_VERSION || root.requiredInt("dbVersion") > BACKUP_DB_VERSION) {
+        val version = root.requiredInt("formatVersion")
+        if (version > BACKUP_FORMAT_VERSION || root.requiredInt("dbVersion") > BACKUP_DB_VERSION) {
             throw BackupException.NewerVersion()
         }
         val tables = root.requiredObject("tables")
+        val declared = root.requiredObject("counts")
+        for (table in investmentTables) {
+            if (version == 2) {
+                if (tables.getJSONArray(table).length() != declared.requiredInt(table)) {
+                    throw BackupException.InvalidData("El recuento de $table no coincide")
+                }
+            } else if (tables.has(table) || declared.has(table)) {
+                throw BackupException.InvalidData("La versión de la copia no admite inversiones")
+            }
+        }
         val data = BackupData(
             createdAt = root.requiredLong("createdAt"),
             appVersion = root.requiredString("appVersion"),
@@ -59,8 +75,10 @@ class BackupJson {
             notificationStructures = tables.rows("notification_structure", ::readNotificationStructure),
             notificationRules = tables.rows("notification_rule", ::readNotificationRule),
             notificationRecords = tables.rows("notification_record", ::readNotificationRecord),
+            investmentProducts = tables.rows("investment_product", ::readProduct),
+            investmentMovements = tables.rows("investment_movement", ::readMovement),
+            investmentValuations = tables.rows("investment_valuation", ::readValuation),
         )
-        val declared = root.requiredObject("counts")
         data.counts().forEach { (table, count) ->
             val declaredCount = if (!declared.has(table)) 0 else declared.requiredInt(table)
             if (declaredCount != count) throw BackupException.InvalidData("El recuento de $table no coincide")
@@ -84,6 +102,50 @@ class BackupJson {
             })
         }
     }
+
+    private fun product(v: SyncProductoEntity) = row(
+        "id" to v.id, "perfilId" to v.perfilId, "nombre" to v.nombre, "corto" to v.corto,
+        "tipo" to v.tipo, "moneda" to v.moneda, "identificador" to v.identificador,
+        "deletedAt" to v.deletedAt, "updatedAt" to v.updatedAt, "fuente" to v.fuente,
+        "clase" to v.clase, "entidad" to v.entidad, "codigo" to v.codigo, "extra" to v.extra,
+    )
+
+    private fun readProduct(j: JSONObject) = SyncProductoEntity(
+        j.s("id"), j.s("perfilId"), j.s("nombre"), j.ns("corto"), j.s("tipo"), j.s("moneda"),
+        j.ns("identificador"), j.ns("deletedAt"), j.s("updatedAt"), j.ns("fuente"),
+        j.ns("clase"), j.ns("entidad"), codigo = j.ns("codigo"), extra = j.ns("extra"),
+    )
+
+    private fun movement(v: SyncMovimientoEntity) = row(
+        "id" to v.id, "perfilId" to v.perfilId, "productoId" to v.productoId, "fecha" to v.fecha,
+        "tipo" to v.tipo, "unidades" to v.unidades, "importeMinor" to v.importeMinor,
+        "comisionMinor" to v.comisionMinor, "cuentaId" to v.cuentaId, "origen" to v.origen,
+        "nota" to v.nota, "deletedAt" to v.deletedAt, "updatedAt" to v.updatedAt,
+        "destinoId" to v.destinoId, "unidadesDestino" to v.unidadesDestino,
+        "retencionMinor" to v.retencionMinor, "creadoAt" to v.creadoAt,
+    )
+
+    private fun readMovement(j: JSONObject) = SyncMovimientoEntity(
+        j.s("id"), j.s("perfilId"), j.s("productoId"), j.integer("fecha"), j.s("tipo"),
+        j.s("unidades"), j.integer("importeMinor"), j.optionalInteger("comisionMinor"),
+        j.ns("cuentaId"), j.s("origen"), j.ns("nota"), j.ns("deletedAt"), j.s("updatedAt"),
+        j.ns("destinoId"), j.ns("unidadesDestino"), j.optionalInteger("retencionMinor"), j.ns("creadoAt"),
+    )
+
+    private fun valuation(v: SyncValoracionEntity) = row(
+        "id" to v.id, "perfilId" to v.perfilId, "productoId" to v.productoId,
+        "fecha" to v.fecha, "valorMinor" to v.valorMinor, "aportadoMinor" to v.aportadoMinor,
+    )
+
+    private fun readValuation(j: JSONObject) = SyncValoracionEntity(
+        j.s("id"), j.s("perfilId"), j.s("productoId"), j.s("fecha"),
+        valorMinor = j.integer("valorMinor"), aportadoMinor = j.optionalInteger("aportadoMinor"),
+    )
+
+    private fun JSONObject.integer(name: String) = get(name).toString().toLongOrNull()
+        ?: throw BackupException.InvalidData("Se esperaba un entero en $name")
+
+    private fun JSONObject.optionalInteger(name: String) = if (isNull(name)) null else integer(name)
 
     private fun account(v: AccountEntity) = row(
         "id" to v.id, "name" to v.name, "type" to v.type, "currency" to v.currency,

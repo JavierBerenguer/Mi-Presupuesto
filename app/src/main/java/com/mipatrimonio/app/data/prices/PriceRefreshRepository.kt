@@ -5,6 +5,7 @@ import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.sync.CloudCipher
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import java.math.BigDecimal
@@ -32,10 +33,13 @@ class PriceRefreshRepository(
     private val now: () -> Instant = Instant::now,
 ) {
     suspend fun refresh(): PriceRefreshResult {
-        val client = authProvider() ?: return PriceRefreshResult()
+        val local = providers.localOnly()
+        val client = if (local) null else authProvider() ?: return PriceRefreshResult()
         val dao = db.syncDao()
         val clearGeneration = db.priceClearGeneration()
-        val products = try { loadProducts(client) } catch (cancelled: CancellationException) {
+        val products = try {
+            if (client == null) localProducts() else loadProducts(client)
+        } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { return PriceRefreshResult(catalogUnavailable = true) }
         val currencies = products.flatMap { product ->
@@ -43,11 +47,19 @@ class PriceRefreshRepository(
         }.map(::normalizedCurrency).filter { it != "EUR" }.distinct()
         val keys = products.flatMap { it.series().all }.toSet() +
             currencies.map(::fxKey)
-        val settings = providers.load()
+        val settings = if (local) {
+            providers.restore()
+            providers.state.value.settings
+        } else providers.load()
         val refreshTime = now()
         val today = refreshTime.atZone(ZoneOffset.UTC).toLocalDate()
         val downloaded = downloadSeries(keys.filterTo(mutableSetOf()) { settings.usable(it.source.provider) }, refreshTime, settings)
-        val completion = ReserveCompletion(client, reserves, settings, today, providers::report)
+        val references = if (local) dao.allPrecios().mapNotNull { row ->
+            val price = positiveDecimal(row.precioEur) ?: return@mapNotNull null
+            val date = runCatching { LocalDate.parse(row.fecha) }.getOrNull() ?: return@mapNotNull null
+            row.productoId to MarketQuote(date, price, "EUR", "local")
+        }.toMap() else emptyMap()
+        val completion = ReserveCompletion(client, reserves, settings, today, providers::report, references)
         val rates = completion.rates(currencies.associateWith { downloaded[fxKey(it)].orEmpty() })
         val quotes = completion.quotes(products.map { mainQuotes(it, downloaded, rates) })
         val uploadFrom = today.minusDays(UPLOAD_DAYS)
@@ -66,13 +78,16 @@ class PriceRefreshRepository(
             }
         }
         db.withTransaction {
-            if (db.priceClearGeneration() == clearGeneration && authProvider() === client && client.hasSession()) {
+            val valid = if (client == null) providers.localOnly() && localProducts() == products
+            else !providers.localOnly() && authProvider() === client && client.hasSession()
+            if (valid && db.priceClearGeneration() == clearGeneration) {
                 val existing = dao.allPrecios().associateBy(SyncPrecioEntity::productoId)
                 val newer = built.localPrices.filter { row ->
                     existing[row.productoId]?.fecha?.let { row.fecha >= it } ?: true
                 }
                 if (newer.isNotEmpty()) dao.upsertPrecios(newer)
                 if (closes.isNotEmpty()) dao.upsertCierres(closes)
+                if (local) return@withTransaction
                 val downloadedIds = products.mapTo(mutableSetOf(), MarketProduct::id)
                 (existing.keys + dao.cierreIds()).filterNot(downloadedIds::contains)
                     .chunked(500).forEach {
@@ -81,13 +96,19 @@ class PriceRefreshRepository(
                     }
             }
         }
-        val failedRates = upload(client, "tipos_cambio", "user_id,moneda,fecha", fxRows).mapTo(mutableSetOf()) { it.getString("moneda") }
+        val uploader = client?.takeUnless { providers.localOnly() }
+        val failedRates = if (uploader == null) emptySet() else {
+            upload(uploader, "tipos_cambio", "user_id,moneda,fecha", fxRows).mapTo(mutableSetOf()) { it.getString("moneda") }
+        }
         val failedCurrencies = currencies.filter { currency ->
             currency in failedRates || rates[currency].orEmpty().none { it.key >= uploadFrom }
         }
         val failedProducts = built.failedProducts.toMutableSet()
         failedProducts += built.quoteCurrencies.filterValues { it.any(failedCurrencies::contains) }.keys
-        failedProducts += upload(client, "precios", "user_id,producto_id,fecha", built.priceRows).map { it.getString("producto_id") }
+        if (uploader != null) {
+            failedProducts += upload(uploader, "precios", "user_id,producto_id,fecha", built.priceRows)
+                .map { it.getString("producto_id") }
+        }
         return PriceRefreshResult(failedProducts.size)
     }
 
@@ -168,6 +189,32 @@ class PriceRefreshRepository(
         result
     }
 
+    private suspend fun localProducts() = db.syncDao().productosForBackup(LOCAL_PROFILE)
+        .filter { it.deletedAt == null }
+        .mapNotNull { row ->
+            marketProduct(
+                row.id, row.tipo, row.fuente.orEmpty(), row.codigo.orEmpty(), row.moneda,
+                row.extra?.let { JSONObject(it) },
+            )
+        }
+
+    private fun marketProduct(
+        id: String, rawType: String, rawSource: String, code: String, currency: String, extra: JSONObject?,
+    ): MarketProduct? {
+        val source = PriceSource.entries.firstOrNull { it.id == rawSource.lowercase() } ?: return null
+        if (code.isBlank()) return null
+        val type = rawType.trim().lowercase()
+        return MarketProduct(
+            id = id, source = source, code = code, type = type,
+            currency = source.fixedCurrency ?: currency.ifBlank { "EUR" },
+            backup = extra?.textOrEmpty("respaldo")?.takeIf { it.isNotBlank() },
+            backupCurrency = extra?.textOrEmpty("respaldoMoneda")?.ifBlank { "EUR" } ?: "EUR",
+            productClass = if (extra?.has("clase") == true && !extra.isNull("clase"))
+                extra.textOrEmpty("clase").trim().ifEmpty { "Otros" }
+            else DEFAULT_CLASSES[type] ?: "Otros",
+        )
+    }
+
     private suspend fun loadProducts(client: SyncAuthClient): List<MarketProduct> {
         val result = mutableListOf<MarketProduct>()
         var offset = 0
@@ -177,20 +224,10 @@ class PriceRefreshRepository(
             val page = CloudCipher.parseJson(response.body) as JSONArray
             for (index in 0 until page.length()) {
                 val row = page.getJSONObject(index)
-                val extra = row.optJSONObject("extra")
-                val source = PriceSource.entries.firstOrNull { it.id == row.textOrEmpty("fuente").lowercase() } ?: continue
-                val code = row.textOrEmpty("codigo")
-                if (code.isBlank()) continue
-                result += MarketProduct(
-                    id = row.getString("id"), source = source, code = code,
-                    currency = source.fixedCurrency ?: row.textOrEmpty("moneda").ifBlank { "EUR" },
-                    backup = extra?.textOrEmpty("respaldo")?.takeIf { it.isNotBlank() },
-                    backupCurrency = extra?.textOrEmpty("respaldoMoneda")?.ifBlank { "EUR" } ?: "EUR",
-                    productClass = if (extra?.has("clase") == true && !extra.isNull("clase"))
-                        extra.textOrEmpty("clase").trim().ifEmpty { "Otros" }
-                    else DEFAULT_CLASSES[row.textOrEmpty("tipo").trim().lowercase()] ?: "Otros",
-                    type = row.textOrEmpty("tipo").trim().lowercase(),
-                )
+                marketProduct(
+                    row.getString("id"), row.textOrEmpty("tipo"), row.textOrEmpty("fuente"),
+                    row.textOrEmpty("codigo"), row.textOrEmpty("moneda"), row.optJSONObject("extra"),
+                )?.let(result::add)
             }
             offset += page.length()
         } while (page.length() == PAGE_SIZE)

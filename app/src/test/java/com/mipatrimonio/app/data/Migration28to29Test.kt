@@ -8,6 +8,7 @@ import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.db.SyncResumenEntity
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_28_29
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_29_30
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -34,7 +35,7 @@ class Migration28to29Test {
             """)
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_28_29).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_28_29, MIGRATION_29_30).allowMainThreadQueries().build()
         try {
             val dao = migrated.syncDao()
             assertNull(dao.cursor("productos"))

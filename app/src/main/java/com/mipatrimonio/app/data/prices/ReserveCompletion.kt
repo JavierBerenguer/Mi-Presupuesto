@@ -14,8 +14,9 @@ internal data class ProductQuotes(val product: MarketProduct, val quotes: List<M
 
 /** Las reservas de una actualización: solo donde el principal falla o se ha quedado atrás. */
 internal class ReserveCompletion(
-    private val client: SyncAuthClient, private val reserves: ReservePrices, private val settings: ProviderSettings,
+    private val client: SyncAuthClient?, private val reserves: ReservePrices, private val settings: ProviderSettings,
     private val today: LocalDate, private val report: (DataProvider, ProviderFailure?) -> Unit,
+    private val localPrices: Map<String, MarketQuote> = emptyMap(),
 ) {
     private val deadline = System.nanoTime() + TIMEOUT_MS * 1_000_000
 
@@ -68,6 +69,10 @@ internal class ReserveCompletion(
         table: String, key: String, value: String, ids: Collection<String>, extraField: String = "",
     ): Map<String, MarketQuote> {
         if (ids.isEmpty()) return emptyMap()
+        if (client == null) {
+            if (table != "precios") return emptyMap()
+            return localPrices.filterValues { it.date >= today.minusDays(REFERENCE_DAYS) }
+        }
         return try {
             val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/$table?select=$key,fecha,$value$extraField" +
                 "&$key=in.(${ids.joinToString(",")})&deleted_at=is.null&fecha=gte.${today.minusDays(REFERENCE_DAYS)}&order=fecha.desc"))

@@ -41,10 +41,14 @@ data class Settings(
     val syncLedgerEnabled: Boolean = false,
 ) {
     /** El correo se guarda al iniciar sesión en Sincronización y se borra al cerrarla. */
+    val localOnly: Boolean get() = syncProfileId == null && syncEmail == null
     val signedIn: Boolean get() = syncEmail != null
 }
 
 class SettingsRepository(private val store: DataStore<Preferences>) {
+    // Impide que aparezcan inversiones entre la comprobación previa y el inicio de sesión.
+    internal val investmentModeLock = kotlinx.coroutines.sync.Mutex()
+
     constructor(context: Context) : this(context.applicationContext.settingsStore)
 
     private val baseCurrencyKey = stringPreferencesKey("base_currency")
