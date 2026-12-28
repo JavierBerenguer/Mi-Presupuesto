@@ -43,6 +43,9 @@ import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.components.SectionCard
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 
 @Composable
 fun ProductFormScreen(
@@ -130,7 +133,7 @@ private fun ProductLookup(
                 ) {
                     Text(candidate.name, style = MaterialTheme.typography.titleMedium)
                     val price = if (state.hideAmounts) stringResource(R.string.common_hidden_amount)
-                    else stringResource(R.string.product_form_price, MoneyMath.formatQuantity(candidate.price), candidate.currency)
+                    else stringResource(R.string.product_form_price, MoneyMath.formatQuantity(shownPrice(candidate.price)), candidate.currency)
                     Text(
                         listOfNotNull(candidate.code, candidate.market, price).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
@@ -154,6 +157,11 @@ private val productTypes = linkedMapOf(
     "private_equity" to R.string.portfolio_type_private_equity,
     "otro" to R.string.portfolio_type_otro,
 )
+
+/** Dos decimales; por debajo de la unidad, cuatro cifras significativas para no dejar en cero una criptomoneda. */
+internal fun shownPrice(price: BigDecimal): BigDecimal =
+    if (price >= BigDecimal.ONE) price.setScale(2, RoundingMode.HALF_UP)
+    else price.round(MathContext(4, RoundingMode.HALF_UP))
 
 private val priceSources = linkedMapOf(
     "manual" to R.string.product_form_by_hand,

@@ -113,4 +113,10 @@ class ProductFormViewModelTest {
         assertEquals("existing" to original.copy(nombre = "Otro nombre", identificador = null), saved)
         assertEquals(1, refreshes)
     }
+
+    @Test fun elPrecioDelBuscadorSeEnsenaRedondeado() {
+        assertEquals("132.33", shownPrice(java.math.BigDecimal("132.33000183")).toPlainString())
+        assertEquals("97543.21", shownPrice(java.math.BigDecimal("97543.2149")).toPlainString())
+        assertEquals("0.00001235", shownPrice(java.math.BigDecimal("0.0000123456")).toPlainString())
+    }
 }
