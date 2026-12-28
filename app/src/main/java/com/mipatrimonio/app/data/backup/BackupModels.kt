@@ -20,6 +20,7 @@ import com.mipatrimonio.app.data.db.TransferEntity
 
 const val BACKUP_FORMAT = "mipatrimonio-backup"
 const val BACKUP_FORMAT_VERSION = 2
+internal const val INVESTMENTS_FORMAT_VERSION = 2
 const val BACKUP_DB_VERSION = 27
 
 internal val investmentTables = listOf("investment_product", "investment_movement", "investment_valuation")

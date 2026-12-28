@@ -44,7 +44,9 @@ class ProductSearch(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: MarketHttpException) {
-            if (error.status >= 500) offline.set(true)
+            val failure = failureOf(error.status)
+            if (failure == ProviderFailure.LIMIT) providers.report(provider, failure)
+            if (failure == ProviderFailure.NETWORK || failure == ProviderFailure.LIMIT) offline.set(true)
             null
         } catch (_: IOException) {
             offline.set(true)

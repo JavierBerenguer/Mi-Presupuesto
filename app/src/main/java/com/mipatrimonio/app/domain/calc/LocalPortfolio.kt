@@ -28,10 +28,11 @@ internal data class LocalPortfolio(
 )
 
 private val PositionMovement.trade get() = tipo == "compra" || tipo == "venta"
-private val PositionMovement.economic get() = when (tipo) {
+internal val PositionMovement.economic get() = when (tipo) {
     "compra" -> importe - comision
     "venta" -> importe + comision
-    else -> importe
+    "traspaso" -> importe
+    else -> ZERO
 }
 
 internal fun calculateLocalPortfolio(
@@ -40,7 +41,7 @@ internal fun calculateLocalPortfolio(
     brokers: Map<String, String>,
 ): LocalPortfolio {
     val positions = calculatePositions(assets.keys, movements)
-    val byProduct = movements.sortedWith(compareBy({ it.fecha }, { it.tipo == "ajuste" }))
+    val byProduct = movements.sortedWith(movementOrder)
         .flatMap { op -> listOfNotNull(op.producto, op.destino).map { it to op } }
         .groupBy({ it.first }, { it.second })
     val parts = mutableMapOf<String, MutableList<LocalHolding>>()
@@ -49,37 +50,38 @@ internal fun calculateLocalPortfolio(
         val moves = changes.filter { it.trade || it.tipo == "traspaso" || it.tipo == "ajuste" }
         val position = positions.getValue(id)
         val snapshots = asset.valuations.sortedBy { it.date }
-        val holding = when {
-            moves.isEmpty() && (asset.market || snapshots.isEmpty()) -> LocalHolding(id, ZERO, ZERO, ZERO, ZERO, null)
-            asset.market -> {
-                val last = moves.lastOrNull { it.trade && it.unidades > ZERO && it.economic > ZERO }
-                val price = asset.price ?: last?.let { it.economic.divide(it.unidades, DECIMAL128) }
-                if (price == null) LocalHolding(id, ZERO, ZERO, ZERO, ZERO, null)
-                else position.quoted(id, price)
+        val quoted = asset.market && (asset.price != null || snapshots.isEmpty())
+        val empty = LocalHolding(id, ZERO, ZERO, ZERO, ZERO, null)
+        val holding = if (quoted) {
+            if (moves.isEmpty()) return@map empty
+            // Como la web: la última anotada ese día, sea compra o venta.
+            val last = movements.lastOrNull { it.producto == id && it.trade && it.unidades > ZERO && it.economic > ZERO }
+            val price = asset.price ?: last?.let { it.economic.divide(it.unidades, DECIMAL128) }
+            position.quoted(id, price ?: return@map empty)
+        } else {
+            val bought = moves.any { it.tipo == "compra" }
+            if (!bought && snapshots.isEmpty() && moves.none { it.tipo == "traspaso" && it.destino == id }) {
+                return@map empty
             }
-            else -> {
-                val annotated = if (moves.none { it.tipo == "compra" }) snapshots.lastOrNull { it.contributed != null }?.contributed else null
-                val value = when {
-                    moves.isEmpty() -> snapshots.last().value
-                    moves.any { it.trade && it.unidades <= ZERO ||
-                        it.tipo == "traspaso" && (it.unidades <= ZERO || it.unidadesDestino <= ZERO) } ->
-                        manualCapital(id, moves, snapshots.lastOrNull())
-                    else -> manualPrice(id, moves, snapshots) * position.unidades.max(ZERO)
-                }
-                LocalHolding(id, value, annotated ?: position.aportado, position.realizado, position.unidades, null)
+            val annotated = if (bought) null else snapshots.lastOrNull { it.contributed != null }?.contributed
+            val value = when {
+                moves.isEmpty() -> snapshots.last().value
+                moves.any { it.trade && it.unidades <= ZERO ||
+                    it.tipo == "traspaso" && (it.unidades <= ZERO || it.unidadesDestino <= ZERO) } ->
+                    manualCapital(id, moves, snapshots.lastOrNull())
+                else -> manualPrice(id, moves, snapshots) * position.unidades.max(ZERO)
             }
+            LocalHolding(id, value, annotated ?: position.aportado, position.realizado, position.unidades, null)
         }
-        if (holding.price != null || !asset.market && (moves.isNotEmpty() || snapshots.isNotEmpty())) {
-            val split = splitHolding(holding, asset, changes, brokers)
-            for ((broker, row) in split) parts.getOrPut(broker) { mutableListOf() }.add(row)
-        }
+        val split = splitHolding(holding, asset, changes, brokers)
+        for ((broker, row) in split) parts.getOrPut(broker) { mutableListOf() }.add(row)
         holding
     }
     return LocalPortfolio(holdings, if (parts.size > 1) parts else emptyMap())
 }
 
-private fun FifoPosition.quoted(id: String, price: BigDecimal?) =
-    LocalHolding(id, unidades * (price ?: ZERO), aportado, realizado, unidades, price)
+private fun FifoPosition.quoted(id: String, price: BigDecimal) =
+    LocalHolding(id, unidades * price, aportado, realizado, unidades, price)
 
 private fun manualPrice(id: String, moves: List<PositionMovement>, snapshots: List<LocalValuation>): BigDecimal {
     val lastTrade = moves.lastOrNull { it.trade }?.fecha
@@ -122,8 +124,10 @@ private fun manualCapital(id: String, moves: List<PositionMovement>, point: Loca
             }
         }
         capital -= sales
-        if (day.any { it.tipo == "traspaso" && it.producto == id && it.total } ||
-            before > ZERO && sales >= before) capital = ZERO
+        // Con valor anotado cada venta se compara por separado con el valor del día anterior.
+        val soldOut = if (point == null) before > ZERO && sales >= before
+            else day.any { it.tipo == "venta" && it.economic >= before }
+        if (soldOut || day.any { it.tipo == "traspaso" && it.producto == id && it.total }) capital = ZERO
     }
     return capital.max(ZERO)
 }
@@ -153,11 +157,11 @@ private fun splitHolding(
             else -> return@map op
         }
         balances[key] = units
-        if (units < ZERO) negative = true
-        if (op.tipo == "ajuste") op.copy(unidades = units) else op
+        if (units < -lotThreshold) negative = true
+        if (op.tipo == "ajuste") op.copy(unidades = units.max(ZERO)) else op
     }
     val largest = owners.sorted().maxBy { balances.getValue(it) }
-    if (negative || changes.any { it.tipo == "traspaso" }) return mapOf(own.ifBlank { largest } to whole)
+    if (whole.price == null || negative || changes.any { it.tipo == "traspaso" }) return mapOf(own.ifBlank { largest } to whole)
     val principal = own.takeIf { it in owners } ?: largest
     return adjusted.groupBy { broker(it).takeIf { key -> key in owners } ?: principal }.mapValues { (_, ops) ->
         calculatePositions(setOf(whole.id), ops).getValue(whole.id).quoted(whole.id, whole.price)

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.flow.Flow
@@ -178,7 +179,7 @@ interface SyncDao {
     @Query("SELECT COUNT(*) FROM sync_movimiento WHERE cuentaId = :remoteAccountId AND deletedAt IS NULL")
     suspend fun countMovementsForAccount(remoteAccountId: String): Int
     @Query("SELECT * FROM sync_producto WHERE id = :id") suspend fun producto(id: String): SyncProductoEntity?
-    @Query("SELECT COUNT(*) FROM sync_producto") suspend fun productCount(): Int
+    @Query("SELECT COUNT(*) FROM sync_producto WHERE perfilId != '" + LOCAL_PROFILE + "'") suspend fun productCount(): Int
     /** Primero las cuentas: los saldos y movimientos las referencian (clave foránea en Supabase). */
     @Query("SELECT * FROM sync_outbox ORDER BY CASE tabla WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1 ELSE 2 END, id LIMIT 1")
     suspend fun firstOutbox(): SyncOutboxEntity?

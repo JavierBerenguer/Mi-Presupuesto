@@ -2,16 +2,21 @@ package com.mipatrimonio.app.data.sync
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.db.SyncValoracionEntity
+import com.mipatrimonio.app.data.prices.ProductCandidate
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -49,6 +54,7 @@ class LocalInvestmentsTest {
         assertTrue(sync.portfolioSummary.first() is PortfolioSummaryResult.Success)
         val failure = runCatching { sync.signIn("", "", "", "") }.exceptionOrNull()
         assertTrue(failure is LocalInvestmentsException)
+        assertTrue(failure is IllegalArgumentException)
         assertTrue(settings.repository.settings.first().localOnly)
         settings.repository.setSyncEmail("a@example.org")
         assertFalse(sync.canRecordInvestments())
@@ -63,7 +69,11 @@ class LocalInvestmentsTest {
 
     @Test fun `operaciones locales sin envios ni versiones y borrado persistente`() = runBlocking {
         val id = local.saveProduct(product = fund)
-        val op = sync.crearCompra(id, day, 100, BigDecimal.ONE)
+        val op = withTimeout(5_000) {
+            settings.repository.investmentModeLock.withLock {
+                db.withTransaction { sync.crearCompra(id, day, 100, BigDecimal.ONE) }
+            }
+        }
         sync.editarMovimientoInversion(op, day, 200, BigDecimal.TEN, null, null, null)
         assertEquals(200L, sync.movimientos.first().single().importeMinor)
         sync.borrarMovimientoInversion(op)
@@ -81,24 +91,92 @@ class LocalInvestmentsTest {
         assertTrue(sync.outbox.first().isEmpty())
     }
 
+    @Test fun `sin productos vivos Inicio conserva la bienvenida y un dato invalido emite error`() = runBlocking {
+        assertNull(sync.portfolioSummary.first())
+        val id = local.saveProduct(product = fund)
+        dao.upsertValoracion(SyncValoracionEntity("v", LOCAL_PROFILE, id, "fecha", 100, null))
+        assertTrue(sync.portfolioSummary.first() is PortfolioSummaryResult.Error)
+        local.deleteProduct(id)
+        assertNull(sync.portfolioSummary.first())
+        assertEquals(0, dao.productCount())
+    }
+
+    @Test fun `el catalogo local no adelanta las ordenes pendientes de la nube`() = runBlocking {
+        val id = local.saveProduct(product = fund)
+        assertEquals(0, dao.productCount())
+        dao.upsertProducto(requireNotNull(dao.producto(id)).copy(id = "otro", perfilId = "p"))
+        assertEquals(1, dao.productCount())
+        assertEquals(LOCAL_PROFILE, settings.repository.settings.first().investmentProfile)
+        settings.repository.setSyncEmail("a@example.org")
+        assertNull(settings.repository.settings.first().investmentProfile)
+        settings.repository.setSyncProfile("p")
+        assertEquals("otro", sync.productos.first().single().id)
+    }
+
+    @Test fun `sin sesion no sincroniza y al entrar limpia las marcas antes de descargar sin bloqueo`() = runBlocking {
+        val url = "https://example.supabase.co"
+        val key = "sb_publishable_test"
+        settings.repository.setSyncConfiguration(url, key)
+        val store = object : SessionStore {
+            override suspend fun readRefreshToken(): String? = null
+            override suspend fun writeRefreshToken(token: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val id = local.saveProduct(product = fund)
+        val movement = sync.crearCompra(id, day, 100, BigDecimal.ONE)
+        local.deleteProduct(id)
+        var requests = 0
+        val client = SyncAuthClient(SyncTransport { request ->
+            requests++
+            if (request.pathAndQuery.startsWith("/auth/v1/token")) {
+                SyncHttpResponse(200, """{"access_token":"a","refresh_token":"r","expires_in":3600}""")
+            } else {
+                assertFalse(settings.repository.investmentModeLock.isLocked)
+                assertNull(dao.producto(id))
+                assertNull(dao.movimiento(movement))
+                SyncHttpResponse(200, "[]")
+            }
+        }, store)
+        val repository = SyncRepository(db, settings.repository, LedgerRepository(db), { _, _ -> client })
+        repository.synchronize()
+        assertEquals(0, requests)
+        assertNotNull(dao.movimiento(movement))
+        repository.signIn(url, key, "a@example.org", "test")
+        assertTrue(requests > 1)
+    }
+
     @Test fun `cambiar codigo invalida cierres y conserva campos ajenos`() = runBlocking {
-        val id = local.saveProduct(product = fund.copy(extra = JSONObject().put("gestora", "G").put("respaldo", "R")))
+        val candidate = ProductCandidate("yahoo", "F", "Fondo", "fondo", "ISIN", "V", null, "EUR", BigDecimal.ONE, day)
+        val typed = candidate.toLocalProduct().copy(
+            corto = "Fondo", gestora = "G", respaldo = "R", respaldoMoneda = "USD", clase = "Fondos",
+            entidad = "Banco", riesgo = 3, ter = BigDecimal("0.001"),
+        )
+        assertEquals(fund.copy(identificador = "ISIN", vivo = "V"), candidate.toLocalProduct())
+        val id = local.saveProduct(product = typed)
+        val original = requireNotNull(dao.producto(id))
+        assertEquals(typed, original.toLocalProduct())
+        dao.upsertProducto(original.copy(extra = JSONObject(requireNotNull(original.extra)).put("otra", 42).toString()))
         dao.upsertPrecios(listOf(SyncPrecioEntity(id, day.toString(), "1", "Fondos", "now")))
         dao.upsertCierres(listOf(SyncCierreEntity(id, day.toString(), "1")))
-        local.saveProduct(id, fund.copy(codigo = "F2"))
+        local.saveProduct(id, typed.copy(codigo = "F2", gestora = null))
         assertTrue(dao.allPrecios().isEmpty())
         assertTrue(dao.cierreIds().isEmpty())
-        local.saveProduct(id, fund.copy(tipo = "private_equity"))
+        val edited = requireNotNull(dao.producto(id)).toLocalProduct()
+        assertNull(edited.gestora)
+        local.saveProduct(id, edited.copy(tipo = "private_equity"))
         val row = requireNotNull(dao.producto(id))
         assertEquals("manual", row.fuente)
         assertNull(row.codigo)
         val extra = JSONObject(requireNotNull(row.extra))
-        assertEquals("G", extra.getString("gestora"))
+        assertEquals(42, extra.getInt("otra"))
+        assertFalse(extra.has("respaldoMoneda"))
+        assertFalse(extra.has("vivo"))
         assertFalse(extra.has("respaldo"))
     }
 
     @Test fun `un valor diario por producto sin negativos ni fechas futuras`() = runBlocking {
-        for (invalid in listOf(fund.copy(nombre = " "), fund.copy(tipo = "deuda"), fund.copy(codigo = ""), fund.copy(moneda = "X"))) {
+        for (invalid in listOf(fund.copy(nombre = " "), fund.copy(tipo = "deuda"), fund.copy(codigo = ""), fund.copy(moneda = "X"),
+            fund.copy(ter = BigDecimal("-0.01")), fund.copy(riesgo = 8))) {
             assertTrue(runCatching { local.saveProduct(product = invalid) }.exceptionOrNull() is IllegalArgumentException)
         }
         val id = local.saveProduct(product = LocalProduct("Piso", "inmueble"))

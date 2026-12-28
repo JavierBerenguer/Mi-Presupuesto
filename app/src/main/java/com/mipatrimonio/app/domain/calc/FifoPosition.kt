@@ -43,8 +43,9 @@ fun PositionMovement.completeUnits(
     return copy(unidades = (importe - comision).divide(price, 10, RoundingMode.HALF_EVEN))
 }
 
-private val movementOrder = listOf("compra", "comision", "dividendo", "venta", "traspaso", "ajuste")
-private val lotThreshold = BigDecimal("1e-9")
+private val movementTypes = listOf("compra", "comision", "dividendo", "venta", "traspaso", "ajuste")
+internal val movementOrder = compareBy<PositionMovement>({ it.fecha }, { movementTypes.indexOf(it.tipo) })
+internal val lotThreshold = BigDecimal("1e-9")
 private val adjustmentThreshold = BigDecimal("1e-12")
 
 fun calculatePositions(
@@ -53,7 +54,7 @@ fun calculatePositions(
 ): Map<String, FifoPosition> {
     val books = products.associateWith { PositionBook() }
     val ordered = movements.groupBy { it.producto }.values.flatten()
-        .sortedWith(compareBy({ it.fecha }, { movementOrder.indexOf(it.tipo) }))
+        .sortedWith(movementOrder)
     for (movement in ordered) {
         val book = books[movement.producto] ?: continue
         book.applyMovement(movement, books[movement.destino])

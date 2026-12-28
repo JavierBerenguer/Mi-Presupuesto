@@ -10,6 +10,7 @@ import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import com.mipatrimonio.app.domain.calc.PositionMovement
 import com.mipatrimonio.app.domain.calc.calculatePositions
 import com.mipatrimonio.app.domain.calc.completeUnits
+import com.mipatrimonio.app.domain.calc.economic
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
 import java.math.BigDecimal.ZERO
@@ -26,13 +27,13 @@ internal data class PortfolioMarket(
     val valuedOn: Map<String, LocalDate> = emptyMap(),
 )
 
-private val SyncProductoEntity.market get() = !fuente.isNullOrBlank() && !fuente.equals("manual", true)
+internal val SyncProductoEntity.market get() = !fuente.isNullOrBlank() && !fuente.equals("manual", true)
 private val SyncProductoEntity.cash get() = tipo.lowercase() in listOf("efectivo", "deuda")
-private val SyncProductoEntity.assetClass get() = clase?.trim()?.takeIf { it.isNotEmpty() }
+internal val SyncProductoEntity.assetClass get() = clase?.trim()?.takeIf { it.isNotEmpty() }
     ?: DEFAULT_CLASSES[tipo.lowercase()] ?: "Otros"
 
-private fun Long.euros() = BigDecimal.valueOf(this, 2)
-private fun BigDecimal.minor() = MoneyMath.toMinor(this, "EUR")
+internal fun Long.euros() = BigDecimal.valueOf(this, 2)
+internal fun BigDecimal.minor() = MoneyMath.toMinor(this, "EUR")
 private fun BigDecimal.per(units: BigDecimal) = if (units > ZERO) divide(units, DECIMAL128) else null
 
 /** El precio publicado lleva 4 decimales y el valor, 2: se usa el que menos error arrastra. */
@@ -41,21 +42,21 @@ private fun PortfolioProduct.publishedPrice(): BigDecimal? {
     val implied = valueMinor.euros().per(units)?.takeIf { it > ZERO } ?: return listed
     return if (listed == null || valueMinor.euros() > listed * BigDecimal(100)) implied else listed
 }
-private fun Long.rate(cost: Long) = if (cost > 0) euros().divide(cost.euros(), 4, HALF_EVEN) else ZERO
+internal fun Long.rate(cost: Long) = if (cost > 0) euros().divide(cost.euros(), 4, HALF_EVEN) else ZERO
 
 private data class Entry(val op: PositionMovement, val account: String?)
-private val PositionMovement.economic get() = when (tipo) {
-    "compra" -> importe - comision
-    "venta" -> importe + comision
-    "traspaso" -> importe
-    else -> ZERO
-}
-
-private fun SyncMovimientoEntity.operation() = PositionMovement(
+internal fun SyncMovimientoEntity.operation() = PositionMovement(
     id, productoId, LocalDate.ofEpochDay(fecha), tipo, importeMinor.euros(),
     unidades.toBigDecimalOrNull()?.stripTrailingZeros() ?: ZERO, (comisionMinor ?: 0L).euros(),
     destinoId, unidadesDestino?.toBigDecimalOrNull()?.stripTrailingZeros() ?: ZERO, origen = origen,
 )
+
+internal fun PortfolioMarket.closesByProduct() = closes.groupBy { it.productoId }.mapValues { (_, rows) ->
+    rows.mapNotNull { row ->
+        val day = runCatching { LocalDate.parse(row.fecha) }.getOrNull() ?: return@mapNotNull null
+        row.precioEur.toBigDecimalOrNull()?.let { day to it }
+    }.toMap()
+}
 
 internal fun applyMovements(
     summary: PortfolioSummary,
@@ -66,12 +67,7 @@ internal fun applyMovements(
     missingClose: (LocalDate, String) -> String,
 ): PortfolioSummary {
     val catalog = market.products.filter { it.deletedAt == null && !it.id.startsWith("cuenta_app:") }.associateBy { it.id }
-    val closes = market.closes.groupBy { it.productoId }.mapValues { (_, rows) ->
-        rows.mapNotNull { row ->
-            val day = runCatching { LocalDate.parse(row.fecha) }.getOrNull() ?: return@mapNotNull null
-            row.precioEur.toBigDecimalOrNull()?.let { day to it }
-        }.toMap()
-    }
+    val closes = market.closesByProduct()
     val warnings = mutableListOf<String>()
     // Las dos listas en el mismo orden: con dos compras del mismo día, el orden decide qué lote sale primero.
     fun entries(rows: List<SyncMovimientoEntity>, estimate: Boolean) = rows.sortedWith(compareBy({ it.fecha }, { it.id })).mapNotNull { row ->

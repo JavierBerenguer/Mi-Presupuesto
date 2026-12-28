@@ -14,9 +14,9 @@ internal data class ProductQuotes(val product: MarketProduct, val quotes: List<M
 
 /** Las reservas de una actualización: solo donde el principal falla o se ha quedado atrás. */
 internal class ReserveCompletion(
-    private val client: SyncAuthClient?, private val reserves: ReservePrices, private val settings: ProviderSettings,
+    private val reserves: ReservePrices, private val settings: ProviderSettings,
     private val today: LocalDate, private val report: (DataProvider, ProviderFailure?) -> Unit,
-    private val localPrices: Map<String, MarketQuote> = emptyMap(),
+    private val lastKnown: suspend (ReserveKind, Set<String>, LocalDate) -> Map<String, MarketQuote>,
 ) {
     private val deadline = System.nanoTime() + TIMEOUT_MS * 1_000_000
 
@@ -39,7 +39,7 @@ internal class ReserveCompletion(
         val pending = main.filter { (currency, values) ->
             reserves.covers(fxKey(currency).code, ReserveKind.CURRENCY, settings) && (values.isEmpty() || isStale(values.keys.max(), today))
         }
-        val shared = lastShared("tipos_cambio", "moneda", "tipo", pending.filterValues { it.isEmpty() }.keys)
+        val shared = references(ReserveKind.CURRENCY, pending.filterValues { it.isEmpty() }.keys)
         return main + pending.mapNotNull { (currency, values) ->
             val known = values.maxByOrNull { it.key }?.let { (date, rate) -> MarketQuote(date, rate, currency, PriceSource.YAHOO.id) }
             val last = startingPoint(known, shared[currency]) ?: return@mapNotNull null
@@ -52,7 +52,7 @@ internal class ReserveCompletion(
             !unverified && product.source == PriceSource.YAHOO && product.type in STOCK_TYPES && !isPence(product.currency) &&
                 reserves.covers(product.code, ReserveKind.STOCK, settings) && (values.isEmpty() || isStale(values.last().date, today))
         }
-        val shared = lastShared("precios", "producto_id", "precio", pending.filter { it.quotes.isEmpty() }.map { it.product.id }, ",moneda")
+        val shared = references(ReserveKind.STOCK, pending.filter { it.quotes.isEmpty() }.mapTo(mutableSetOf()) { it.product.id })
         val pendingIds = pending.mapTo(mutableSetOf()) { it.product.id }
         return main.map { item ->
             val (product, values) = item
@@ -64,36 +64,38 @@ internal class ReserveCompletion(
         }
     }
 
-    /** Si el principal no responde, la referencia es el último dato compartido con la web. */
-    private suspend fun lastShared(
-        table: String, key: String, value: String, ids: Collection<String>, extraField: String = "",
-    ): Map<String, MarketQuote> {
-        if (ids.isEmpty()) return emptyMap()
-        if (client == null) {
-            if (table != "precios") return emptyMap()
-            return localPrices.filterValues { it.date >= today.minusDays(REFERENCE_DAYS) }
-        }
-        return try {
-            val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/$table?select=$key,fecha,$value$extraField" +
-                "&$key=in.(${ids.joinToString(",")})&deleted_at=is.null&fecha=gte.${today.minusDays(REFERENCE_DAYS)}&order=fecha.desc"))
-            if (response.status !in 200..299) return emptyMap()
-            val rows = CloudCipher.parseJson(response.body) as JSONArray
-            val result = mutableMapOf<String, MarketQuote>()
-            for (index in 0 until rows.length()) {
-                val row = rows.optJSONObject(index) ?: continue
-                val date = runCatching { LocalDate.parse(row.optString("fecha")) }.getOrNull() ?: continue
-                val price = positiveDecimal(row.opt(value)) ?: continue
-                result.putIfAbsent(row.optString(key), MarketQuote(date, price, row.optString("moneda"), "compartido"))
-            }
-            result
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) { emptyMap() }
-    }
+    private suspend fun references(kind: ReserveKind, ids: Set<String>): Map<String, MarketQuote> =
+        if (ids.isEmpty()) emptyMap() else lastKnown(kind, ids, today.minusDays(REFERENCE_DAYS))
 
     private companion object {
         const val TIMEOUT_MS = 60_000L
         const val REFERENCE_DAYS = 60L
         val STOCK_TYPES = setOf("accion", "etf")
     }
+}
+
+internal suspend fun SyncAuthClient.lastShared(
+    kind: ReserveKind, ids: Set<String>, since: LocalDate,
+): Map<String, MarketQuote> {
+    val (table, key, value) = when (kind) {
+        ReserveKind.CURRENCY -> Triple("tipos_cambio", "moneda", "tipo")
+        ReserveKind.STOCK -> Triple("precios", "producto_id", "precio")
+    }
+    val extraField = if (kind == ReserveKind.STOCK) ",moneda" else ""
+    return try {
+        val response = authorized(SyncHttpRequest("GET", "/rest/v1/$table?select=$key,fecha,$value$extraField" +
+            "&$key=in.(${ids.joinToString(",")})&deleted_at=is.null&fecha=gte.$since&order=fecha.desc"))
+        if (response.status !in 200..299) return emptyMap()
+        val rows = CloudCipher.parseJson(response.body) as JSONArray
+        val result = mutableMapOf<String, MarketQuote>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val date = runCatching { LocalDate.parse(row.optString("fecha")) }.getOrNull() ?: continue
+            val price = positiveDecimal(row.opt(value)) ?: continue
+            result.putIfAbsent(row.optString(key), MarketQuote(date, price, row.optString("moneda"), "compartido"))
+        }
+        result
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { emptyMap() }
 }

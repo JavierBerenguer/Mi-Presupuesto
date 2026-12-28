@@ -65,10 +65,13 @@ class PriceRefreshRepositoryTest {
         database: AppDatabase = db,
     ): PriceRefreshRepository {   // como en la app, con los ajustes de fábrica
         val reserves = ReservePrices(market, MemoryTextStore())
-        return PriceRefreshRepository(authProvider, database, PriceProviderRepository(authProvider, MemoryTextStore(), reserves, market, now = now), reserves, market, now)
+        val providers = PriceProviderRepository(authProvider, MemoryTextStore(), reserves, market, localOnly = { false }, now = now)
+        return PriceRefreshRepository(authProvider, database, providers, reserves, market, now)
     }
 
-    private suspend fun localRepository(market: MarketHttp, local: suspend () -> Boolean): PriceRefreshRepository {
+    private suspend fun localRepository(
+        market: MarketHttp, settings: ProviderSettings = ProviderSettings(), local: suspend () -> Boolean,
+    ): PriceRefreshRepository {
         val product = SyncProductoEntity(
             "a", LOCAL_PROFILE, "A", null, "etf", "EUR", null, null, fixedNow.toString(),
             fuente = "yahoo", codigo = "A",
@@ -78,7 +81,7 @@ class PriceRefreshRepositoryTest {
         db.syncDao().upsertProducto(product.copy(id = "c", deletedAt = fixedNow.toString(), codigo = "C"))
         val reserves = ReservePrices(market, MemoryTextStore())
         val auth: suspend () -> SyncAuthClient? = { throw AssertionError("Acceso a la nube") }
-        val providers = PriceProviderRepository(auth, MemoryTextStore(), reserves, market, local) { fixedNow }
+        val providers = PriceProviderRepository(auth, MemoryTextStore(settings.toJson()), reserves, market, local) { fixedNow }
         return PriceRefreshRepository(auth, db, providers, reserves, market) { fixedNow }
     }
 
@@ -96,6 +99,21 @@ class PriceRefreshRepositoryTest {
         online = false
         assertEquals(1, repository.refresh().failedProducts)
         assertEquals(saved, db.syncDao().allPrecios().single())
+    }
+
+    @Test fun `la reserva local usa los ajustes guardados y el ultimo precio en euros`() = runTest {
+        val settings = ProviderSettings(mapOf(
+            DataProvider.YAHOO to ProviderSetting(false, 0),
+            DataProvider.EODHD to ProviderSetting(true, 1, ProviderSecret("test-only")),
+        ))
+        val repository = localRepository(MarketHttp { url ->
+            assertTrue(url.startsWith("https://eodhd.com/api/eod/A.US?"))
+            assertTrue("from=2026-12-11" in url)
+            """[{"date":"2026-12-21","close":11}]"""
+        }, settings) { true }
+        db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("a", "2026-12-10", "10", "Renta variable", fixedNow.toString())))
+        assertEquals(0, repository.refresh().failedProducts)
+        assertEquals("11", db.syncDao().allPrecios().single().precioEur)
     }
 
     @Test fun `descarta la descarga local al cambiar el modo`() = runTest {

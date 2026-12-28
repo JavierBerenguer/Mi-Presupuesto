@@ -21,6 +21,17 @@ class LocalPortfolioTest {
         assertEquals(BigDecimal.ONE, result.brokers.getValue("Banco").single().realized)
     }
 
+    @Test fun compraAntesDeVentaConToleranciaEnElSaldoDelBroker() {
+        val other = buy.copy(id = "2")
+        fun brokers(sold: String) = calculateLocalPortfolio(
+            mapOf("p" to asset),
+            listOf(buy.copy(id = "0", tipo = "venta", unidades = BigDecimal(sold)), buy, other),
+            mapOf("2" to "Caja"),
+        ).brokers.keys
+        assertEquals(setOf("Caja", "Banco"), brokers("10.000000001"))
+        assertEquals(emptySet<String>(), brokers("10.000000002"))
+    }
+
     @Test fun sinPosicionSigueEnElCatalogo() {
         val result = calculateLocalPortfolio(mapOf("p" to asset), emptyList(), emptyMap())
         assertEquals(BigDecimal.ZERO, result.holdings.single().value)

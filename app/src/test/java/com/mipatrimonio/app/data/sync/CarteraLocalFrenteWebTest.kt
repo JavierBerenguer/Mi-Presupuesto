@@ -26,18 +26,25 @@ import org.robolectric.annotation.Config
 class CarteraLocalFrenteWebTest {
     private val now = Instant.parse("2026-12-15T12:00:00Z")
 
-    @Test fun coincideConLaWeb() =
-        comprobar(checkNotNull(javaClass.classLoader?.getResource("casos_cartera_local.json")).readText())
+    @Test fun coincideConLaWeb() {
+        val cases = JSONArray(checkNotNull(javaClass.classLoader?.getResource("casos_cartera_local.json")).readText()).rows()
+        assertTrue(cases.any { case ->
+            val ids = case.getJSONObject("resumen").rows("carteras").flatMap { part ->
+                part.rows("productos").map { it.getString("id") }.toSet()
+            }
+            ids.distinct().size < ids.size
+        })
+        comprobar(cases)
+    }
 
     /** Con datos propios, solo en local: CARTERA_WEB_REAL apunta a la salida de generar_cartera_local.py. */
     @Test fun coincideConLaWebConDatosReales() {
         val path = System.getenv("CARTERA_WEB_REAL")
         assumeTrue(path != null)
-        comprobar(File(path!!).readText())
+        comprobar(JSONArray(File(path!!).readText()).rows())
     }
 
-    private fun comprobar(json: String) {
-        val cases = JSONArray(json).rows()
+    private fun comprobar(cases: List<JSONObject>) {
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
             val name = case.getString("nombre")
@@ -61,10 +68,12 @@ class CarteraLocalFrenteWebTest {
             compare(name, total, "ganancia", actual.total.gainMinor, tolerance)
             compare(name, total, "realizado", actual.total.realizedMinor, tolerance)
             compareProducts(name, web, actual)
-            val groups = web.optJSONArray("clases") ?: web.optJSONArray("porClase")
-            groups?.rows()?.forEach { group ->
-                val value = actual.classes.singleOrNull { it.name == group.getString("clase") }?.valueMinor ?: 0L
-                compare(name, group, "valor", value, tolerance)
+            val groups = web.rows("porClase").filter { it.getString("valor").toBigDecimal().signum() != 0 }
+            val classes = actual.classes.filter { it.valueMinor != 0L }.associateBy { it.name }
+            assertEquals(name, groups.map { it.getString("clase") }.toSet(), classes.keys)
+            for (group in groups) {
+                val key = group.getString("clase")
+                compare("$name $key", group, "valor", classes.getValue(key).valueMinor, tolerance)
             }
             val parts = web.optJSONArray("carteras")?.rows().orEmpty()
             assertEquals(name, parts.map { it.getString("nombre") }.toSet(), actual.portfolios.map { it.name }.toSet())
@@ -86,6 +95,16 @@ class CarteraLocalFrenteWebTest {
             { day, name -> "$day $name" }, now,
         )
         assertEquals(listOf("$date Ejemplo"), summary(emptyList()).warnings)
+        val annotated = localPortfolioSummary(
+            PortfolioMarket(listOf(product.copy(tipo = "ACCION")), emptyList(), listOf(
+                SyncCierreEntity("p", date.toString(), "10"),
+            )), listOf(op.copy(unidades = "inv")), listOf(
+                SyncValoracionEntity("v", LOCAL_PROFILE, "p", date.toString(), 13000L, null),
+            ), emptyMap(), { _, _ -> error("Falta el cierre") }, now,
+        )
+        assertEquals(0, annotated.products.single().units.compareTo(BigDecimal.TEN))
+        assertEquals("Renta variable", annotated.classes.single().name)
+        assertEquals(13000L, annotated.total.valueMinor)
         val result = summary(listOf(SyncCierreEntity("p", date.minusDays(1).toString(), "10")))
         assertTrue(result.warnings.isEmpty())
         assertEquals(12000L, result.total.valueMinor)
@@ -96,6 +115,22 @@ class CarteraLocalFrenteWebTest {
         assertEquals(mapOf("p" to date), result.localMarketDates)
         assertEquals(0, result.pendingOperations)
         assertTrue(listOf(result.comparison, result.history, result.detail, result.total.irr).all { it == null })
+    }
+
+    @Test fun dosComprasDelMismoDiaSalenPorIdSeaCualSeaElOrdenDeLasFilas() {
+        val product = SyncProductoEntity("p", LOCAL_PROFILE, "Ejemplo", null, "accion", "EUR", null, null, now.toString(), "yahoo")
+        fun op(id: String, day: Int, type: String, amount: Long) = SyncMovimientoEntity(
+            id, LOCAL_PROFILE, "p", LocalDate.of(2026, 12, day).toEpochDay(), type, "1", amount, null,
+            null, "movil", null, null, now.toString(),
+        )
+        val rows = listOf(op("a", 1, "compra", 1000), op("b", 1, "compra", 3000), op("c", 2, "venta", 2500))
+        for (order in listOf(rows, rows.reversed())) {
+            val total = localPortfolioSummary(
+                PortfolioMarket(listOf(product), emptyList(), emptyList()), order, emptyList(), emptyMap(), { _, _ -> "" }, now,
+            ).total
+            assertEquals(3000L, total.contributedMinor)
+            assertEquals(1500L, total.realizedMinor)
+        }
     }
 
     private fun compareProducts(name: String, web: JSONObject, actual: PortfolioSummary) {

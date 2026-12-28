@@ -116,6 +116,10 @@ class InvestmentBackupTest {
     @Test fun rejectsBrokenInvestments() {
         val invalid = listOf(
             data.copy(investmentProducts = listOf(product, product)),
+            data.copy(investmentProducts = listOf(product.copy(extra = """{"riesgo":8}"""))),
+            data.copy(investmentProducts = listOf(product.copy(extra = """{"ter":-0.01}"""))),
+            data.copy(investmentValuations = listOf(valuation.copy(fecha = "2024-01-02"))),
+            data.copy(investmentValuations = listOf(valuation.copy(aportadoMinor = -1))),
             data.copy(investmentProducts = listOf(product.copy(tipo = "deuda"))),
             data.copy(investmentProducts = listOf(product.copy(perfilId = "cloud"))),
             data.copy(investmentMovements = listOf(movement.copy(destinoId = "missing"))),
@@ -127,7 +131,7 @@ class InvestmentBackupTest {
             data.copy(investmentValuations = listOf(valuation, valuation.copy(id = "v2"))),
         )
         for (example in invalid) {
-            val error = runCatching { BackupValidator.validate(example) }.exceptionOrNull()
+            val error = runCatching { BackupValidator.validate(example, java.time.LocalDate.of(2024, 1, 1)) }.exceptionOrNull()
             assertTrue(error is BackupException.InvalidData)
         }
     }

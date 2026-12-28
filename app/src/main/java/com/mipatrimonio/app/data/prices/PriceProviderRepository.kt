@@ -37,7 +37,7 @@ class PriceProviderRepository(
     private val store: TextStore,
     private val reserves: ReservePrices,
     private val market: MarketHttp = RestrictedMarketHttp(),
-    internal val localOnly: suspend () -> Boolean = { false },
+    internal val localOnly: suspend () -> Boolean,
     private val now: () -> Instant = Instant::now,
 ) {
     private val mutex = Mutex()   // lecturas y cambios en la nube, de uno en uno

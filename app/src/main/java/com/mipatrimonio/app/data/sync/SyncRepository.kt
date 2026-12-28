@@ -102,10 +102,10 @@ class SyncRepository(
     val localInvestments = LocalInvestments(db, settings, today, ::nowIso)
 
     val productos: Flow<List<SyncProductoEntity>> = settings.settings.flatMapLatest { value ->
-        (if (value.localOnly) LOCAL_PROFILE else value.syncProfileId)?.let(dao::observeProductos) ?: flowOf(emptyList())
+        value.investmentProfile?.let(dao::observeProductos) ?: flowOf(emptyList())
     }
     val movimientos: Flow<List<SyncMovimientoEntity>> = settings.settings.flatMapLatest { value ->
-        (if (value.localOnly) LOCAL_PROFILE else value.syncProfileId)?.let(dao::observeMovimientos) ?: flowOf(emptyList())
+        value.investmentProfile?.let(dao::observeMovimientos) ?: flowOf(emptyList())
     }
     val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
@@ -137,34 +137,28 @@ class SyncRepository(
 
     val portfolioSummary: Flow<PortfolioSummaryResult?> = settings.settings.map { it.localOnly }.distinctUntilChanged().flatMapLatest { local ->
         if (!local) return@flatMapLatest connectedSummary
-        val market = combine(dao.observeProductos(LOCAL_PROFILE), dao.observePrecios(), dao.observeCierres()) { products, prices, closes ->
-            val ids = products.mapTo(mutableSetOf()) { it.id }
-            PortfolioMarket(products, prices.filter { it.productoId in ids }, closes.filter { it.productoId in ids }, productTypes)
-        }
-        combine(market, dao.observeMovimientos(LOCAL_PROFILE), dao.observeValoraciones(LOCAL_PROFILE), ledger.accounts) {
-                quotes, rows, valuations, accounts ->
-            val brokers = accounts.filterNot(Account::archived).associate { accountIdToRemoteId(it.id) to it.institution }
-            PortfolioSummaryResult.Success(
-                localPortfolioSummary(quotes, rows, valuations, brokers, missingClose, java.time.Instant.ofEpochMilli(clock())),
-            )
-        }
+        localInvestments.summary(ledger.accounts, productTypes, missingClose, clock)
     }.flowOn(Dispatchers.Default)
 
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
     val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress
 
-    suspend fun signIn(projectUrl: String, publishableKey: String, email: String, password: String): SyncSession = settings.investmentModeLock.withLock {
-        if (dao.hasInvestments(LOCAL_PROFILE)) throw LocalInvestmentsException()
-        SupabaseHttpTransport.validateConfiguration(projectUrl, publishableKey)
-        val client = authFactory(projectUrl, publishableKey)
-        val session = client.signIn(email.trim(), password)
-        settings.setSyncConfiguration(projectUrl, publishableKey)
-        settings.setSyncEmail(session.email ?: email.trim())
-        forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
-        auth = client
+    suspend fun signIn(projectUrl: String, publishableKey: String, email: String, password: String): SyncSession {
+        val (client, session) = settings.investmentModeLock.withLock {
+            if (dao.hasInvestments(LOCAL_PROFILE)) throw LocalInvestmentsException()
+            SupabaseHttpTransport.validateConfiguration(projectUrl, publishableKey)
+            val client = authFactory(projectUrl, publishableKey)
+            val session = client.signIn(email.trim(), password)
+            settings.setSyncConfiguration(projectUrl, publishableKey)
+            settings.setSyncEmail(session.email ?: email.trim())
+            forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
+            auth = client
+            localInvestments.clearDeletedRows()
+            client to session
+        }
         if (client.devicePrompt(force = false) == null) synchronize()
-        session
+        return session
     }
 
     internal suspend fun devicePrompt(force: Boolean = true) = authenticatedClient()?.devicePrompt(force)
@@ -217,6 +211,7 @@ class SyncRepository(
 
     suspend fun synchronize() {
         clearLegacyPanel()
+        if (settings.settings.first().localOnly && !hasSession()) return
         val client = configuredAuth() ?: return
         dropVanishedProfiles(client)
         dao.resetOutboxAttempts()
@@ -449,18 +444,7 @@ class SyncRepository(
     private suspend fun saveMovement(
         value: SyncMovimientoEntity, old: SyncMovimientoEntity? = null, clearedWithholding: Boolean = false,
     ) {
-        if (value.perfilId == LOCAL_PROFILE) {
-            db.withTransaction {
-                check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }
-                val product = dao.producto(value.productoId)
-                require(product?.perfilId == LOCAL_PROFILE && product.deletedAt == null) { "Ese producto ya no existe." }
-                val current = dao.movimiento(value.id)
-                if (old == null && current != null) return@withTransaction
-                require(old == null || current?.perfilId == LOCAL_PROFILE && current.deletedAt == null) { "Esta operación ya no existe" }
-                dao.upsertMovimiento(value)
-            }
-            return
-        }
+        if (value.perfilId == LOCAL_PROFILE) return localInvestments.saveMovement(value, old)
         db.withTransaction {
             if (old != null) dao.ensureBase(value.perfilId)
             dao.replaceMovimiento(value)

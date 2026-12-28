@@ -33,8 +33,7 @@ class PriceRefreshRepository(
     private val now: () -> Instant = Instant::now,
 ) {
     suspend fun refresh(): PriceRefreshResult {
-        val local = providers.localOnly()
-        val client = if (local) null else authProvider() ?: return PriceRefreshResult()
+        val client = if (providers.localOnly()) null else authProvider() ?: return PriceRefreshResult()
         val dao = db.syncDao()
         val clearGeneration = db.priceClearGeneration()
         val products = try {
@@ -47,19 +46,13 @@ class PriceRefreshRepository(
         }.map(::normalizedCurrency).filter { it != "EUR" }.distinct()
         val keys = products.flatMap { it.series().all }.toSet() +
             currencies.map(::fxKey)
-        val settings = if (local) {
-            providers.restore()
-            providers.state.value.settings
-        } else providers.load()
+        val settings = providers.load()
         val refreshTime = now()
         val today = refreshTime.atZone(ZoneOffset.UTC).toLocalDate()
         val downloaded = downloadSeries(keys.filterTo(mutableSetOf()) { settings.usable(it.source.provider) }, refreshTime, settings)
-        val references = if (local) dao.allPrecios().mapNotNull { row ->
-            val price = positiveDecimal(row.precioEur) ?: return@mapNotNull null
-            val date = runCatching { LocalDate.parse(row.fecha) }.getOrNull() ?: return@mapNotNull null
-            row.productoId to MarketQuote(date, price, "EUR", "local")
-        }.toMap() else emptyMap()
-        val completion = ReserveCompletion(client, reserves, settings, today, providers::report, references)
+        val completion = ReserveCompletion(reserves, settings, today, providers::report) { kind, ids, since ->
+            if (client == null) localReferences(kind, ids, since) else client.lastShared(kind, ids, since)
+        }
         val rates = completion.rates(currencies.associateWith { downloaded[fxKey(it)].orEmpty() })
         val quotes = completion.quotes(products.map { mainQuotes(it, downloaded, rates) })
         val uploadFrom = today.minusDays(UPLOAD_DAYS)
@@ -87,7 +80,7 @@ class PriceRefreshRepository(
                 }
                 if (newer.isNotEmpty()) dao.upsertPrecios(newer)
                 if (closes.isNotEmpty()) dao.upsertCierres(closes)
-                if (local) return@withTransaction
+                if (client == null) return@withTransaction
                 val downloadedIds = products.mapTo(mutableSetOf(), MarketProduct::id)
                 (existing.keys + dao.cierreIds()).filterNot(downloadedIds::contains)
                     .chunked(500).forEach {
@@ -187,6 +180,19 @@ class PriceRefreshRepository(
         val result = mutableMapOf<SeriesKey, Map<LocalDate, BigDecimal>>()
         for ((key, job) in jobs) result[key] = if (job.isCancelled) emptyMap() else job.await()
         result
+    }
+
+    private suspend fun localReferences(
+        kind: ReserveKind, ids: Set<String>, since: LocalDate,
+    ): Map<String, MarketQuote> {
+        if (kind != ReserveKind.STOCK) return emptyMap()
+        return db.syncDao().allPrecios().mapNotNull { row ->
+            if (row.productoId !in ids) return@mapNotNull null
+            val date = runCatching { LocalDate.parse(row.fecha) }.getOrNull() ?: return@mapNotNull null
+            if (date < since) return@mapNotNull null
+            val price = positiveDecimal(row.precioEur) ?: return@mapNotNull null
+            row.productoId to MarketQuote(date, price, "EUR", "local")
+        }.toMap()
     }
 
     private suspend fun localProducts() = db.syncDao().productosForBackup(LOCAL_PROFILE)

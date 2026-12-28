@@ -35,6 +35,20 @@ class ProductSearchTest {
         assertTrue(offline.products.isEmpty())
     }
 
+    @Test fun `402 y 429 señalan el limite del proveedor incluso al verificar el precio`() = runTest {
+        for (status in listOf(402, 429)) {
+            val http = MarketHttp { url ->
+                if (status == 429 && "/search?" in url) """{"quotes":[{"symbol":"A","quoteType":"ETF"}]}"""
+                else throw MarketHttpException(status)
+            }
+            val providers = providers(http)
+            val result = ProductSearch(providers, http) { fixedNow }.search("IE00B4L5Y983")
+            assertTrue(result.offline)
+            assertTrue(result.products.isEmpty())
+            assertEquals(ProviderFailure.LIMIT, providers.state.value.statuses[DataProvider.YAHOO]?.failure)
+        }
+    }
+
     @Test fun `conserva el simbolo del fondo y ofrece primero la bolsa en euros`() = runTest {
         val result = search { url ->
             assertTrue(url.startsWith("https://query1.finance.yahoo.com/"))

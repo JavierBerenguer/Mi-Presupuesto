@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.domain.model.Currencies
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -42,6 +43,7 @@ data class Settings(
 ) {
     /** El correo se guarda al iniciar sesión en Sincronización y se borra al cerrarla. */
     val localOnly: Boolean get() = syncProfileId == null && syncEmail == null
+    val investmentProfile: String? get() = if (localOnly) LOCAL_PROFILE else syncProfileId
     val signedIn: Boolean get() = syncEmail != null
 }
 

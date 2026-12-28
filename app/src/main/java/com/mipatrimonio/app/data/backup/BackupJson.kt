@@ -29,7 +29,7 @@ class BackupJson {
         }
         val root = JSONObject()
             .put("format", BACKUP_FORMAT)
-            .put("formatVersion", if (data.hasInvestments) BACKUP_FORMAT_VERSION else 1)
+            .put("formatVersion", if (data.hasInvestments) INVESTMENTS_FORMAT_VERSION else 1)
             .put("dbVersion", BACKUP_DB_VERSION)
             .put("createdAt", data.createdAt)
             .put("appVersion", data.appVersion)
@@ -49,7 +49,7 @@ class BackupJson {
         val tables = root.requiredObject("tables")
         val declared = root.requiredObject("counts")
         for (table in investmentTables) {
-            if (version == 2) {
+            if (version >= INVESTMENTS_FORMAT_VERSION) {
                 if (tables.getJSONArray(table).length() != declared.requiredInt(table)) {
                     throw BackupException.InvalidData("El recuento de $table no coincide")
                 }
