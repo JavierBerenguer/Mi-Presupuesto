@@ -99,8 +99,11 @@ internal class Posicion(val cfg: Producto, val movs: List<Movimiento>, val snaps
         put("unidades", unidades)
         put("precio", precio)
         put("peso", if (total == 0.0) 0.0 else valor / total)
+        composicion()?.let { put("reparto", it) }
     }
 }
+
+fun claseDeTipo(tipo: String) = tipos(tipo).second
 
 private fun tipos(tipo: String) = when (tipo) {
     "fondo" -> "Fondo de inversión" to "Fondos"

@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -192,7 +193,7 @@ class PriceProviderRepositoryTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
         return try {
-            PriceRefreshRepository({ cloud.client }, db, repository, reserves, market) { now }.refresh() to
+            PriceRefreshRepository({ cloud.client }, db, repository, reserves, market, { now }, EmptyCoroutineContext).refresh() to
                 db.syncDao().observePrecios().first().singleOrNull()?.precioEur
         } finally { db.close() }
     }

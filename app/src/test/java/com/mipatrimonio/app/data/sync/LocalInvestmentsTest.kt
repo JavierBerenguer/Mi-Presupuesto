@@ -51,7 +51,7 @@ class LocalInvestmentsTest {
         val shared = com.mipatrimonio.app.domain.model.Account("a", "Banco",
             com.mipatrimonio.app.domain.model.AccountType.CORRIENTE, "EUR", 10001, false, 0, shareBasisPoints = 5000)
         val manual = shared.copy(id = "b", useInApp = false, currency = "USD", shareBasisPoints = 10000)
-        val accounts = sync.engineAccounts(listOf(shared, manual, shared.copy(id = "c", archived = true)),
+        val accounts = engineAccounts(listOf(shared, manual, shared.copy(id = "c", archived = true)),
             emptyList(), emptyList(), listOf(com.mipatrimonio.app.domain.model.AccountBalanceRecord(
                 "v", "b", day.minusDays(1), 1234, 0)), emptyList(), mapOf("a" to 100L), day)
         assertEquals(2, accounts.products.size)

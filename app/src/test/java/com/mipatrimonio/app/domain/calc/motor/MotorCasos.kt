@@ -17,7 +17,8 @@ private fun Campos.producto(): Producto {
         texto("moneda").ifEmpty { "EUR" }, texto("codigo"), texto("tipoDetalle"),
         this["cuentaApp"] == true, texto("cuentaAppId"), this["archivada"] == true,
         this["liquidez"] as? Boolean, this["ter"].numero(), this["largoPlazo"] != false, this["parte"].numero()?.toInt() ?: 10000,
-        filterKeys { it in listOf("isin", "indice", "gestora", "politica", "mercado", "papel", "indiceDetalle") })
+        filterKeys { it in listOf("isin", "indice", "gestora", "politica", "mercado", "papel", "indiceDetalle") },
+        this["expoManual"], this["exposicion"])
 }
 
 private fun Campos.entrada(series: List<Serie>): MotorEntrada {
@@ -35,37 +36,40 @@ private fun Campos.entrada(series: List<Serie>): MotorEntrada {
         datos("precios"), datos("cambios"), datos("referencias"))
 }
 
+fun diferencias(ruta: String, web: Any?, app: Any?): List<String> = buildList { comparar(ruta, web, app) }
+
+private fun MutableList<String>.comparar(ruta: String, web: Any?, app: Any?) {
+    when {
+        web is Map<*, *> && app is Map<*, *> -> {
+            for (k in web.keys + app.keys) {
+                when {
+                    k !in web -> add("$ruta.$k web=<ausente> app=${app[k]}")
+                    k !in app -> add("$ruta.$k web=${web[k]} app=<ausente>")
+                    else -> comparar("$ruta.$k", web[k], app[k])
+                }
+            }
+        }
+        web is List<*> && app is List<*> -> {
+            comparar("$ruta.longitud", web.size, app.size)
+            for (i in 0 until minOf(web.size, app.size)) comparar("$ruta[$i]", web[i], app[i])
+        }
+        web is Number && app is Number -> {
+            val a = web.toDouble()
+            val b = app.toDouble()
+            val tolerancia = maxOf(1e-9, 1e-9 * maxOf(abs(a), abs(b)))
+            if (!a.isFinite() || !b.isFinite() || abs(a - b) > tolerancia)
+                add("$ruta web=$web app=$app")
+        }
+        web != app -> add("$ruta web=$web app=$app")
+    }
+}
+
 fun compararCasos(raiz: Campos, filtro: String?): List<String> {
     val series = raiz.filas("series").map { s -> s.entries.associate { dia(it.key) to (it.value as Number).toDouble() } }
     val errores = mutableListOf<String>()
-    fun comparar(ruta: String, web: Any?, app: Any?) {
-        when {
-            web is Map<*, *> && app is Map<*, *> -> {
-                for (k in web.keys + app.keys) {
-                    when {
-                        k !in web -> errores.add("$ruta.$k web=<ausente> app=${app[k]}")
-                        k !in app -> errores.add("$ruta.$k web=${web[k]} app=<ausente>")
-                        else -> comparar("$ruta.$k", web[k], app[k])
-                    }
-                }
-            }
-            web is List<*> && app is List<*> -> {
-                comparar("$ruta.longitud", web.size, app.size)
-                for (i in 0 until minOf(web.size, app.size)) comparar("$ruta[$i]", web[i], app[i])
-            }
-            web is Number && app is Number -> {
-                val a = web.toDouble()
-                val b = app.toDouble()
-                val tolerancia = maxOf(1e-9, 1e-9 * maxOf(abs(a), abs(b)))
-                if (!a.isFinite() || !b.isFinite() || abs(a - b) > tolerancia)
-                    errores.add("$ruta web=$web app=$app")
-            }
-            web != app -> errores.add("$ruta web=$web app=$app")
-        }
-    }
     for (caso in raiz.filas("casos")) {
         val nombre = caso.texto("nombre")
-        if (filtro == null || nombre.contains(filtro)) comparar(nombre, caso.getValue("resumen"), calcularResumen(caso.entrada(series)))
+        if (filtro == null || nombre.contains(filtro)) errores += diferencias(nombre, caso.getValue("resumen"), calcularResumen(caso.entrada(series)))
     }
     return errores
 }

@@ -1,9 +1,15 @@
 package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.domain.calc.motor.PAISES
+import com.mipatrimonio.app.domain.calc.motor.PAISES_POR_REGION
+import com.mipatrimonio.app.domain.model.MoneyMath
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val types = setOf(
@@ -34,11 +40,41 @@ internal object LocalInvestmentRules {
         extra.put("ter", input.ter)
         extra.put("riesgo", input.riesgo)
         if (privateEquity) extra.remove("tipoDetalle")
+        if (old != null && (old.fuente != source || old.codigo != code)) extra.remove("exposicion")
+        val countries = input.paises.filled()
+        val sectors = input.sectores.filled()
+        extra.put("expoManual", if (countries.isEmpty() && sectors.isEmpty()) null else {
+            JSONObject().put("paises", exposure(countries, "países")).put("sectores", exposure(sectors, "sectores"))
+        })
         return SyncProductoEntity(
             old?.id ?: UUID.randomUUID().toString(), LOCAL_PROFILE, name, input.corto.trim().ifEmpty { name.take(24) },
             input.tipo, currency, input.identificador?.trim()?.ifEmpty { null }, null, now, source,
             extra.nullableString("clase"), extra.nullableString("entidad"), code, extra.toString(),
         ).also(::validateProduct)
+    }
+
+    private fun List<ExposureRow>.filled() = filter { it.nombre.isNotBlank() || it.porcentaje.isNotBlank() }
+
+    private fun exposure(rows: List<ExposureRow>, label: String) = JSONArray().also { json ->
+        for (row in rows) {
+            val percent = requireNotNull(MoneyMath.parse(row.porcentaje)) { "En $label, el porcentaje de «${row.nombre}» no es válido." }
+            json.put(JSONArray().put(row.nombre.trim().take(80)).put(percent.setScale(4, RoundingMode.HALF_EVEN)))
+        }
+    }
+
+    private fun validateExposure(rows: JSONArray?, label: String, valid: (String) -> Boolean) {
+        var total = BigDecimal.ZERO
+        for (i in 0 until (rows?.length() ?: 0)) {
+            val row = requireNotNull(rows).getJSONArray(i)
+            val name = row.getString(0)
+            require(name.isNotBlank() && valid(name)) { "En $label, elige un nombre de la lista." }
+            val percent = row.getString(1).toBigDecimal()
+            require(percent.signum() > 0) { "El porcentaje de «$name» debe ser mayor que 0." }
+            total += percent
+        }
+        require(total <= BigDecimal("100.0001")) {
+            "Los porcentajes de $label suman ${MoneyMath.formatQuantity(total)} %: no pueden superar 100 %."
+        }
     }
 
     fun validateProduct(row: SyncProductoEntity) {
@@ -60,6 +96,10 @@ internal object LocalInvestmentRules {
         }
         require(extra.isNull("ter") || (extra.optString("ter").toBigDecimalOrNull()?.signum() ?: -1) >= 0) {
             "La comisión anual no puede ser menor que 0."
+        }
+        extra.optJSONObject("expoManual")?.let { exposure ->
+            validateExposure(exposure.optJSONArray("paises"), "países") { it in PAISES.values || it in PAISES_POR_REGION }
+            validateExposure(exposure.optJSONArray("sectores"), "sectores") { true }
         }
         require(extra.isNull("riesgo") || (extra.optString("riesgo").toIntOrNull() ?: 0) in 1..7) {
             "El nivel de riesgo va de 1 a 7."

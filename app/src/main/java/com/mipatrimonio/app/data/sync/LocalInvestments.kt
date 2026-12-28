@@ -41,7 +41,13 @@ data class LocalProduct(
     val vivo: String? = null,
     val respaldo: String? = null,
     val respaldoMoneda: String? = null,
+    /** Composición puesta a mano; vacía, la del proveedor si la hay. */
+    val paises: List<ExposureRow> = emptyList(),
+    val sectores: List<ExposureRow> = emptyList(),
 )
+
+/** El porcentaje, tal como se escribe. */
+data class ExposureRow(val nombre: String, val porcentaje: String)
 
 fun ProductCandidate.toLocalProduct() = LocalProduct(
     nombre = name, tipo = type, fuente = source, codigo = code, moneda = currency,
@@ -51,10 +57,15 @@ fun ProductCandidate.toLocalProduct() = LocalProduct(
 fun SyncProductoEntity.toLocalProduct(): LocalProduct {
     val fields = extra?.let { JSONObject(it) } ?: JSONObject()
     fun text(key: String) = if (fields.isNull(key)) null else fields.optString(key).trim().ifEmpty { null }
+    fun exposure(key: String): List<ExposureRow> {
+        val rows = fields.optJSONObject("expoManual")?.optJSONArray(key) ?: return emptyList()
+        return List(rows.length()) { ExposureRow(rows.getJSONArray(it).getString(0), rows.getJSONArray(it).getString(1)) }
+    }
     return LocalProduct(
         nombre, tipo, corto.orEmpty(), fuente ?: "manual", codigo.orEmpty(), moneda, identificador,
         clase ?: text("clase"), entidad ?: text("entidad"), text("ter")?.toBigDecimal(),
         text("riesgo")?.toInt(), text("gestora"), text("vivo"), text("respaldo"), text("respaldoMoneda"),
+        exposure("paises"), exposure("sectores"),
     )
 }
 
@@ -65,6 +76,7 @@ class LocalInvestments internal constructor(
     private val now: () -> String,
 ) {
     private val dao = db.syncDao()
+    val goals = LocalGoals(this, dao, now)
     val valuations: Flow<List<SyncValoracionEntity>> = settings.settings.flatMapLatest {
         if (it.localOnly) dao.observeValoraciones(LOCAL_PROFILE) else flowOf(emptyList())
     }
@@ -98,7 +110,7 @@ class LocalInvestments internal constructor(
         dao.upsertMovimiento(value)
     }
 
-    private suspend fun <T> write(block: suspend () -> T): T = settings.investmentModeLock.withLock {
+    internal suspend fun <T> write(block: suspend () -> T): T = settings.investmentModeLock.withLock {
         check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }
         db.withTransaction { block() }
     }

@@ -158,10 +158,18 @@ internal class Indices(private val c: Calculo, soloPosiciones: Boolean = false) 
             fichas.add(ref + mapOf("detalle" to detalle, "tir" to tasa(piezas.indices.suma { unidades[it] * anterior[it] }),
                 "aviso" to if (antes) "Tienes aportaciones anteriores a los precios de esta referencia: para esas se usa su primer precio conocido." else null))
         }
-        agregar("mundo", "MSCI World", "ETF iShares Core MSCI World (IWDA), en euros: unas 1 400 empresas de 23 países desarrollados.", "IWDA.AS" to 1.0)
-        agregar("sp500", "S&P 500", "ETF iShares Core S&P 500 (SXR8), en euros: las 500 mayores empresas de EE. UU.", "SXR8.DE" to 1.0)
-        agregar("6040", "Cartera 60/40", "60 % MSCI World (IWDA) y 40 % bonos globales cubiertos a euros (EUNA), sin rebalancear.", "IWDA.AS" to 0.6, "EUNA.DE" to 0.4)
-        agregar("sinriesgo", "Sin riesgo", "ETF monetario del euro (XEON): lo que da el dinero aparcado, sin sustos.", "XEON.DE" to 1.0)
+        agregar("mundo", "MSCI World", "ETF iShares Core MSCI World (IWDA), en euros: unas 1 400 empresas de 23 países desarrollados.", MUNDO to 1.0)
+        agregar("sp500", "S&P 500", "ETF iShares Core S&P 500 (SXR8), en euros: las 500 mayores empresas de EE. UU.", SP500 to 1.0)
+        agregar("6040", "Cartera 60/40", "60 % MSCI World (IWDA) y 40 % bonos globales cubiertos a euros (EUNA), sin rebalancear.", MUNDO to 0.6, BONOS to 0.4)
+        agregar("sinriesgo", "Sin riesgo", "ETF monetario del euro (XEON): lo que da el dinero aparcado, sin sustos.", MONETARIO to 1.0)
         if (referencias.isNotEmpty()) tuTir = tasa(conFlujos.suma { it.valor })
     }
 }
+
+private const val MUNDO = "IWDA.AS"
+private const val SP500 = "SXR8.DE"
+private const val BONOS = "EUNA.DE"
+private const val MONETARIO = "XEON.DE"
+
+/** Lo que hay que descargar para comparar la cartera. */
+val REFERENCIAS = listOf(MUNDO, SP500, BONOS, MONETARIO)

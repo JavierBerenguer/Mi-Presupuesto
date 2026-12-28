@@ -188,11 +188,18 @@ interface SyncDao {
     @Upsert suspend fun upsertSeries(values: List<SyncSerieEntity>)
     @Query("DELETE FROM sync_serie") suspend fun clearSeries()
     @Query("SELECT * FROM sync_historico") suspend fun historico(): List<SyncHistoricoEntity>
+    @Query("SELECT 'p:' || productoId AS clave, MAX(fecha) AS fecha FROM sync_cierre GROUP BY productoId")
+    suspend fun lastCloses(): List<LastDate>
+    @Query("SELECT 's:' || clave AS clave, MAX(fecha) AS fecha FROM sync_serie GROUP BY clave")
+    suspend fun lastSeries(): List<LastDate>
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_historico)") fun observeHasHistory(): Flow<Boolean>
     @Upsert suspend fun upsertHistorico(values: List<SyncHistoricoEntity>)
     @Query("DELETE FROM sync_historico") suspend fun clearHistorico()
     @Query("DELETE FROM sync_historico WHERE clave = :key") suspend fun deleteHistorico(key: String)
     @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
     fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
+    @Upsert suspend fun upsertAjustes(value: SyncAjustesEntity)
+    @Query("DELETE FROM sync_ajustes") suspend fun clearAjustes()
 
     @Query("SELECT * FROM sync_cierre") fun observeCierres(): Flow<List<SyncCierreEntity>>
     @Upsert suspend fun upsertCierres(values: List<SyncCierreEntity>)

@@ -80,7 +80,7 @@ class LocalEngineRoomTest {
         // El fichero ya trae los saldos ponderados que produce engineAccounts.
         val accounts = EngineAccounts(cash.map { p ->
             Producto(p.getString("id"), p.getString("nombre"), "efectivo", p.getString("corto"),
-                entidad = p.optString("entidad"), moneda = p.getString("moneda"), cuentaApp = true,
+                entidad = p.text("entidad").orEmpty(), moneda = p.getString("moneda"), cuentaApp = true,
                 cuentaAppId = p.getString("cuentaAppId"), liquidez = p.optBoolean("liquidez", true), parte = p.optInt("parte", 10000))
         }, balances.map { Valoracion(it.productoId, dia(it.fecha), requireNotNull(it.valorMinor).euros().toDouble()) })
         val order = products.map { it.getString("id") }
@@ -96,21 +96,7 @@ class LocalEngineRoomTest {
             },
         )
         val actual = calcularResumen(entry)
-        if (case.isNull("resumen")) {
-            assertNull(name, actual)
-            return
-        }
-        val web = case.getJSONObject("resumen")
-        val parsed = PortfolioSummaryParser.parse(JSONObject(requireNotNull(actual)).toString())
-        val summary = (parsed as PortfolioSummaryResult.Success).summary
-        val expected = web.getJSONObject("total")
-        assertEquals(name, expected.minor("valor"), summary.total.valueMinor)
-        assertEquals(name, expected.minor("aportado"), summary.total.contributedMinor)
-        assertEquals(name, expected.minor("ganancia"), summary.total.gainMinor)
-        assertEquals(name, expected.minor("realizado"), summary.total.realizedMinor)
-        assertEquals(name, expected.text("tir")?.toDouble(), summary.total.irr?.toDouble())
-        val history = web.getJSONObject("serie").getJSONArray("inversion")
-        assertEquals(name, List(history.length()) { MoneyMath.toMinor(history.getString(it).toBigDecimal(), "EUR") },
-            summary.history?.map { it.investmentMinor })
+        val errors = diferencias(name, unpack(case.get("resumen")), actual)
+        assertTrue(errors.take(20).joinToString("\n"), errors.isEmpty())
     }
 }

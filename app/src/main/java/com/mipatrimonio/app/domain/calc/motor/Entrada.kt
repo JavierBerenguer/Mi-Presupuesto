@@ -26,7 +26,9 @@ data class Producto(
     val fuente: String = "manual", val clase: String? = null, val entidad: String = "",
     val moneda: String = "EUR", val codigo: String = "", val tipoDetalle: String = "",
     val cuentaApp: Boolean = false, val cuentaAppId: String = "", val archivada: Boolean = false,
-    val liquidez: Boolean? = null, val ter: Double? = null, val largoPlazo: Boolean = true, val parte: Int = 10000, val ficha: Campos = emptyMap()
+    val liquidez: Boolean? = null, val ter: Double? = null, val largoPlazo: Boolean = true, val parte: Int = 10000, val ficha: Campos = emptyMap(),
+    /** Países y sectores, puestos a mano o descargados, con la forma de `extra`. */
+    val expoManual: Any? = null, val exposicion: Any? = null
 )
 
 data class Movimiento(

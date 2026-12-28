@@ -10,16 +10,23 @@ import com.mipatrimonio.app.data.sync.CloudCipher
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
+import com.mipatrimonio.app.domain.calc.motor.REFERENCIAS
+import com.mipatrimonio.app.domain.calc.motor.claseDeTipo
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,17 +40,34 @@ class PriceRefreshRepository(
     private val reserves: ReservePrices,
     private val market: MarketHttp = RestrictedMarketHttp(),
     private val now: () -> Instant = Instant::now,
+    /** Fuera del hilo de la pantalla: leer años de cierres lleva su tiempo. */
+    private val work: CoroutineContext = Dispatchers.Default,
 ) {
+    private val localTurn = Mutex()
+    private val exposures = ExposureRefresh(db, providers, market)
+
     /** Sin cuenta, descarga el historial que falta tras anotar una operación más antigua que lo guardado. */
-    suspend fun completeHistory() {
-        if (!providers.localOnly()) return
+    suspend fun completeHistory() = localTurn.withLock {
+        if (!providers.localOnly()) return@withLock
         val settings = providers.load()
-        val plan = historyPlan(localProducts(), now().atZone(ZoneOffset.UTC).toLocalDate())
-        if (plan.requests.values.any { keys -> keys.isNotEmpty() && keys.all { settings.usable(it.source.provider) } }) refresh()
+        val today = now().atZone(ZoneOffset.UTC).toLocalDate()
+        val missing = historyPlan(localProducts(), today).requests
+            .filterValues { keys -> keys.isNotEmpty() && keys.all { settings.usable(it.source.provider) } }.keys
+        if (missing.isEmpty()) return@withLock
+        // Lo que un proveedor no tiene no se vuelve a pedir en cada arranque: basta una vez al día.
+        val attempt = SyncHistoricoEntity(ATTEMPT_MARK, "$today ${missing.map { it.toString() }.sorted().hashCode()}")
+        if (attempt in db.syncDao().historico()) return@withLock
+        withContext(work) { download(client = null) }
+        db.syncDao().upsertHistorico(listOf(attempt))
     }
 
-    suspend fun refresh(): PriceRefreshResult {
-        val client = if (providers.localOnly()) null else authProvider() ?: return PriceRefreshResult()
+    /** Sin cuenta, de una en una: dos a la vez pedirían el mismo historial dos veces. */
+    suspend fun refresh(): PriceRefreshResult = withContext(work) {
+        if (providers.localOnly()) localTurn.withLock { download(client = null) }
+        else authProvider()?.let { download(it) } ?: PriceRefreshResult()
+    }
+
+    private suspend fun download(client: SyncAuthClient?): PriceRefreshResult {
         val dao = db.syncDao()
         val clearGeneration = db.priceClearGeneration()
         val products = try {
@@ -104,7 +128,7 @@ class PriceRefreshRepository(
                         })
                         val previous = dao.historico().associate { it.clave to it.desde }
                         dao.upsertHistorico(history.requests.filter { (mark, dependencies) ->
-                            dependencies.all { responses[it] != null } &&
+                            dependencies.all { !responses[it].isNullOrEmpty() } &&
                                 (previous[mark.clave]?.let { it > mark.desde } ?: true)
                         }.keys.toList())
                     }
@@ -118,6 +142,7 @@ class PriceRefreshRepository(
                     }
             }
         }
+        if (client == null) exposures.refresh(today)
         val uploader = client?.takeUnless { providers.localOnly() }
         val failedRates = if (uploader == null) emptySet() else {
             upload(uploader, "tipos_cambio", "user_id,moneda,fecha", fxRows).mapTo(mutableSetOf()) { it.getString("moneda") }
@@ -193,7 +218,9 @@ class PriceRefreshRepository(
     private suspend fun historyPlan(products: List<MarketProduct>, today: LocalDate): HistoryPlan {
         val plan = HistoryPlan()
         val dao = db.syncDao()
-        val marks = dao.historico().associate { it.clave to LocalDate.parse(it.desde) }
+        val marks = dao.historico().filter { it.clave != ATTEMPT_MARK }.associate { it.clave to LocalDate.parse(it.desde) }
+        val stored = (dao.lastCloses() + dao.lastSeries()).associate { it.clave to LocalDate.parse(it.fecha) }
+        val recent = today.minusDays(DOWNLOAD_DAYS)
         val operations = dao.movimientosOf(LOCAL_PROFILE).filter { it.deletedAt == null }
         val starts = mutableMapOf<String, LocalDate>()
         for (op in operations) {
@@ -203,10 +230,12 @@ class PriceRefreshRepository(
         val year = today.minusDays(400)
         var earliest = minOf(year, starts.values.minOrNull() ?: year)
         fun request(key: String, date: LocalDate, dependencies: Set<SeriesKey>) {
-            if (marks[key]?.let { it <= date } == true) return
-            plan.requests[SyncHistoricoEntity(key, date.toString())] = dependencies
+            val covered = marks[key]?.let { it <= date } == true
+            if (!covered) plan.requests[SyncHistoricoEntity(key, date.toString())] = dependencies
+            // Tras un tiempo sin actualizar se pide desde lo último guardado, para no dejar un hueco.
+            val from = if (covered) minOf(recent, stored[key] ?: date) else date
             for (series in dependencies) {
-                plan.days[series] = maxOf(plan.days[series] ?: DOWNLOAD_DAYS, today.toEpochDay() - date.toEpochDay())
+                plan.days[series] = maxOf(plan.days[series] ?: DOWNLOAD_DAYS, today.toEpochDay() - from.toEpochDay())
             }
         }
         for (product in products) {
@@ -226,7 +255,7 @@ class PriceRefreshRepository(
             dao.firstBalanceDay(account.id, account.useInApp)?.let { earliest = minOf(earliest, LocalDate.ofEpochDay(it)) }
         }
         if (operations.isNotEmpty()) {
-            listOf("IWDA.AS", "SXR8.DE", "EUNA.DE", "XEON.DE").mapTo(plan.references) { SeriesKey(PriceSource.YAHOO, it) }
+            REFERENCIAS.mapTo(plan.references) { SeriesKey(PriceSource.YAHOO, it) }
         }
         for (key in plan.references + plan.currencies.map(::fxKey)) request("s:${key.code}", earliest, setOf(key))
         return plan
@@ -298,7 +327,7 @@ class PriceRefreshRepository(
             backupCurrency = extra?.textOrEmpty("respaldoMoneda")?.ifBlank { "EUR" } ?: "EUR",
             productClass = if (extra?.has("clase") == true && !extra.isNull("clase"))
                 extra.textOrEmpty("clase").trim().ifEmpty { "Otros" }
-            else DEFAULT_CLASSES[type] ?: "Otros",
+            else claseDeTipo(type),
         )
     }
 
@@ -380,10 +409,4 @@ class PriceRefreshRepository(
 internal fun fxKey(currency: String) = SeriesKey(PriceSource.YAHOO, "${currency}EUR=X")
 
 // Misma asignación que CLASE_DEFECTO en rumbo-main/app/motor.py.
-internal val DEFAULT_CLASSES = mapOf(
-    "fondo" to "Fondos", "etf" to "Renta variable", "accion" to "Renta variable",
-    "cripto" to "Criptoactivos", "commodity" to "Materias primas", "bono" to "Renta fija",
-    "pension" to "Jubilación", "efectivo" to "Efectivo", "inmueble" to "Inmuebles",
-    "deuda" to "Deudas", "p2p" to "P2P y crowdfunding",
-    "private_equity" to "Private equity", "otro" to "Otros",
-)
+private const val ATTEMPT_MARK = "intento"

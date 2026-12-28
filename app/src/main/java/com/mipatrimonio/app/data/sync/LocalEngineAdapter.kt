@@ -3,6 +3,7 @@ package com.mipatrimonio.app.data.sync
 import com.mipatrimonio.app.data.db.*
 import com.mipatrimonio.app.domain.calc.AccountShare
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
+import com.mipatrimonio.app.domain.calc.accountHistoryValues
 import com.mipatrimonio.app.domain.calc.completeUnits
 import com.mipatrimonio.app.domain.calc.motor.*
 import com.mipatrimonio.app.domain.model.Account
@@ -15,7 +16,7 @@ import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun unpack(value: Any?): Any? = when (value) {
+internal fun unpack(value: Any?): Any? = when (value) {
     is JSONObject -> value.keys().asSequence().associateWith { unpack(value.get(it)) }
     is JSONArray -> List(value.length()) { unpack(value.get(it)) }
     JSONObject.NULL -> null
@@ -23,13 +24,10 @@ private fun unpack(value: Any?): Any? = when (value) {
 }
 
 private fun settings(json: String?): Ajustes {
-    if (json == null) return Ajustes(
-        hitos = listOf(10000, 25000, 50000, 100000, 250000, 500000, 1000000),
-        comparador = listOf(mapOf("id" to "real", "nombre" to "Mi cartera real", "real" to true)),
-    )
-    val data = JSONObject(json)
-    return Ajustes(unpack(data.opt("hitos")), unpack(data.opt("colchon")),
-        unpack(data.opt("objetivoReparto")), unpack(data.opt("comparador")))
+    val data = json?.let(::JSONObject) ?: JSONObject()
+    fun value(key: String, start: Any? = null) = if (data.has(key)) unpack(data.get(key)) else start
+    return Ajustes(value("hitos", DEFAULT_MILESTONES), value("colchon"), value("objetivoReparto"),
+        value("comparador", listOf(mapOf("id" to "real", "nombre" to "Mi cartera real", "real" to true))))
 }
 
 private val detailKeys = setOf("isin", "indice", "gestora", "politica", "mercado", "papel", "indiceDetalle")
@@ -44,6 +42,7 @@ private fun SyncProductoEntity.product(): Producto {
         liquidez = data.opt("liquidez") as? Boolean, ter = text("ter")?.toDoubleOrNull(),
         largoPlazo = data.optBoolean("largoPlazo", true),
         ficha = detailKeys.filter(data::has).associateWith { unpack(data.opt(it)) },
+        expoManual = unpack(data.opt("expoManual")), exposicion = unpack(data.opt("exposicion")),
     )
 }
 
@@ -52,7 +51,7 @@ internal data class EngineAccounts(
     val points: List<Valoracion> = emptyList(),
 )
 
-internal fun SyncRepository.engineAccounts(
+internal fun engineAccounts(
     accounts: List<Account>, transactions: List<Transaction>, transfers: List<Transfer>,
     balances: List<AccountBalanceRecord>, rows: List<SyncMovimientoEntity>,
     pending: Map<String, Long>, today: LocalDate,
@@ -116,7 +115,9 @@ internal data class LocalEngineInput(
             quotes.getOrPut(price.productoId) { mutableMapOf() }[dia(price.fecha)] = price.precioEur.toDouble()
         }
         val values = series.groupBy { it.clave }.mapValues { (_, rows) -> rows.associate { dia(it.fecha) to it.valor.toDouble() } }
-        val rates = values.filterKeys { it.endsWith("EUR=X") }.mapKeys { it.key.removeSuffix("EUR=X") }
+        // Una divisa sin ningún cambio va vacía, para que el motor avise de lo que falta.
+        val rates = catalog.values.associate { it.moneda.uppercase() to emptyMap<Int, Double>() } +
+            values.filterKeys { it.endsWith("EUR=X") }.mapKeys { it.key.removeSuffix("EUR=X") }
         return MotorEntrada(dia(today.toString()), catalog.values.map { it.product() } + accounts.products,
             movements, points + accounts.points, ajustes = settings(adjustments), precios = quotes,
             cambios = rates, referencias = values.filterKeys { !it.endsWith("EUR=X") })

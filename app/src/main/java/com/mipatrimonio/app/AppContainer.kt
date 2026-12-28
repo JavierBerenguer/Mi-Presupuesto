@@ -57,6 +57,7 @@ class AppContainer(context: Context) {
         "notification_diagnostics",
         Context.MODE_PRIVATE,
     )
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val ledger = LedgerRepository(database)
     val settings = SettingsRepository(context.applicationContext)
     private val syncSessionStore = AndroidKeystoreSessionStore(context.applicationContext)
@@ -93,6 +94,7 @@ class AppContainer(context: Context) {
         onOutboxEnqueued = { SyncScheduler.enqueueOutbox(context.applicationContext) },
         forgetAccount = { priceProviders.clear() },
         noBackupFilesDir = context.applicationContext.noBackupFilesDir,
+        scope = scope,
     )
     private val marketHttp = RestrictedMarketHttp()
     private val reservePrices = ReservePrices(marketHttp, PlainTextFile(context.applicationContext.noBackupFilesDir.resolve("consultas_reserva.json")))
@@ -208,8 +210,6 @@ class AppContainer(context: Context) {
         },
     )
 
-    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
     init {
         scope.launch {
             ledger.updateDefaultCategoryCatalogIfNeeded(settings)
@@ -233,7 +233,10 @@ class AppContainer(context: Context) {
             recurringReminderScheduler.scheduleAll()
         }
         scope.launch {
-            database.syncDao().observeFirstOperations(LOCAL_PROFILE).distinctUntilChanged().debounce(1_000).collect {
+            // Al restaurar una copia el historial se vacía, aunque las operaciones sean las mismas.
+            val dao = database.syncDao()
+            combine(dao.observeFirstOperations(LOCAL_PROFILE), dao.observeHasHistory(), ::Pair)
+                .distinctUntilChanged().debounce(1_000).collect {
                 try {
                     prices.completeHistory()
                 } catch (cancelled: CancellationException) {

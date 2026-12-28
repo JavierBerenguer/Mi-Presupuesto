@@ -27,9 +27,10 @@ class BackupJson {
                 .putRows("investment_movement", data.investmentMovements, ::movement)
                 .putRows("investment_valuation", data.investmentValuations, ::valuation)
         }
+        if (data.investmentGoals.isNotEmpty()) tables.putRows("investment_goals", data.investmentGoals, ::goals)
         val root = JSONObject()
             .put("format", BACKUP_FORMAT)
-            .put("formatVersion", if (data.hasInvestments) INVESTMENTS_FORMAT_VERSION else 1)
+            .put("formatVersion", data.formatVersion)
             .put("dbVersion", BACKUP_DB_VERSION)
             .put("createdAt", data.createdAt)
             .put("appVersion", data.appVersion)
@@ -48,8 +49,9 @@ class BackupJson {
         }
         val tables = root.requiredObject("tables")
         val declared = root.requiredObject("counts")
-        for (table in investmentTables) {
-            if (version >= INVESTMENTS_FORMAT_VERSION) {
+        val required = investmentTables.associateWith { INVESTMENTS_FORMAT_VERSION } + ("investment_goals" to GOALS_FORMAT_VERSION)
+        for ((table, since) in required) {
+            if (version >= since) {
                 if (tables.getJSONArray(table).length() != declared.requiredInt(table)) {
                     throw BackupException.InvalidData("El recuento de $table no coincide")
                 }
@@ -78,6 +80,7 @@ class BackupJson {
             investmentProducts = tables.rows("investment_product", ::readProduct),
             investmentMovements = tables.rows("investment_movement", ::readMovement),
             investmentValuations = tables.rows("investment_valuation", ::readValuation),
+            investmentGoals = tables.rows("investment_goals", ::readGoals),
         )
         data.counts().forEach { (table, count) ->
             val declaredCount = if (!declared.has(table)) 0 else declared.requiredInt(table)
@@ -102,6 +105,9 @@ class BackupJson {
             })
         }
     }
+
+    private fun goals(v: SyncAjustesEntity) = row("perfilId" to v.perfilId, "datosJson" to v.datosJson, "updatedAt" to v.updatedAt)
+    private fun readGoals(j: JSONObject) = SyncAjustesEntity(j.s("perfilId"), j.s("datosJson"), j.s("updatedAt"))
 
     private fun product(v: SyncProductoEntity) = row(
         "id" to v.id, "perfilId" to v.perfilId, "nombre" to v.nombre, "corto" to v.corto,

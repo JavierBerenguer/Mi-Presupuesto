@@ -3,7 +3,27 @@ package com.mipatrimonio.app.domain.calc.motor
 import kotlin.math.abs
 import kotlin.math.floor
 
-private fun tipoTexto(texto: String): String? {
+/** Los grupos «por tipo», en el orden en que se enseñan. */
+val TIPOS_REPARTO = listOf(
+    "Renta variable", "Renta fija", "Mixtos", "Monetario", "Efectivo", "Criptoactivos", "Materias primas", "Inmuebles",
+    "P2P y crowdfunding", "Private equity", "Planes de pensiones", "Otros")
+
+/** Un producto o una cuenta con valor, para elegir qué entra en el reparto objetivo. */
+data class CandidatoReparto(val id: String, val nombre: String, val tipo: String, val valor: Double, private val siempre: Boolean?) {
+    fun grupo(porProducto: Boolean) = if (porProducto) nombre else tipo
+
+    /** Lo invertido a largo plazo cuenta; las cuentas, solo si su grupo tiene un % o si se pide contarlo todo. */
+    fun cuentaPorDefecto(porProducto: Boolean, conPeso: Set<String>, conEfectivo: Boolean) = conEfectivo ||
+        (!porProducto && "Efectivo" in conPeso) || (siempre ?: (grupo(porProducto) in conPeso))
+}
+
+private fun Posicion.candidato() =
+    CandidatoReparto(id, nombre, tipoReparto(), valor, if (inversion) cfg.largoPlazo else null)
+
+fun candidatosReparto(entrada: MotorEntrada): List<CandidatoReparto> =
+    entrada.calcular()?.activos.orEmpty().filter { it.valor > 0 }.map { it.candidato() }
+
+internal fun tipoTexto(texto: String): String? {
     val reglas = listOf(
         "monetari|money market|liquidez" to "Monetario",
         "mixt|allocation|multiactivo" to "Mixtos",
@@ -17,7 +37,7 @@ private fun tipoTexto(texto: String): String? {
         "p2p|crowdfunding" to "P2P y crowdfunding",
         "jubilaci|pensi" to "Planes de pensiones"
     )
-    if (texto == "Otros" || reglas.any { it.second == texto }) return texto
+    if (texto in TIPOS_REPARTO) return texto
     return reglas.find { Regex(it.first, RegexOption.IGNORE_CASE).containsMatchIn(texto) }?.second
 }
 
@@ -56,16 +76,16 @@ internal fun Calculo.reparto(): Campos? {
             pesos[tipo] = (entero + if (centimos - entero >= 0.5) 1 else 0) / 100
         }
     }
-    val efectivo = o["conEfectivo"] == true || (!producto && (pesos["Efectivo"] ?: 0.0) > 0)
+    val conPeso = pesos.filterValues { it > 0 }.keys
     val cuenta = o["cuenta"] as? Map<*, *>
     val grupos = mutableMapOf<String, Grupo>()
     fun grupo(k: String) = grupos.getOrPut(k) { Grupo(k, pesos[k] ?: 0.0) }
     val fuera = mutableListOf<String>()
     for (p in activos) {
         if (p.valor <= 0) continue
-        val k = if (producto) p.nombre else p.tipoReparto()
-        val incluir = cuenta?.get(p.id) as? Boolean ?: (efectivo ||
-            if (p.inversion) p.cfg.largoPlazo else (pesos[k] ?: 0.0) > 0)
+        val candidato = p.candidato()
+        val k = candidato.grupo(producto)
+        val incluir = cuenta?.get(p.id) as? Boolean ?: candidato.cuentaPorDefecto(producto, conPeso, o["conEfectivo"] == true)
         if (incluir) {
             grupo(k).valor += p.valor
             grupo(k).productos.add(p.nombre)

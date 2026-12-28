@@ -4,12 +4,14 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncAjustesEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.testutil.SettingsStoreRule
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
@@ -78,6 +80,30 @@ class InvestmentBackupTest {
         assertEquals(data.investmentMovements, dao.allMovimientos())
         assertEquals(data.investmentValuations, dao.valoracionesForBackup(LOCAL_PROFILE))
         assertTrue(dao.allPrecios().isEmpty())
+    }
+
+    @Test fun goalsRoundTripUseVersionThreeAndOlderCopiesRestoreTheDefaults() = runTest {
+        val dao = db.syncDao()
+        val goals = SyncAjustesEntity(LOCAL_PROFILE, """{"hitos":[5000.00],"colchon":{"modo":"importe","importe":900.00},"otro":1}""", time)
+        dao.upsertAjustes(goals)
+        val exported = repository.export()
+        val bytes = json.encode(exported)
+        assertEquals(3, JSONObject(bytes.decodeToString()).getInt("formatVersion"))
+        assertEquals(exported, json.decode(bytes))
+        assertFalse("investment_goals" in exported.visibleCounts())
+        repository.restore(data)
+        assertNull(dao.observeAjustes(LOCAL_PROFILE).first())
+        repository.restore(json.decode(bytes))
+        assertEquals(goals, dao.observeAjustes(LOCAL_PROFILE).first())
+        for (broken in listOf("""{"hitos":[]}""", """{"objetivoReparto":{"pesos":{"Otros":50},"vigilar":3,"rebalancear":5}}""", "no")) {
+            val bad = data.copy(investmentGoals = listOf(goals.copy(datosJson = broken)))
+            assertTrue(runCatching { repository.restore(bad) }.exceptionOrNull() is BackupException.InvalidData)
+        }
+        assertEquals(goals, dao.observeAjustes(LOCAL_PROFILE).first())
+        settings.repository.setSyncEmail("test@example.org")
+        assertEquals(1, repository.export().formatVersion)
+        repository.restore(BackupData(1, "test", emptyMap()))
+        assertEquals(goals, dao.observeAjustes(LOCAL_PROFILE).first())
     }
 
     @Test fun versionOneOmitsInvestmentTablesAndClearsLocalInvestmentsOnRestore() = runTest {

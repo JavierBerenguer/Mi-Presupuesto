@@ -56,6 +56,7 @@ object InvestmentMovementRules {
         require(product.deletedAt == null) { "El producto ya no está disponible" }
         validateProductType(type, product.tipo)
         require(!date.isAfter(today)) { "La fecha no puede ser futura" }
+        require(date.year >= 1950) { "La fecha parece un error: revisa el año" }
         require(amountMinor > 0) { "El importe debe ser mayor que cero" }
         if (type == InvestmentMovementType.PURCHASE || type == InvestmentMovementType.SALE) {
             require(commissionMinor == null || commissionMinor >= 0) { "La comisión no puede ser negativa" }

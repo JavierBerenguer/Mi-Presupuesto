@@ -67,6 +67,7 @@ internal class WealthViewModel(
             summary = (result as? PortfolioSummaryResult.Success)?.summary,
             hidden = config.hideAmounts,
             localOnly = config.localOnly,
+            error = (result as? PortfolioSummaryResult.Error)?.message?.takeIf { config.localOnly },
             refreshing = busy,
             failed = failed,
         )
@@ -99,6 +100,7 @@ internal data class WealthState(
     val refreshing: Boolean,
     val failed: Boolean,
     val localOnly: Boolean = false,
+    val error: String? = null,
 )
 
 internal class WealthAmounts(val hidden: Boolean, private val placeholder: String, val localOnly: Boolean = false) {
@@ -144,7 +146,9 @@ internal fun WealthContent(
                 WealthNote(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(it)))
             }
             if (shown.failed) WealthNote(stringResource(if (shown.localOnly) R.string.local_prices_failed else R.string.wealth_sync_failed))
-            if (shown.summary == null) {
+            if (shown.error != null) {
+                WealthNote(shown.error)
+            } else if (shown.summary == null) {
                 if (shown.localOnly) MissingWealthBlock(amounts) else DesktopDataUnavailable(onConnect)
             } else {
                 content(shown.summary, amounts)

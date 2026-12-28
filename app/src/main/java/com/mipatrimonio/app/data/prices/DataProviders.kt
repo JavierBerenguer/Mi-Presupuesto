@@ -77,7 +77,7 @@ class ProviderException(val failure: ProviderFailure, val status: Int? = null) :
 internal fun failureOf(status: Int): ProviderFailure = when {
     status == 401 || status == 403 -> ProviderFailure.KEY
     status == 402 || status == 429 -> ProviderFailure.LIMIT
-    status >= 500 -> ProviderFailure.NETWORK
+    status >= 500 || status in 300..399 || status == 408 -> ProviderFailure.NETWORK
     else -> ProviderFailure.NO_DATA
 }
 

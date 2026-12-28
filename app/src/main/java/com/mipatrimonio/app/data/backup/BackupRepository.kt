@@ -16,6 +16,7 @@ class BackupRepository(
 ) {
     suspend fun export(): BackupData {
         val exportedSettings = settings.exportForBackup()
+        val localOnly = settings.settings.first().localOnly
         return db.withTransaction {
             // Si solo quedan marcas de borrado, la copia no lleva inversiones y se puede restaurar también con cuenta.
             val local = LOCAL_PROFILE.takeIf { db.syncDao().hasInvestments(it) }
@@ -40,6 +41,7 @@ class BackupRepository(
                 investmentProducts = local?.let { db.syncDao().productosForBackup(it) }.orEmpty(),
                 investmentMovements = local?.let { db.syncDao().movimientosOf(it) }.orEmpty(),
                 investmentValuations = local?.let { db.syncDao().valoracionesForBackup(it) }.orEmpty(),
+                investmentGoals = listOfNotNull(if (localOnly) db.syncDao().observeAjustes(LOCAL_PROFILE).first() else null),
             )
         }
     }
@@ -47,7 +49,8 @@ class BackupRepository(
     suspend fun restore(data: BackupData) = settings.investmentModeLock.withLock {
         BackupValidator.validate(data)
         db.withTransaction {
-            if (data.hasInvestments && !settings.settings.first().localOnly) {
+            val localOnly = settings.settings.first().localOnly
+            if (data.hasInvestments && !localOnly) {
                 throw BackupException.InvalidData("Cierra sesión antes de restaurar una copia con inversiones locales.")
             }
             val sync = db.syncDao()
@@ -58,6 +61,7 @@ class BackupRepository(
             sync.clearMovimientos()
             sync.clearValoraciones()
             sync.clearProductos()
+            if (localOnly) sync.clearAjustes()   // con cuenta quedan guardados para cuando se cierre la sesión
             sync.clearPerfiles()
             sync.clearCursors()
             sync.clearFingerprints()
@@ -83,6 +87,7 @@ class BackupRepository(
             data.investmentProducts.forEach { sync.upsertProducto(it) }
             data.investmentMovements.forEach { sync.upsertMovimiento(it) }
             data.investmentValuations.forEach { sync.upsertValoracion(it) }
+            data.investmentGoals.forEach { sync.upsertAjustes(it) }
             db.accountBalanceDao().insertAllForRestore(data.accountBalances)
             db.categoryDao().insertAllForRestore(data.categories)
             budget.insertAllForRestore(data.budgets)

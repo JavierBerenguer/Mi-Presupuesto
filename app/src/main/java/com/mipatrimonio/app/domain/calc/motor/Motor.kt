@@ -60,12 +60,12 @@ internal class Calculo(val entrada: MotorEntrada) {
     }
 }
 
-fun calcularResumen(entrada: MotorEntrada): Campos? {
-    val productos = entrada.productos.map { p ->
+fun calcularResumen(entrada: MotorEntrada): Campos? = entrada.calcular()?.resumen()
+
+internal fun MotorEntrada.calcular(): Calculo? {
+    val productos = productos.map { p ->
         p.copy(nombre = p.nombre.limpio(), corto = p.corto.limpio(), clase = p.clase?.limpio(),
             entidad = p.entidad.limpio(), codigo = p.codigo.limpio(), tipoDetalle = p.tipoDetalle.limpio())
     }
-    val c = Calculo(entrada.copy(productos = productos))
-    if (!c.preparar()) return null
-    return c.resumen()
+    return Calculo(copy(productos = productos)).takeIf { it.preparar() }
 }
