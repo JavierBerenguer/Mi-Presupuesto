@@ -73,7 +73,8 @@ internal fun applyMovements(
         }.toMap()
     }
     val warnings = mutableListOf<String>()
-    fun entries(rows: List<SyncMovimientoEntity>, estimate: Boolean) = rows.mapNotNull { row ->
+    // Las dos listas en el mismo orden: con dos compras del mismo día, el orden decide qué lote sale primero.
+    fun entries(rows: List<SyncMovimientoEntity>, estimate: Boolean) = rows.sortedWith(compareBy({ it.fecha }, { it.id })).mapNotNull { row ->
         val item = catalog[row.productoId] ?: return@mapNotNull null
         if (row.deletedAt != null || item.cash && row.tipo != "dividendo") return@mapNotNull null
         val op = row.operation()
@@ -113,6 +114,7 @@ internal fun applyMovements(
     val indirect = transfers.filter { it in catalog && old[it] != now[it] }
     val affected = indirect.toSet() + changed.flatMap { key -> listOfNotNull(before[key], after[key]) }
         .flatMap { listOfNotNull(it.op.producto, it.op.destino) }.toSet().intersect(catalog.keys)
+    // Seguro contra contar dos veces: si lo publicado ya coincide con lo de ahora, no se suma nada.
     val included = affected.filter { id ->
         val product = published[id] ?: return@filter false
         val start = old.getValue(id)
@@ -144,9 +146,14 @@ internal fun applyMovements(
             listOfNotNull(before[key], after[key]).any { (it.op.producto == id || it.op.destino == id) && !valued(it, id) }
         }
         val units = product?.units?.plus(now.getValue(id).unidades - old.getValue(id).unidades)
-        val price = if (manualUnits && !moved && units != null && units > ZERO) product?.valueMinor?.euros()?.per(units)
-            else if (manualUnits && last != null && (valuedOn == null || last > valuedOn) && trades.none { it.fecha > last }) tradePrice
-            else product?.publishedPrice() ?: prices[id]?.takeIf { it > ZERO } ?: tradePrice
+        val lastPoint = last != null && (valuedOn == null || last > valuedOn) && trades.none { it.fecha > last }
+        val price = when {
+            // A mano y todo lo cambiado es anterior a su último valor: se conserva ese valor.
+            manualUnits && !moved && units != null && units > ZERO -> product?.valueMinor?.euros()?.per(units)
+            // A mano y la operación es lo último que se sabe de él: manda su precio.
+            manualUnits && lastPoint -> tradePrice
+            else -> product?.publishedPrice() ?: prices[id]?.takeIf { it > ZERO } ?: tradePrice
+        }
         ProductChange(item, old.getValue(id), now.getValue(id), price, item.market || manualUnits,
             product?.type ?: market.productTypes[item.tipo] ?: item.tipo)
     }
@@ -322,7 +329,7 @@ internal fun PortfolioSummary.balanceBrokers(assetClasses: Map<String, String>):
         val holdings = parts.mapIndexedNotNull { index, part ->
             part.summary.products.firstOrNull { it.id == whole.id }?.let { index to it }
         }
-        val (index, product) = holdings.maxByOrNull { it.second.valueMinor } ?: continue
+        val (index, product) = holdings.filter { (index, _) -> parts[index].summary.pendingOperations > 0 }.ifEmpty { holdings }.maxByOrNull { it.second.valueMinor } ?: continue
         val value = whole.valueMinor - holdings.sumOf { it.second.valueMinor }
         val cost = whole.contributedMinor - holdings.sumOf { it.second.contributedMinor }
         val gain = whole.knownGain - holdings.sumOf { it.second.knownGain }

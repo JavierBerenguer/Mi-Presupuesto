@@ -23,6 +23,8 @@ data class SyncMovimientoEntity(
     val cuentaId: String?, val origen: String, val nota: String?, val deletedAt: String?, val updatedAt: String,
     val destinoId: String? = null, val unidadesDestino: String? = null,
     val retencionMinor: Long? = null,
+    /** Hora en que la nube recibió la operación por primera vez; nula si aún no ha salido del móvil. */
+    val creadoAt: String? = null,
 )
 
 @Entity(tableName = "sync_resumen")
@@ -31,6 +33,10 @@ data class SyncResumenEntity(@PrimaryKey val perfilId: String, val datosJson: St
 @Entity(tableName = "sync_movimiento_base", primaryKeys = ["perfilId", "id"])
 data class SyncMovimientoBaseEntity(@Embedded val movimiento: SyncMovimientoEntity)
 
+/** Versión que ya estuvo en la nube y después cambió: el próximo resumen puede haberse calculado con ella. */
+@Entity(tableName = "sync_movimiento_anterior", primaryKeys = ["id", "updatedAt"])
+data class SyncMovimientoAnteriorEntity(@Embedded val movimiento: SyncMovimientoEntity)
+
 data class MovementBase(
     val perfilId: String,
     val generadoAt: String,
@@ -38,7 +44,7 @@ data class MovementBase(
     val movimientos: List<SyncMovimientoEntity>,
 )
 
-/** Fecha de un valor anotado a mano en la web. El importe no hace falta: ya está en el resumen. */
+/** Fecha de un valor anotado a mano en la web. No se guarda el importe: llega con el resumen que se calcula después. */
 @Entity(tableName = "sync_valoracion")
 data class SyncValoracionEntity(@PrimaryKey val id: String, val perfilId: String, val productoId: String, val fecha: String)
 

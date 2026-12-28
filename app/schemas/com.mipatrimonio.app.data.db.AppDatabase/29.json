@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 29,
-    "identityHash": "1336a0063a9a592f6fd64101637af2d2",
+    "identityHash": "b2c247792ac34fbafbe59144bcb41738",
     "entities": [
       {
         "tableName": "account",
@@ -1945,7 +1945,7 @@
       },
       {
         "tableName": "sync_movimiento",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `perfilId` TEXT NOT NULL, `productoId` TEXT NOT NULL, `fecha` INTEGER NOT NULL, `tipo` TEXT NOT NULL, `unidades` TEXT NOT NULL, `importeMinor` INTEGER NOT NULL, `comisionMinor` INTEGER, `cuentaId` TEXT, `origen` TEXT NOT NULL, `nota` TEXT, `deletedAt` TEXT, `updatedAt` TEXT NOT NULL, `destinoId` TEXT, `unidadesDestino` TEXT, `retencionMinor` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `perfilId` TEXT NOT NULL, `productoId` TEXT NOT NULL, `fecha` INTEGER NOT NULL, `tipo` TEXT NOT NULL, `unidades` TEXT NOT NULL, `importeMinor` INTEGER NOT NULL, `comisionMinor` INTEGER, `cuentaId` TEXT, `origen` TEXT NOT NULL, `nota` TEXT, `deletedAt` TEXT, `updatedAt` TEXT NOT NULL, `destinoId` TEXT, `unidadesDestino` TEXT, `retencionMinor` INTEGER, `creadoAt` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -2035,6 +2035,11 @@
             "fieldPath": "retencionMinor",
             "columnName": "retencionMinor",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "creadoAt",
+            "columnName": "creadoAt",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -2225,7 +2230,7 @@
       },
       {
         "tableName": "sync_movimiento_base",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `perfilId` TEXT NOT NULL, `productoId` TEXT NOT NULL, `fecha` INTEGER NOT NULL, `tipo` TEXT NOT NULL, `unidades` TEXT NOT NULL, `importeMinor` INTEGER NOT NULL, `comisionMinor` INTEGER, `cuentaId` TEXT, `origen` TEXT NOT NULL, `nota` TEXT, `deletedAt` TEXT, `updatedAt` TEXT NOT NULL, `destinoId` TEXT, `unidadesDestino` TEXT, `retencionMinor` INTEGER, PRIMARY KEY(`perfilId`, `id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `perfilId` TEXT NOT NULL, `productoId` TEXT NOT NULL, `fecha` INTEGER NOT NULL, `tipo` TEXT NOT NULL, `unidades` TEXT NOT NULL, `importeMinor` INTEGER NOT NULL, `comisionMinor` INTEGER, `cuentaId` TEXT, `origen` TEXT NOT NULL, `nota` TEXT, `deletedAt` TEXT, `updatedAt` TEXT NOT NULL, `destinoId` TEXT, `unidadesDestino` TEXT, `retencionMinor` INTEGER, `creadoAt` TEXT, PRIMARY KEY(`perfilId`, `id`))",
         "fields": [
           {
             "fieldPath": "movimiento.id",
@@ -2315,6 +2320,11 @@
             "fieldPath": "movimiento.retencionMinor",
             "columnName": "retencionMinor",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "movimiento.creadoAt",
+            "columnName": "creadoAt",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -2322,6 +2332,113 @@
           "columnNames": [
             "perfilId",
             "id"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_movimiento_anterior",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `perfilId` TEXT NOT NULL, `productoId` TEXT NOT NULL, `fecha` INTEGER NOT NULL, `tipo` TEXT NOT NULL, `unidades` TEXT NOT NULL, `importeMinor` INTEGER NOT NULL, `comisionMinor` INTEGER, `cuentaId` TEXT, `origen` TEXT NOT NULL, `nota` TEXT, `deletedAt` TEXT, `updatedAt` TEXT NOT NULL, `destinoId` TEXT, `unidadesDestino` TEXT, `retencionMinor` INTEGER, `creadoAt` TEXT, PRIMARY KEY(`id`, `updatedAt`))",
+        "fields": [
+          {
+            "fieldPath": "movimiento.id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.perfilId",
+            "columnName": "perfilId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.productoId",
+            "columnName": "productoId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.fecha",
+            "columnName": "fecha",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.tipo",
+            "columnName": "tipo",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.unidades",
+            "columnName": "unidades",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.importeMinor",
+            "columnName": "importeMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.comisionMinor",
+            "columnName": "comisionMinor",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "movimiento.cuentaId",
+            "columnName": "cuentaId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movimiento.origen",
+            "columnName": "origen",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.nota",
+            "columnName": "nota",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movimiento.deletedAt",
+            "columnName": "deletedAt",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movimiento.updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movimiento.destinoId",
+            "columnName": "destinoId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movimiento.unidadesDestino",
+            "columnName": "unidadesDestino",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movimiento.retencionMinor",
+            "columnName": "retencionMinor",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "movimiento.creadoAt",
+            "columnName": "creadoAt",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id",
+            "updatedAt"
           ]
         }
       },
@@ -2395,7 +2512,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1336a0063a9a592f6fd64101637af2d2')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b2c247792ac34fbafbe59144bcb41738')"
     ]
   }
 }

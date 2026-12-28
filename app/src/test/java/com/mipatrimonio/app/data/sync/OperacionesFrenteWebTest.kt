@@ -58,6 +58,8 @@ class OperacionesFrenteWebTest {
                 if (mine == null) problems += "$name · ${part.name}: falta la cartera"
                 else problems += differences("$name · ${part.name}", part.summary, mine)
             }
+            actual.portfolios.filter { mine -> expected.portfolios.none { it.name.equals(mine.name, true) } }
+                .filter { it.summary.total.valueMinor != 0L }.forEach { problems += "$name · ${it.name}: sobra la cartera" }
             if (actual.portfolios.isNotEmpty()) {
                 // Las deudas cuentan en el total, pero no son de ninguna cartera.
                 val outside = expected.total.valueMinor - expected.portfolios.sumOf { it.summary.total.valueMinor }
@@ -78,6 +80,8 @@ class OperacionesFrenteWebTest {
         money("ganancia", expected.total.gainMinor, actual.total.gainMinor, many)
         money("realizado", expected.total.realizedMinor, actual.total.realizedMinor, many)
         val mine = actual.products.associateBy { it.id }
+        val listed = expected.products.mapTo(mutableSetOf()) { it.id }
+        actual.products.filter { it.id !in listed && it.valueMinor != 0L }.forEach { add("$name · ${it.id}: sobra") }
         expected.products.forEach { web ->
             val app = mine[web.id]
             if (app == null) { if (web.valueMinor != 0L) add("$name · ${web.id}: falta"); return@forEach }
@@ -88,6 +92,9 @@ class OperacionesFrenteWebTest {
         }
         val classes = actual.classes.associate { it.name.lowercase() to it.valueMinor }
         expected.classes.forEach { money("clase ${it.name}", it.valueMinor, classes[it.name.lowercase()] ?: 0L, many) }
+        val known = expected.classes.mapTo(mutableSetOf()) { it.name.lowercase() }
+        actual.classes.filter { it.name.lowercase() !in known }.forEach { money("clase ${it.name}", 0, it.valueMinor, many) }
+        if (expected.comparison != null && actual.comparison == null) add("$name · falta la comparación")
         val flows = { summary: PortfolioSummary -> summary.comparison?.flows.orEmpty().sumOf { it.amount }.movePointRight(2).toLong() }
         if (expected.comparison != null && actual.comparison != null) money("flujos", flows(expected), flows(actual), many)
         expected.history?.lastOrNull()?.let { money("último punto", it.investmentMinor, actual.history!!.last().investmentMinor, many) }

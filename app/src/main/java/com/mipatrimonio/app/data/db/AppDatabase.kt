@@ -54,7 +54,7 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_28_29
         SyncPerfilEntity::class, SyncProductoEntity::class, SyncMovimientoEntity::class,
         SyncResumenEntity::class, SyncPrecioEntity::class, SyncOutboxEntity::class, SyncCursorEntity::class,
         SyncAccountFingerprintEntity::class,
-        SyncMovimientoBaseEntity::class, SyncCierreEntity::class, SyncValoracionEntity::class,
+        SyncMovimientoBaseEntity::class, SyncMovimientoAnteriorEntity::class, SyncCierreEntity::class, SyncValoracionEntity::class,
     ],
     version = 29,
     exportSchema = true,

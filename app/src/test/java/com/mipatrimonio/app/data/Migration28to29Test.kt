@@ -21,11 +21,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class Migration28to29Test {
-    @Test fun `Room valida 28 con datos y solo reinicia el cursor de productos`() = runTest {
+    @Test fun `Room valida 28 con datos y vuelve a bajar productos y operaciones`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-28-29-${System.nanoTime()}.db"
         createSyncDatabase(context, name, 28) { db ->
-            db.execSQL("INSERT INTO sync_cursor VALUES ('productos','a'), ('movimientos','b')")
+            db.execSQL("INSERT INTO sync_cursor VALUES ('productos','a'), ('movimientos','b'), ('perfiles','c')")
             db.execSQL("INSERT INTO sync_producto(id,perfilId,nombre,tipo,moneda,updatedAt) VALUES ('f','p','Fondo','fondo','EUR','a')")
             db.execSQL("INSERT INTO sync_resumen VALUES ('p', '{}', '2026-12-01T10:00:00Z', 'a')")
             db.execSQL("""
@@ -38,7 +38,8 @@ class Migration28to29Test {
         try {
             val dao = migrated.syncDao()
             assertNull(dao.cursor("productos"))
-            assertEquals("b", dao.cursor("movimientos")?.ultimoUpdatedAt)
+            assertNull(dao.cursor("movimientos"))
+            assertEquals("c", dao.cursor("perfiles")?.ultimoUpdatedAt)
             val product = requireNotNull(dao.producto("f"))
             assertEquals("Fondo", product.nombre)
             assertNull(product.clase)
@@ -52,7 +53,7 @@ class Migration28to29Test {
             assertEquals(listOf(original), dao.observeBase("p").first()?.movimientos)
             val edited = original.copy(importeMinor = 200, updatedAt = "2026-12-01T10:01:00Z")
             val later = original.copy(id = "n", updatedAt = "2026-12-01T09:00:00-02:00")
-            dao.upsertMovimiento(edited)
+            dao.replaceMovimiento(edited)
             dao.upsertMovimiento(later)
             dao.upsertOutbox(SyncOutboxEntity(tabla = "movimientos", filaId = "m", json = "{}", creadoAt = 1))
             suspend fun publish(time: String) {
@@ -61,15 +62,16 @@ class Migration28to29Test {
             }
             publish("2026-12-01T10:30:00Z")
             assertEquals(listOf(original), dao.observeBase("p").first()?.movimientos)
-            dao.deletePendingFor("movimientos", "m")
+            dao.movementSent(dao.observeOutbox().first().single().id, "m", "2026-12-01T10:45:00Z")
+            val sent = edited.copy(updatedAt = "2026-12-01T10:45:00Z", creadoAt = "2026-12-01T10:45:00Z")
             publish("2026-12-01T11:30:00+01:00")
             assertEquals(listOf(original), dao.observeBase("p").first()?.movimientos)
             publish("2026-12-01T11:01:00Z")
-            assertEquals(setOf(edited, later), dao.observeBase("p").first()?.movimientos?.toSet())
-            dao.upsertMovimiento(edited.copy(deletedAt = "b", updatedAt = "2026-12-01T12:00:00Z"))
+            assertEquals(setOf(sent, later), dao.observeBase("p").first()?.movimientos?.toSet())
+            dao.upsertMovimiento(sent.copy(deletedAt = "b", updatedAt = "2026-12-01T12:00:00Z"))
             dao.upsertMovimiento(later.copy(deletedAt = "a", updatedAt = "2026-12-01T11:03:00Z"))
             publish("2026-12-01T11:30:00Z")
-            assertEquals(listOf(edited), dao.observeBase("p").first()?.movimientos)
+            assertEquals(listOf(sent), dao.observeBase("p").first()?.movimientos)
             publish("2026-12-01T12:30:00Z")
             val empty = requireNotNull(dao.observeBase("p").first())
             assertEquals("2026-12-01T12:30:00Z", empty.generadoAt)

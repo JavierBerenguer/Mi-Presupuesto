@@ -14,6 +14,10 @@ private fun instant(value: String) = try {
     null
 }
 
+private const val CLOCK_MARGIN_SECONDS = 2L
+
+data class SummaryTimes(val generadoAt: String, val updatedAt: String)
+
 @Dao
 interface SyncDao {
     @Query("SELECT * FROM sync_perfil WHERE deletedAt IS NULL ORDER BY orden, nombre") fun observePerfiles(): Flow<List<SyncPerfilEntity>>
@@ -21,7 +25,7 @@ interface SyncDao {
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
     @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId") fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
     @Query("SELECT perfilId FROM sync_resumen") suspend fun summaryProfiles(): List<String>
-    @Query("SELECT generadoAt FROM sync_resumen WHERE perfilId = :perfilId") suspend fun summaryTime(perfilId: String): String?
+    @Query("SELECT generadoAt, updatedAt FROM sync_resumen WHERE perfilId = :perfilId") suspend fun summaryTimes(perfilId: String): SummaryTimes?
 
     // El cursor conserva la fecha incluso para una base sin movimientos.
     @Transaction
@@ -37,43 +41,81 @@ interface SyncDao {
     @Upsert suspend fun upsertBase(values: List<SyncMovimientoBaseEntity>)
     @Query("DELETE FROM sync_movimiento_base WHERE perfilId IN (:ids)") suspend fun deleteBaseRows(ids: List<String>)
     @Query("DELETE FROM sync_movimiento_base") suspend fun clearBaseRows()
+    @Query("SELECT * FROM sync_movimiento_anterior WHERE perfilId = :perfilId")
+    suspend fun previousVersions(perfilId: String): List<SyncMovimientoEntity>
+    @Upsert suspend fun upsertPreviousVersions(values: List<SyncMovimientoAnteriorEntity>)
+    @Query("DELETE FROM sync_movimiento_anterior WHERE perfilId IN (:ids)") suspend fun deletePreviousVersions(ids: List<String>)
+    @Query("DELETE FROM sync_movimiento_anterior WHERE id = :id AND updatedAt = :at") suspend fun deletePreviousVersion(id: String, at: String)
+    @Query("DELETE FROM sync_movimiento_anterior") suspend fun clearPreviousVersions()
+    @Query("UPDATE sync_movimiento SET updatedAt = :at, creadoAt = COALESCE(creadoAt, :at) WHERE id = :id") suspend fun stampMovement(id: String, at: String)
+
+    suspend fun keepVersion(value: SyncMovimientoEntity) = upsertPreviousVersions(listOf(SyncMovimientoAnteriorEntity(value)))
+
+    /** Sustituye la operación y conserva la versión anterior si la nube ya la tenía. */
+    @Transaction
+    suspend fun replaceMovimiento(value: SyncMovimientoEntity) {
+        val old = movimiento(value.id)
+        if (old != null && old.copy(updatedAt = value.updatedAt, creadoAt = value.creadoAt) != value && pendingCount("movimientos", value.id) == 0) {
+            keepVersion(old)
+        }
+        upsertMovimiento(value)
+    }
+
+    /** La hora de una operación enviada es la de su llegada a la nube, no la de cuando se anotó sin conexión. */
+    @Transaction
+    suspend fun movementSent(outboxId: Long, id: String, at: String) {
+        deleteOutbox(outboxId)
+        if (pendingCount("movimientos", id) == 0) stampMovement(id, at)
+    }
     @Query("DELETE FROM sync_cursor WHERE tabla GLOB '" + LedgerNames.BASE + "*'") suspend fun clearBaseMarkers()
     @Query("DELETE FROM sync_cursor WHERE tabla NOT GLOB '" + LedgerNames.BASE + "*'") suspend fun clearSyncCursors()
 
     @Transaction
     suspend fun clearBases() {
         clearBaseRows()
+        clearPreviousVersions()
         clearBaseMarkers()
     }
 
     @Transaction
     suspend fun deleteBasesOf(ids: List<String>) {
         deleteBaseRows(ids)
+        deletePreviousVersions(ids)
         ids.forEach { deleteCursor(LedgerNames.BASE + it) }
     }
 
+    /**
+     * Guarda las operaciones que incluye el resumen: de cada una, su última versión en la nube a la hora del cálculo.
+     * Se puede repetir sin efecto, y así recoge una fila que llegue después del resumen que ya la contaba.
+     */
     @Transaction
     suspend fun ensureBase(perfilId: String) {
-        val generated = summaryTime(perfilId) ?: return
-        val cutoff = instant(generated) ?: return
+        val summary = summaryTimes(perfilId) ?: return
+        val generated = instant(summary.generadoAt) ?: return
+        // La web publica la hora sin decimales. Nada posterior a la llegada del resumen puede estar dentro.
+        val cutoff = listOfNotNull(generated.plusSeconds(CLOCK_MARGIN_SECONDS), instant(summary.updatedAt)).min()
+        fun included(at: String?) = at?.let(::instant)?.let { it <= cutoff } == true
+        val pending = pendingMovementIds().toSet()
+        val current = movimientosOf(perfilId)
         val key = LedgerNames.BASE + perfilId
-        val previous = cursor(key)?.ultimoUpdatedAt
-        if (previous == generated) return
-        if (previous?.let(::instant) != cutoff) {
-            val pending = pendingMovementIds().toSet()
-            val old = baseMovimientos(perfilId).associateBy { it.id }
-            val rows = movimientosOf(perfilId).mapNotNull { row ->
-                val updated = instant(row.updatedAt)
-                when {
-                    row.id in pending || updated == null || updated > cutoff -> old[row.id]
-                    row.deletedAt == null -> row
-                    else -> null
-                }
-            }
+        val marked = cursor(key)?.ultimoUpdatedAt
+        // Tras actualizar la app no se sabe si estas filas son nuevas o solo editadas: hay que volver a bajarlas.
+        if (marked == null && current.any { it.id !in pending && it.creadoAt == null && !included(it.updatedAt) }) return
+        val base = baseMovimientos(perfilId)
+        val previous = previousVersions(perfilId)
+        val versions = (base + previous + current.filterNot { it.id in pending })
+            .filter { included(it.updatedAt) }.groupBy { it.id }
+            .mapValues { (_, rows) -> rows.maxBy { instant(it.updatedAt)!! } }
+        // El resumen la contaba, pero su versión de entonces no pasó por este móvil: se toma la actual para no sumarla otra vez.
+        val unseen = current.filter { it.id !in versions && included(it.creadoAt) }
+            .map { it.copy(deletedAt = null, updatedAt = it.creadoAt!!) }
+        val rows = versions.values.filter { it.deletedAt == null } + unseen
+        if (rows.toSet() != base.toSet()) {
             deleteBaseRows(listOf(perfilId))
             upsertBase(rows.map(::SyncMovimientoBaseEntity))
         }
-        upsertCursor(SyncCursorEntity(key, generated))
+        previous.filter { included(it.updatedAt) }.forEach { deletePreviousVersion(it.id, it.updatedAt) }
+        if (marked != summary.generadoAt) upsertCursor(SyncCursorEntity(key, summary.generadoAt))
     }
 
     @Query("SELECT productoId, MAX(fecha) AS fecha FROM sync_valoracion GROUP BY productoId") fun observeLastValuations(): Flow<List<LastValuation>>

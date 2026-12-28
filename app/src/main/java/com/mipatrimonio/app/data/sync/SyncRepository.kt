@@ -120,7 +120,13 @@ class SyncRepository(
             combine(dao.observeBase(profile).distinctUntilChanged(), dao.observeMovimientos(profile), market, ledger.accounts) { base, rows, quotes, accounts ->
                 val summary = if (base == null || base.generadoAt != raw.generadoAt) parsed.summary else {
                     val brokers = accounts.filterNot(Account::archived).associate { accountIdToRemoteId(it.id) to it.institution }
-                    applyMovements(parsed.summary, base.movimientos, rows, quotes, brokers, missingClose)
+                    try {
+                        applyMovements(parsed.summary, base.movimientos, rows, quotes, brokers, missingClose)
+                    } catch (error: RuntimeException) {
+                        // Mejor el resumen tal como llegó que quedarse sin la pantalla de inversiones.
+                        android.util.Log.e("SyncRepository", "No se han podido sumar las operaciones al resumen", error)
+                        parsed.summary
+                    }
                 }
                 PortfolioSummaryResult.Success(revaluePortfolio(summary, quotes.prices, quotes.products))
             }
@@ -328,7 +334,7 @@ class SyncRepository(
             values.units?.stripTrailingZeros()?.toPlainString() ?: "0", importeMinor, comisionMinor,
             cuentaId?.let(::accountIdToRemoteId), origen,
             values.note, null, updated)
-        db.withTransaction { dao.upsertMovimiento(entity); enqueueMovement(entity) }
+        db.withTransaction { dao.replaceMovimiento(entity); enqueueMovement(entity) }
         onOutboxEnqueued()
         if (entity.cuentaId != null) publishAccounts()
         return id
@@ -360,7 +366,7 @@ class SyncRepository(
             cuentaId = cuentaId?.let(::accountIdToRemoteId), origen = origen,
             nota = values.note, deletedAt = null, updatedAt = nowIso(), retencionMinor = values.withholdingMinor,
         )
-        db.withTransaction { dao.upsertMovimiento(entity); enqueueMovement(entity) }
+        db.withTransaction { dao.replaceMovimiento(entity); enqueueMovement(entity) }
         onOutboxEnqueued()
         if (entity.cuentaId != null) publishAccounts()
         return movementId
@@ -408,7 +414,7 @@ class SyncRepository(
         val clearedWithholding = updateWithholding && old.retencionMinor != null && value.retencionMinor == null
         db.withTransaction {
             dao.ensureBase(value.perfilId)
-            dao.upsertMovimiento(value)
+            dao.replaceMovimiento(value)
             enqueueMovement(value, sendNullWithholding = clearedWithholding)
         }
         onOutboxEnqueued()
@@ -420,7 +426,7 @@ class SyncRepository(
         val value = old.copy(deletedAt = nowIso(), updatedAt = nowIso())
         db.withTransaction {
             dao.ensureBase(value.perfilId)
-            dao.upsertMovimiento(value)
+            dao.replaceMovimiento(value)
             enqueueMovement(value)
         }
         onOutboxEnqueued()
@@ -606,7 +612,7 @@ class SyncRepository(
 
     /** El importador llama dentro de la misma transacción que comprueba los pendientes. */
     internal suspend fun enqueueImportedMovement(value: SyncMovimientoEntity, extra: JSONObject) {
-        dao.upsertMovimiento(value)
+        dao.replaceMovimiento(value)
         enqueueMovement(value, extra = extra)
     }
 
@@ -642,7 +648,10 @@ class SyncRepository(
             )
         } catch (_: SyncConnectionException) { return OutboxResult.RETRY }
         return when {
-            response.status in 200..299 -> { dao.deleteOutbox(row.id); OutboxResult.SENT }
+            response.status in 200..299 -> {
+                if (row.tabla == "movimientos") dao.movementSent(row.id, row.filaId, nowIso()) else dao.deleteOutbox(row.id)
+                OutboxResult.SENT
+            }
             response.status == 409 && row.tabla == "saldos_cuenta" -> resolveBalanceConflict(row, client, response)
             response.status in 400..499 -> failedResponse(row, response)
             else -> { dao.markOutboxFailed(row.id, row.ultimoError); OutboxResult.RETRY }
@@ -860,7 +869,8 @@ class SyncRepository(
     }
 
     private suspend fun applyRemoteMovement(movement: SyncMovimientoEntity) {
-        if (dao.pendingCount("movimientos", movement.id) == 0) dao.upsertMovimiento(movement)
+        // Con un envío pendiente manda lo del móvil, pero un resumen puede haberse calculado con esta versión.
+        if (dao.pendingCount("movimientos", movement.id) == 0) dao.replaceMovimiento(movement) else dao.keepVersion(movement)
     }
 
     private suspend fun applyRemoteBalance(row: JSONObject, deleted: String?, updated: String) {
@@ -946,6 +956,7 @@ internal fun JSONObject.toSyncMovement(updatedAt: String = getString("updated_at
     nullableString("deleted_at"), updatedAt, nullableString("destino_id"),
     nullableDecimal("unidades_destino")?.toPlainString(),
     nullableDecimal("retencion")?.let { MoneyMath.toMinor(it, "EUR") },
+    creadoAt = presentText("created_at") ?: updatedAt,
 )
 
 internal fun JSONObject.nullableString(name: String): String? = if (!has(name) || isNull(name)) null else getString(name)
