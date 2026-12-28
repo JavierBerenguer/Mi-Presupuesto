@@ -1,0 +1,220 @@
+package com.mipatrimonio.app.ui.portfolio
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mipatrimonio.app.R
+import com.mipatrimonio.app.data.prices.ProductCandidate
+import com.mipatrimonio.app.data.sync.LocalProduct
+import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.ui.common.DropdownField
+import com.mipatrimonio.app.ui.common.LoadingBox
+import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.components.SectionCard
+
+@Composable
+fun ProductFormScreen(
+    productId: String?,
+    onBack: () -> Unit,
+    onOperation: (String) -> Unit,
+    onValuation: (String) -> Unit,
+    viewModel: ProductFormViewModel = appViewModel { ProductFormViewModel(productId, it) },
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.savedId) {
+        val id = state.savedId ?: return@LaunchedEffect
+        when {
+            productId != null -> onBack()
+            state.needsValuation -> onValuation(id)
+            else -> onOperation(id)
+        }
+    }
+    ProductFormContent(state, viewModel::query, viewModel::search, viewModel::select, viewModel::update, viewModel::save)
+}
+
+@Composable
+internal fun ProductFormContent(
+    state: ProductFormState,
+    onQuery: (String) -> Unit = {},
+    onSearch: () -> Unit = {},
+    onSelect: (ProductCandidate?) -> Unit = {},
+    onUpdate: (LocalProduct) -> Unit = {},
+    onSave: () -> Unit = {},
+) {
+    if (state.loading) {
+        LoadingBox()
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when {
+            state.loadFailed -> FormError(stringResource(R.string.product_form_load_failed))
+            state.product == null -> ProductLookup(state, onQuery, onSearch, onSelect)
+            else -> {
+                ProductFields(state.product, state, onUpdate)
+                if (state.saveFailed) FormError(stringResource(R.string.product_form_save_failed))
+                else state.error?.let { FormError(it) }
+                Button(onClick = onSave, enabled = !state.saving, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.common_save))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormError(message: String) {
+    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun ProductLookup(
+    state: ProductFormState,
+    onQuery: (String) -> Unit,
+    onSearch: () -> Unit,
+    onSelect: (ProductCandidate?) -> Unit,
+) {
+    SectionCard {
+        ProductText(R.string.product_form_query, state.query, onChange = onQuery)
+        Button(onClick = onSearch, enabled = state.query.isNotBlank() && !state.searching, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(if (state.searching) R.string.product_form_searching else R.string.product_form_search))
+        }
+        TextButton(onClick = { onSelect(null) }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.product_form_manual))
+        }
+    }
+    val result = state.result ?: return
+    if (result.products.isEmpty()) {
+        val message = if (result.offline) R.string.product_form_offline else R.string.product_form_no_results
+        Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    } else {
+        SectionCard {
+            result.products.forEach { candidate ->
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { onSelect(candidate) }.padding(vertical = 8.dp),
+                ) {
+                    Text(candidate.name, style = MaterialTheme.typography.titleMedium)
+                    val price = if (state.hideAmounts) stringResource(R.string.common_hidden_amount)
+                    else stringResource(R.string.product_form_price, MoneyMath.formatQuantity(candidate.price), candidate.currency)
+                    Text(
+                        listOfNotNull(candidate.code, candidate.market, price).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val productTypes = linkedMapOf(
+    "fondo" to R.string.portfolio_type_fondo,
+    "etf" to R.string.portfolio_type_etf,
+    "accion" to R.string.portfolio_type_accion,
+    "cripto" to R.string.portfolio_type_cripto,
+    "commodity" to R.string.portfolio_type_commodity,
+    "bono" to R.string.portfolio_type_bono,
+    "pension" to R.string.portfolio_type_pension,
+    "inmueble" to R.string.portfolio_type_inmueble,
+    "p2p" to R.string.portfolio_type_p2p,
+    "private_equity" to R.string.portfolio_type_private_equity,
+    "otro" to R.string.portfolio_type_otro,
+)
+
+private val priceSources = linkedMapOf(
+    "manual" to R.string.product_form_by_hand,
+    "yahoo" to R.string.product_form_yahoo,
+    "morningstar" to R.string.product_form_morningstar,
+    "coingecko" to R.string.product_form_coingecko,
+)
+
+@Composable
+private fun ProductFields(p: LocalProduct, state: ProductFormState, change: (LocalProduct) -> Unit) {
+    SectionCard {
+        ProductText(R.string.product_form_name, p.nombre) { change(p.copy(nombre = it)) }
+        ProductText(R.string.product_form_short, p.corto) { change(p.copy(corto = it)) }
+        DropdownField(
+            stringResource(R.string.product_form_type), productTypes.keys.toList(), p.tipo,
+            { stringResource(productTypes.getValue(it)) },
+            { type -> type?.let { change(p.copy(tipo = it)) } },
+        )
+        ProductText(R.string.product_form_id, p.identificador.orEmpty()) { change(p.copy(identificador = it.ifBlank { null })) }
+        ProductText(R.string.product_form_broker, p.entidad.orEmpty(), state.brokers) { change(p.copy(entidad = it.ifBlank { null })) }
+        ProductText(R.string.product_form_class, p.clase.orEmpty(), state.classes) { change(p.copy(clase = it.ifBlank { null })) }
+    }
+    if (p.tipo != "private_equity") SectionCard {
+        DropdownField(
+            stringResource(R.string.product_form_source), priceSources.keys.toList(), p.fuente,
+            { stringResource(priceSources.getValue(it)) },
+            { source -> source?.let { change(p.copy(fuente = it)) } },
+        )
+        if (p.fuente != "manual") {
+            val source = stringResource(priceSources.getValue(p.fuente))
+            OutlinedTextField(
+                p.codigo, { change(p.copy(codigo = it)) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.product_form_code, source)) }, singleLine = true,
+            )
+            ProductText(R.string.product_form_currency, p.moneda) { change(p.copy(moneda = it)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductText(label: Int, value: String, options: List<String> = emptyList(), onChange: (String) -> Unit) {
+    if (options.isEmpty()) {
+        OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(stringResource(label)) }, singleLine = true)
+        return
+    }
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value, onChange, Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+            singleLine = true, label = { Text(stringResource(label)) },
+            trailingIcon = {
+                Box(Modifier.menuAnchor(ExposedDropdownMenuAnchorType.SecondaryEditable)) {
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded)
+                }
+            },
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { onChange(option); expanded = false })
+            }
+        }
+    }
+}

@@ -85,6 +85,7 @@ class HomeViewModel(
             today = LocalDate.now(),
             period = period,
             hideAmounts = config.hideAmounts,
+            localOnly = config.localOnly,
             liquidityMovements = liquidity,
             investmentCashFlows = investmentCashFlows,
             portfolioSummary = summary,

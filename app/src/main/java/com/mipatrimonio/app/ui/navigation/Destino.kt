@@ -79,6 +79,9 @@ object Rutas {
     const val RECURRENTE = "orden-permanente/{id}"
     const val APUNTE = "apunte/{id}"
     const val SINCRONIZACION = "sincronizacion-rumbo"
+    const val NUEVO_PRODUCTO = "cartera/nuevo"
+    const val EDITAR_PRODUCTO = "cartera/editar/{id}"
+    const val REGISTRAR_PRODUCTO = "cartera/registrar/{id}/{accion}"
     const val PRODUCTO_CARTERA = "cartera/producto/{id}"
 
     fun apunte(id: String?) = "apunte/${id ?: NUEVO}"

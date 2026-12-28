@@ -7,6 +7,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,6 +142,7 @@ fun PortfolioScreen(
     onOpenProduct: (String) -> Unit,
     onImportTradeRepublic: () -> Unit,
     onImportNeverless: () -> Unit,
+    onAddProduct: () -> Unit = {},
     viewModel: PortfolioViewModel = appViewModel { c ->
         PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, c.settings, files = c.csvExportFiles)
     },
@@ -156,6 +159,7 @@ fun PortfolioScreen(
     PortfolioContent(
         state, onConnect, onOpenProduct, viewModel::refresh, viewModel::selectPeriod,
         onBuy = { buying = true },
+        onAddProduct = onAddProduct,
         onSelectPortfolio = viewModel::selectPortfolio,
         onGroupSmall = viewModel::setGroupSmallExposures,
         onImportTradeRepublic = onImportTradeRepublic,
@@ -185,10 +189,27 @@ internal fun PortfolioContent(
     onImportTradeRepublic: () -> Unit,
     onImportNeverless: () -> Unit,
     onExport: () -> Unit,
+    onAddProduct: () -> Unit = {},
 ) {
     if (state.loading) { LoadingBox(); return }
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
 
+    if (state.localOnly && state.products.isEmpty()) {
+        EmptyState(
+            Icons.Filled.ShowChart, stringResource(R.string.local_portfolio_empty),
+            modifier = Modifier.fillMaxSize().statusBarsPadding().wrapContentHeight().verticalScroll(rememberScrollState()),
+            actionLabel = stringResource(R.string.product_form_add), onAction = onAddProduct,
+            secondaryAction = {
+                TextButton(onClick = onConnect) { Text(stringResource(R.string.local_sections_connect)) }
+            },
+        )
+        return
+    }
+    if (state.localOnly && state.summary == null && state.status != PortfolioStatus.ERROR) {
+        LoadingBox()
+        return
+    }
+    val refreshLabel = stringResource(if (state.localOnly) R.string.local_refresh_prices else R.string.cartera_sync_now)
     PullToRefreshBox(isRefreshing = state.syncing, onRefresh = onRefresh) {
         when (state.status) {
             PortfolioStatus.NO_SESSION -> EmptyState(
@@ -197,11 +218,11 @@ internal fun PortfolioContent(
             )
             PortfolioStatus.NO_SUMMARY -> EmptyState(
                 Icons.Filled.ShowChart, stringResource(R.string.cartera_no_summary),
-                actionLabel = stringResource(R.string.cartera_sync_now), onAction = onRefresh,
+                actionLabel = refreshLabel, onAction = onRefresh,
             )
             PortfolioStatus.ERROR -> EmptyState(
                 Icons.Filled.ShowChart, state.error?.takeUnless { state.hideAmounts } ?: stringResource(R.string.cartera_summary_error),
-                actionLabel = stringResource(R.string.cartera_sync_now), onAction = onRefresh,
+                actionLabel = refreshLabel, onAction = onRefresh,
             )
             PortfolioStatus.READY -> state.shown?.let { summary ->
                 val colors = rememberPortfolioColors(state.summary ?: summary)
@@ -222,21 +243,21 @@ internal fun PortfolioContent(
                                     }
                                 }
                                 RoundHeaderButton(onClick = onRefresh) {
-                                    Icon(Icons.Filled.Refresh, stringResource(R.string.cartera_sync_now))
+                                    Icon(Icons.Filled.Refresh, refreshLabel)
                                 }
                             }
                             PortfolioTabs(state.summary?.portfolios.orEmpty().map { it.name }, state.portfolio, onSelectPortfolio)
                             Spacer(Modifier.height(8.dp))
-                            SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
+                            if (!state.localOnly) SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
                             val count = summary.pendingOperations
-                            if (count > 0) {
+                            if (!state.localOnly && count > 0) {
                                 SecondaryText(pluralStringResource(R.plurals.cartera_pending_operations, count, count))
                             }
                             summary.localPricesAt?.let { downloaded ->
                                 SecondaryText(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)))
                             }
                         }
-                        item {
+                        if (!state.localOnly) item {
                             SectionCard {
                                 PortfolioCurve(state, summary, fullReturn != null, hiddenAmount, formatValue)
                                 SegmentedControl(
@@ -246,7 +267,7 @@ internal fun PortfolioContent(
                                 )
                             }
                         }
-                        item { PortfolioMetrics(summary, formatValue) }
+                        item { PortfolioMetrics(summary, formatValue, state.localOnly) }
                         item { CompositionCard(summary, colors, state.groupSmallExposures, onGroupSmall, formatValue) }
                         val detail = state.summary?.detail
                         detail?.allocation?.takeIf { state.portfolio == null && it.rows.isNotEmpty() }?.let { allocation ->
@@ -254,7 +275,7 @@ internal fun PortfolioContent(
                         }
                         item {
                             SectionCard {
-                                PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport)
+                                PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport, onAddProduct.takeIf { state.localOnly })
                                 summary.productsByValue().forEach { product ->
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                     ProductRow(product, summary.currency, colors.product(product.id), state.portfolio != null, hiddenAmount, formatValue) {
@@ -278,7 +299,7 @@ internal fun PortfolioContent(
                             )
                         }
                         if (summary.warnings.isNotEmpty()) item {
-                            SectionCard(title = stringResource(R.string.cartera_warnings)) {
+                            SectionCard(title = stringResource(if (state.localOnly) R.string.local_warnings else R.string.cartera_warnings)) {
                                 if (hiddenAmount == null) {
                                     summary.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                                 } else {
@@ -363,13 +384,30 @@ private fun PortfolioTab(name: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PositionsHeader(count: Int, onImportTradeRepublic: () -> Unit, onImportNeverless: () -> Unit, onExport: () -> Unit) {
+private fun PositionsHeader(
+    count: Int,
+    onImportTradeRepublic: () -> Unit,
+    onImportNeverless: () -> Unit,
+    onExport: () -> Unit,
+    onAddProduct: (() -> Unit)?,
+) {
     var choosing by remember { mutableStateOf(false) }
+    if (onAddProduct != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.cartera_positions), Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+            )
+            RoundHeaderButton(onClick = onAddProduct) {
+                Icon(Icons.Filled.Add, stringResource(R.string.product_form_add))
+            }
+        }
+    }
     Row(
         Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(stringResource(R.string.cartera_positions), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
+            if (onAddProduct == null) Text(stringResource(R.string.cartera_positions), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp))
             SecondaryText(
                 if (count == 0) stringResource(R.string.cartera_no_products)
                 else pluralStringResource(R.plurals.cartera_products_by_value, count, count),
@@ -381,7 +419,7 @@ private fun PositionsHeader(count: Int, onImportTradeRepublic: () -> Unit, onImp
             }
             DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.import_tr_nav_title)) }, onClick = { choosing = false; onImportTradeRepublic() })
-                DropdownMenuItem({ Text(stringResource(R.string.neverless_title)) }, onClick = { choosing = false; onImportNeverless() })
+                if (onAddProduct == null) DropdownMenuItem({ Text(stringResource(R.string.neverless_title)) }, onClick = { choosing = false; onImportNeverless() })
             }
         }
         if (count > 0) RoundHeaderButton(onClick = onExport) {
@@ -535,11 +573,11 @@ private fun OtherExposure(group: ExposureGroup, investedMinor: Long, formatValue
 }
 
 @Composable
-private fun PortfolioMetrics(summary: PortfolioSummary, formatValue: (Long) -> String) {
+private fun PortfolioMetrics(summary: PortfolioSummary, formatValue: (Long) -> String, localOnly: Boolean) {
     val amountStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!localOnly) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SecondaryText(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
                 val irr = summary.total.irr
                 if (irr == null) Text(stringResource(R.string.cartera_not_available), style = amountStyle)

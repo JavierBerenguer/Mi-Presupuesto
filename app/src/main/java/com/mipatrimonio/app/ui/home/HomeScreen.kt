@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -124,6 +125,9 @@ internal fun HomeContent(
             message = stringResource(R.string.ini_welcome_empty),
             actionLabel = stringResource(R.string.ini_create_account),
             onAction = onOpenAccounts,
+            secondaryAction = {
+                if (s.localOnly) TextButton(onClick = onOpenPortfolio) { Text(stringResource(R.string.local_home_add)) }
+            },
         )
         return
     }
@@ -143,7 +147,7 @@ internal fun HomeContent(
         if (!automation.isEmpty) UndefinedAutomationCard(automation, onOpenAutomation)
         MonthCard(s, format, hiddenAmount)
         s.liquidityCushion?.let { LiquidityCushionCard(it, format, onOpenFund) }
-        s.investments?.let { InvestmentsCard(it, format, onOpenPortfolio) }
+        s.investments?.let { InvestmentsCard(it, format, onOpenPortfolio, s.localOnly) }
         Text(stringResource(R.string.ini_analysis), style = MaterialTheme.typography.titleLarge)
         ExpenseDistributionCard(s, categories, format)
         IncomeExpensesCard(s, format)
@@ -217,11 +221,13 @@ private fun SummaryCards(
         val investments = state.investments
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(
-                Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = if (investments == null) onOpenSync else onOpenPortfolio),
+                Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = if (investments == null && !state.localOnly) onOpenSync else onOpenPortfolio),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(stringResource(R.string.ini_investments), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (investments == null) {
+                if (investments == null && state.localOnly) {
+                    Text(stringResource(R.string.local_home_add), color = MaterialTheme.colorScheme.primary)
+                } else if (investments == null) {
                     Text(stringResource(R.string.ini_no_rumbo_data), style = MaterialTheme.typography.titleSmall)
                     Text(
                         stringResource(R.string.ini_open_sync),
@@ -315,7 +321,7 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else if (state.investments != null) Text(
-            stringResource(R.string.cartera_history_partial),
+            stringResource(if (state.localOnly) R.string.local_home_history else R.string.cartera_history_partial),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -441,12 +447,12 @@ private fun LiquidityCushionCard(cushion: LiquidityCushion, format: (Long) -> St
 }
 
 @Composable
-private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String, onOpenPortfolio: () -> Unit) {
+private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String, onOpenPortfolio: () -> Unit, localOnly: Boolean) {
     SectionCard(title = stringResource(R.string.ini_investments_summary)) {
         if (summary.returnRate == null) {
             LabeledAmount(stringResource(R.string.ini_return), stringResource(R.string.ini_not_available), MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LabeledAmount(
+        if (!localOnly) LabeledAmount(
             stringResource(if (summary.localPricesAt == null) R.string.ini_irr else R.string.ini_irr_desktop),
             summary.irr?.let(::variationPercent)
                 ?: stringResource(R.string.ini_not_available),
@@ -461,7 +467,7 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
                 }
             }
         }
-        Text(
+        if (!localOnly) Text(
             summary.localPricesAt?.let { downloaded ->
                 stringResource(R.string.ini_rumbo_updated_prices, formatDesktopTime(summary.generated), formatPortfolioPriceTime(downloaded))
             } ?: stringResource(R.string.ini_rumbo_updated, formatDesktopTime(summary.generated)),

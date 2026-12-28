@@ -2,6 +2,7 @@ package com.mipatrimonio.app.ui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +62,7 @@ internal class WealthViewModel(
         WealthState(
             summary = (result as? PortfolioSummaryResult.Success)?.summary,
             hidden = config.hideAmounts,
+            localOnly = config.localOnly,
             refreshing = busy,
             failed = failed,
         )
@@ -89,6 +91,7 @@ internal data class WealthState(
     val hidden: Boolean,
     val refreshing: Boolean,
     val failed: Boolean,
+    val localOnly: Boolean = false,
 )
 
 internal class WealthAmounts(val hidden: Boolean, private val placeholder: String) {
@@ -122,13 +125,22 @@ internal fun WealthContent(
 ) {
     val shown = state ?: run { LoadingBox(); return }
     val amounts = WealthAmounts(shown.hidden, stringResource(R.string.common_hidden_amount))
-    DesktopDataRefresh(shown.refreshing, onRefresh) {
+    DesktopDataRefresh(shown.refreshing, onRefresh, enabled = !shown.localOnly) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            DesktopDataHeader(title, shown.summary?.generated)
+            DesktopDataHeader(title, shown.summary?.generated?.takeUnless { shown.localOnly })
+            if (shown.localOnly) {
+                SectionCard {
+                    Text(stringResource(R.string.local_sections_desktop))
+                    Button(onClick = onConnect, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.local_sections_connect))
+                    }
+                }
+                return@Column
+            }
             if (shown.failed) WealthNote(stringResource(R.string.wealth_sync_failed))
             if (shown.summary == null) {
                 DesktopDataUnavailable(onConnect)
@@ -141,7 +153,16 @@ internal fun WealthContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DesktopDataRefresh(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+internal fun DesktopDataRefresh(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        Box(Modifier.fillMaxSize().statusBarsPadding()) { content() }
+        return
+    }
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = onRefresh,

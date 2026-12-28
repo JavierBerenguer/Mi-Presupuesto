@@ -80,6 +80,7 @@ data class PortfolioUiState(
     val portfolio: String? = null,
     val hideAmounts: Boolean = false,
     val groupSmallExposures: Boolean = false,
+    val localOnly: Boolean = false,
 ) {
     /** Lo que se enseña: la cartera elegida o, si no hay o ya no existe, el total. */
     val shown: PortfolioSummary? get() = summary?.portfolio(portfolio)
@@ -184,8 +185,7 @@ class PortfolioViewModel(
         val notificationRecords = values[6] as List<NotificationRecord>
         val preferences = values[7] as Settings
         val status = when {
-            values[0] == null -> PortfolioStatus.NO_SESSION
-            values[0] == false -> PortfolioStatus.NO_SESSION
+            !preferences.localOnly && values[0] != true -> PortfolioStatus.NO_SESSION
             parsed == null -> PortfolioStatus.NO_SUMMARY
             parsed is PortfolioSummaryResult.Error -> PortfolioStatus.ERROR
             else -> PortfolioStatus.READY
@@ -194,7 +194,8 @@ class PortfolioViewModel(
         val selectedPortfolio = local.portfolio?.takeIf { name -> summary?.portfolios.orEmpty().any { it.name == name } }
         val date = today()
         PortfolioUiState(
-            loading = values[0] == null, status = status,
+            loading = !preferences.localOnly && values[0] == null, status = status,
+            localOnly = preferences.localOnly,
             summary = summary,
             products = products.filter { it.tipo != "deuda" },
             movements = movements, accounts = accounts, syncing = local.syncing,
@@ -241,7 +242,10 @@ class PortfolioViewModel(
         syncing.value = true
         viewModelScope.launch {
             try {
-                try { gateway.synchronize(); actionError.value = null }
+                try {
+                    if (!settings.settings.first().localOnly) gateway.synchronize()
+                    actionError.value = null
+                }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { actionError.value = error.message ?: "No se pudo sincronizar" }
                 priceResult.value = try { gateway.refreshPrices() }

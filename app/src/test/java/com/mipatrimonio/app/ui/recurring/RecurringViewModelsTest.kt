@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.sync.LocalProduct
+import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
@@ -135,6 +137,21 @@ class RecurringViewModelsTest {
 
         assertEquals(futureStart, state.items.single().nextDate)
         assertEquals(listOf(futureStart), ledger.transactions.first().map { it.date })
+    }
+
+    @Test
+    fun `compra recurrente permite seleccionar el fondo local sin cuenta conectada`() = runTest {
+        val sync = SyncRepository(db, settings, ledger, { _, _ -> error("Sin red") }, clock = { 10L }, today = { today })
+        val id = sync.localInvestments.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
+        val vm = RecurringFormViewModel(
+            recurring, ledger, null, { today },
+            products = sync.productos,
+        )
+        vm.uiState.first { !it.isLoading && it.products.any { product -> product.id == id } }
+        vm.setKind(RecurringKind.COMPRA)
+        vm.setProduct(id)
+        val state = vm.uiState.first { it.isInvestment && it.values.productId == id }
+        assertEquals(id, state.products.single().id)
     }
 
     @Test

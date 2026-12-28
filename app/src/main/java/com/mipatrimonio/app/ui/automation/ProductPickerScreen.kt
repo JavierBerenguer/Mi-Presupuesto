@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
 
@@ -92,7 +93,9 @@ fun ProductPickerScreen(
             when {
                 products.isEmpty() -> Column {
                     if (noneLabel != null) ProductNoneRow(noneLabel, selectedId == null, onSelected)
-                    PickerMessage(stringResource(R.string.auto_purchase_no_products))
+                    PickerMessage(stringResource(
+                        if (LocalOnly.current) R.string.local_sections_no_products else R.string.auto_purchase_no_products,
+                    ))
                 }
                 matches.isEmpty() -> PickerMessage(stringResource(R.string.auto_no_products_found))
                 query.isNotBlank() -> ProductList(matches, selectedId, noneLabel, onSelected)

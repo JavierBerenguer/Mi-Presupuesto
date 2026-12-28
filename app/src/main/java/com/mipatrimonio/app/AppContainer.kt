@@ -206,7 +206,7 @@ class AppContainer(context: Context) {
         },
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {
         scope.launch {

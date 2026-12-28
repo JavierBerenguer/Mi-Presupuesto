@@ -1,0 +1,26 @@
+<resources>
+    <string name="product_form_add">Añadir producto</string>
+    <string name="product_form_edit">Editar producto</string>
+    <string name="product_form_query">ISIN, ticker o nombre</string>
+    <string name="product_form_search">Buscar</string>
+    <string name="product_form_searching">Buscando…</string>
+    <string name="product_form_no_results">No hay resultados. Prueba con otro nombre o código.</string>
+    <string name="product_form_offline">No se pudo conectar con los proveedores. Vuelve a buscar o añade el producto a mano.</string>
+    <string name="product_form_manual">¿No cotiza? Añádelo a mano</string>
+    <string name="product_form_name">Nombre</string>
+    <string name="product_form_short">Nombre corto (opcional)</string>
+    <string name="product_form_type">Tipo</string>
+    <string name="product_form_id">ISIN o ticker (opcional)</string>
+    <string name="product_form_broker">Bróker (opcional)</string>
+    <string name="product_form_class">Clase (opcional)</string>
+    <string name="product_form_source">Fuente del precio</string>
+    <string name="product_form_by_hand">A mano</string>
+    <string name="product_form_yahoo">Yahoo Finance</string>
+    <string name="product_form_morningstar">Morningstar</string>
+    <string name="product_form_coingecko">CoinGecko</string>
+    <string name="product_form_code">Código en %1$s</string>
+    <string name="product_form_currency">Divisa</string>
+    <string name="product_form_price">%1$s %2$s</string>
+    <string name="product_form_load_failed">No se pudo abrir el formulario. Vuelve a Inversiones e inténtalo de nuevo.</string>
+    <string name="product_form_save_failed">No se pudo guardar el producto. Vuelve a intentarlo.</string>
+</resources>

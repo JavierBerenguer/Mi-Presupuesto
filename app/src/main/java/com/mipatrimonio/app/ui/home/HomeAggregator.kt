@@ -103,6 +103,7 @@ data class HomeState(
     val returnsThisMonthMinor: Long = 0L,
     val displayedCashMinor: Long = netWorth.cashMinor,
     val roundUpPendingMinor: Long = 0L,
+    val localOnly: Boolean = false,
 )
 
 fun budgetRemaining(
@@ -141,6 +142,7 @@ fun buildHomeState(
     evolutionSeries: EvolutionSeries = EvolutionSeries.TOTAL,
     roundUpRecords: List<NotificationRecord> = emptyList(),
     roundUpStructures: List<NotificationStructure> = emptyList(),
+    localOnly: Boolean = false,
 ): HomeState {
     val balances = accounts.map { account ->
         AccountBalance(
@@ -190,7 +192,7 @@ fun buildHomeState(
         statisticsTransactions, baseCurrency, StatsCalculator.monthRange(thisMonth), today, categories,
     )
     val investments = portfolioSummary?.toInvestmentSummary()
-    val investmentHistory = portfolioSummary?.history
+    val investmentHistory = portfolioSummary?.history.takeUnless { localOnly }
     val selectedSeries = if (investmentHistory == null && evolutionSeries == EvolutionSeries.INVESTMENT) {
         EvolutionSeries.TOTAL
     } else {
@@ -236,6 +238,7 @@ fun buildHomeState(
             statisticsTransactions, categories, baseCurrency, period.range(today, firstActivity), today,
         ),
         hideAmounts = hideAmounts,
+        localOnly = localOnly,
         spentIncomePercent = percentage(monthTotals.expenseMinor, monthTotals.incomeMinor),
         displayedNetWorthMinor = Math.addExact(displayedCash, investments?.valueMinor ?: 0L),
         displayedVariationMinor = if (displayedSeries.size < 2) 0L else

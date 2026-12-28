@@ -427,7 +427,7 @@ private fun RestoreConfirmationDialog(summary: BackupSummary, onDismiss: () -> U
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.backup_confirm_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.backup_copy_date, formatBackupDate(summary.createdAt)))
                 BackupCounts(summary)
                 Text(
@@ -454,6 +454,9 @@ private fun BackupCounts(summary: BackupSummary) {
         "recurring_rule" to R.string.backup_count_recurring,
         "notification_authorization" to R.string.backup_count_authorizations,
         "pending_proposal" to R.string.backup_count_proposals,
+        "investment_product" to R.string.backup_count_products,
+        "investment_movement" to R.string.backup_count_operations,
+        "investment_valuation" to R.string.backup_count_valuations,
     )
     summary.counts.forEach { (table, count) ->
         labels[table]?.let { Text(stringResource(R.string.backup_count_line, stringResource(it), count)) }

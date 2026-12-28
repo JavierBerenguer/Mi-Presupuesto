@@ -40,6 +40,7 @@ data class Settings(
     val syncAccountShareSupported: Boolean = false,
     /** Puerta de T-139: apagada por defecto, ni se envían ni se reciben apuntes, transferencias, categorías y presupuestos. */
     val syncLedgerEnabled: Boolean = false,
+    val pricesNoticeSeen: Boolean = false,
 ) {
     /** El correo se guarda al iniciar sesión en Sincronización y se borra al cerrarla. */
     val localOnly: Boolean get() = syncProfileId == null && syncEmail == null
@@ -56,6 +57,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val baseCurrencyKey = stringPreferencesKey("base_currency")
     private val darkModeKey = booleanPreferencesKey("dark_mode")
     private val hideAmountsKey = booleanPreferencesKey("hide_amounts")
+    private val pricesNoticeSeenKey = booleanPreferencesKey("prices_notice_seen")
     private val groupSmallExposuresKey = booleanPreferencesKey("group_small_exposures")
     private val includeAccountsKey = booleanPreferencesKey("net_worth_include_accounts")
     private val movementsIncludedAccountIdsKey = stringSetPreferencesKey("movements_included_account_ids")
@@ -80,6 +82,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             baseCurrency = p[baseCurrencyKey] ?: Currencies.EUR,
             darkMode = p[darkModeKey] ?: true,
             hideAmounts = p[hideAmountsKey] ?: false,
+            pricesNoticeSeen = p[pricesNoticeSeenKey] ?: false,
             groupSmallExposures = p[groupSmallExposuresKey] ?: false,
             netWorthIncludeAccounts = p[includeAccountsKey] ?: true,
             movementsIncludedAccountIds = p[movementsIncludedAccountIdsKey].orEmpty(),
@@ -110,6 +113,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setHideAmounts(enabled: Boolean) {
         store.edit { it[hideAmountsKey] = enabled }
+    }
+
+    suspend fun markPricesNoticeSeen() {
+        store.edit { it[pricesNoticeSeenKey] = true }
     }
 
     suspend fun setGroupSmallExposures(enabled: Boolean) {

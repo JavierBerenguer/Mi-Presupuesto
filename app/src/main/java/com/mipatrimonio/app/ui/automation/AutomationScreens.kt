@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
 import com.mipatrimonio.app.MainActivity
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.data.repository.MerchantUsingStructureDefaults
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.model.Category
@@ -291,7 +292,11 @@ private fun PendingCard(
             if (record.status == NotificationRecordStatus.PENDIENTE_CUENTA ||
                 record.status == NotificationRecordStatus.PENDIENTE_SINCRONIZACION
             ) {
-                Text(stringResource(if (record.status == NotificationRecordStatus.PENDIENTE_CUENTA) R.string.auto_account_needed else R.string.auto_sync_needed))
+                Text(stringResource(when {
+                    record.status == NotificationRecordStatus.PENDIENTE_CUENTA -> R.string.auto_account_needed
+                    LocalOnly.current -> R.string.auto_purchase_choose_product
+                    else -> R.string.auto_sync_needed
+                }))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onOpenNotificationSettings) { Text(stringResource(R.string.aj_bank_notifications)) }
                     TextButton(onClick = { onDiscard(record.id) }) { Text(stringResource(R.string.notif_discard)) }
@@ -610,10 +615,10 @@ private fun ProductField(
 
 @Composable
 private fun PurchaseAvailabilityText(value: PurchaseAvailability) {
-    if (value == PurchaseAvailability.AVAILABLE) return
+    if (value == PurchaseAvailability.AVAILABLE || (value == PurchaseAvailability.NO_SESSION && LocalOnly.current)) return
     ErrorText(stringResource(when (value) {
         PurchaseAvailability.NO_SESSION -> R.string.auto_purchase_no_session
-        PurchaseAvailability.NO_PRODUCTS -> R.string.auto_purchase_no_products
+        PurchaseAvailability.NO_PRODUCTS -> if (LocalOnly.current) R.string.local_sections_no_products else R.string.auto_purchase_no_products
         PurchaseAvailability.PRODUCT_REQUIRED -> R.string.auto_purchase_choose_product
         PurchaseAvailability.AVAILABLE -> R.string.auto_purchase_choose_product
     }))

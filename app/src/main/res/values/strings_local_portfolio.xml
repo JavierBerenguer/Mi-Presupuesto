@@ -1,0 +1,13 @@
+<resources>
+    <string name="local_portfolio_empty">Añade tu primera inversión. Se guarda solo en este móvil.</string>
+    <string name="local_refresh_prices">Actualizar precios</string>
+    <string name="local_warnings">Avisos</string>
+    <string name="local_home_add">Añade tus inversiones</string>
+    <string name="local_home_history">La evolución no incluye todavía las inversiones.</string>
+    <string name="local_prices_notice">Para actualizar los precios, la app envía a estos proveedores el código de tus productos y lo que escribas en el buscador. Nunca envía importes ni operaciones.</string>
+    <string name="local_prices_ok">Entendido</string>
+    <string name="local_prov_intro">Elige de dónde se descargan los precios de tus inversiones.</string>
+    <string name="local_prov_remove_text">Se borrará la clave de este móvil. Podrás volver a ponerla cuando quieras.</string>
+    <string name="local_prov_key_note">La app comprueba la clave antes de guardarla. No se incluye en las copias.</string>
+    <string name="local_provider_error">No se ha podido guardar el cambio. Vuelve a intentarlo.</string>
+</resources>

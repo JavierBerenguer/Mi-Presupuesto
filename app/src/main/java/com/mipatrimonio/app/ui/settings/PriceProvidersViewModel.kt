@@ -2,6 +2,7 @@ package com.mipatrimonio.app.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.prices.DataProvider
 import com.mipatrimonio.app.data.prices.PriceProviderRepository
 import com.mipatrimonio.app.data.prices.ProviderError
@@ -45,7 +46,16 @@ internal fun buildPriceProvidersState(data: ProvidersState, screen: ProviderScre
     )
 }
 
-class PriceProvidersViewModel(private val repository: PriceProviderRepository) : ViewModel() {
+class PriceProvidersViewModel(
+    private val repository: PriceProviderRepository,
+    private val settings: SettingsRepository,
+) : ViewModel() {
+    val preferences = settings.settings
+
+    fun acknowledgeNotice() {
+        viewModelScope.launch { settings.markPricesNoticeSeen() }
+    }
+
     private val screen = MutableStateFlow(ProviderScreenState())
     val uiState: StateFlow<PriceProvidersUiState> = combine(repository.state, screen, ::buildPriceProvidersState)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PriceProvidersUiState())

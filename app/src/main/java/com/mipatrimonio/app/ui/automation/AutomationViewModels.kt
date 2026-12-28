@@ -244,7 +244,7 @@ class TeachStructureViewModel(
     }
 
     init {
-        viewModelScope.launch { hasSyncSession.value = runCatching { sync?.hasSession() == true }.getOrDefault(false) }
+        viewModelScope.launch { hasSyncSession.value = runCatching { sync?.canRecordInvestments() == true }.getOrDefault(false) }
     }
 
     private val editorWithSession = combine(editor, hasSyncSession) { edit, session -> edit to session }
@@ -404,7 +404,7 @@ class ConfigureRuleViewModel(
         source to products
     }
     init {
-        viewModelScope.launch { hasSyncSession.value = runCatching { sync?.hasSession() == true }.getOrDefault(false) }
+        viewModelScope.launch { hasSyncSession.value = runCatching { sync?.canRecordInvestments() == true }.getOrDefault(false) }
     }
     private val valuesWithSession = combine(values, hasSyncSession) { current, session -> current to session }
     val uiState: StateFlow<ConfigureRuleUiState> = combine(

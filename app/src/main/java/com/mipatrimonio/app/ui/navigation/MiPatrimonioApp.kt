@@ -21,6 +21,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mipatrimonio.app.ui.common.LocalOnly
+import com.mipatrimonio.app.ui.portfolio.ProductFormScreen
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -156,12 +160,15 @@ fun MiPatrimonioApp(
                 }
             },
         ) { padding ->
-            AppNavHost(
-                navController = navController,
-                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-                automationPermissionRequested = automationPermissionRequested,
-                onAutomationPermissionRequested = { automationPermissionRequested = true },
-            )
+            val config by menuSyncViewModel.preferences.collectAsStateWithLifecycle(initialValue = null)
+            CompositionLocalProvider(LocalOnly provides (config?.localOnly == true)) {
+                AppNavHost(
+                    navController = navController,
+                    modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+                    automationPermissionRequested = automationPermissionRequested,
+                    onAutomationPermissionRequested = { automationPermissionRequested = true },
+                )
+            }
         }
     }
 }
@@ -210,7 +217,9 @@ private fun titleFor(route: String): Int = when {
     route == Rutas.IMPORTAR_NEVERLESS -> R.string.neverless_title
     route == Rutas.RECURRENTE -> R.string.recurring_edit
     route == Rutas.SINCRONIZACION -> R.string.sync_title
-    route == Rutas.PRODUCTO_CARTERA -> R.string.cartera_products
+    route == Rutas.NUEVO_PRODUCTO -> R.string.product_form_add
+    route == Rutas.EDITAR_PRODUCTO -> R.string.product_form_edit
+    route == Rutas.REGISTRAR_PRODUCTO || route == Rutas.PRODUCTO_CARTERA -> R.string.cartera_products
     else -> R.string.app_name
 }
 
@@ -269,6 +278,7 @@ private fun AppNavHost(
                 onOpenProduct = { navController.navigate(Rutas.productoCartera(it)) },
                 onImportTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) },
                 onImportNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) },
+                onAddProduct = { navController.navigate(Rutas.NUEVO_PRODUCTO) },
             )
         }
         composable(Destino.Operaciones.ruta) {
@@ -384,8 +394,31 @@ private fun AppNavHost(
             )
         }
         composable(Rutas.SINCRONIZACION) { SyncScreen() }
-        composable(Rutas.PRODUCTO_CARTERA, idArg) { entry ->
-            ProductDetailScreen(entry.arguments?.getString("id").orEmpty())
+        fun openRegistration(id: String, action: String) {
+            navController.navigate("cartera/registrar/$id/$action") {
+                popUpTo(Rutas.NUEVO_PRODUCTO) { inclusive = true }
+            }
+        }
+        fun editProduct(id: String) = navController.navigate("cartera/editar/$id")
+        listOf(Rutas.NUEVO_PRODUCTO, Rutas.EDITAR_PRODUCTO).forEach { route ->
+            composable(route, if (route == Rutas.EDITAR_PRODUCTO) idArg else emptyList()) { entry ->
+                ProductFormScreen(
+                    productId = idOf(entry), onBack = { navController.popBackStack() },
+                    onOperation = { openRegistration(it, "operacion") },
+                    onValuation = { openRegistration(it, "valor") },
+                )
+            }
+        }
+        val registrationArgs = idArg + navArgument("accion") { type = NavType.StringType }
+        listOf(Rutas.PRODUCTO_CARTERA to idArg, Rutas.REGISTRAR_PRODUCTO to registrationArgs).forEach { (route, args) ->
+            composable(route, args) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                val action = entry.arguments?.getString("accion")
+                ProductDetailScreen(
+                    id, onEditProduct = { editProduct(id) }, onDeleted = { navController.leaveLegacyPanel() },
+                    openValuation = action == "valor", openMovement = action == "operacion",
+                )
+            }
         }
     }
 }

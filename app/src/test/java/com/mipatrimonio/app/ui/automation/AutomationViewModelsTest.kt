@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.sync.LocalProduct
+import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
 import com.mipatrimonio.app.domain.model.Account
@@ -169,6 +171,21 @@ class AutomationViewModelsTest {
     @Test fun `destino alterna campos de apunte y producto`() {
         assertEquals(AutomationVisibleFields(entryFields = true, productField = false), automationVisibleFields(NotificationTarget.APUNTE))
         assertEquals(AutomationVisibleFields(entryFields = false, productField = true), automationVisibleFields(NotificationTarget.COMPRA))
+    }
+
+    @Test fun `compra local permite elegir el producto en cuanto se crea sin iniciar sesion`() = runTest {
+        authorize()
+        val record = ingest("Formato uno 1 EUR", 1_000)
+        val sync = SyncRepository(db, settingsRule.repository, ledger, { _, _ -> error("Sin red") }, clock = { 20_000L })
+        val vm = TeachStructureViewModel(record, notifications, ledger, sync)
+        vm.setTarget(NotificationTarget.COMPRA)
+        vm.uiState.first { !it.isLoading && it.purchaseAvailability == PurchaseAvailability.NO_PRODUCTS }
+
+        val id = sync.localInvestments.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
+        vm.uiState.first { it.purchaseAvailability == PurchaseAvailability.PRODUCT_REQUIRED }
+        vm.setRuleValues(NotificationRuleValues(productId = id))
+        val state = vm.uiState.first { it.purchaseAvailability == PurchaseAvailability.AVAILABLE }
+        assertEquals(id, state.products.single().id)
     }
 
     @Test fun `compra exige sesion producto valido y filtra tipos no invertibles`() {

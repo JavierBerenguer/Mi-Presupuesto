@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.movements.CategoryPickerField
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.RecurringKind
@@ -212,9 +213,12 @@ private fun RecurringFormContent(state: RecurringFormUiState, viewModel: Recurri
         }
         item { AmountField(stringResource(R.string.recurring_amount), values.amount, viewModel::setAmount) }
         if (state.isInvestment) item {
-            DropdownField(
+            val products = state.products.filter { it.deletedAt == null }
+            if (LocalOnly.current && products.isEmpty()) {
+                Text(stringResource(R.string.local_sections_no_products))
+            } else DropdownField(
                 stringResource(R.string.recurring_product),
-                state.products.filter { it.deletedAt == null },
+                products,
                 state.products.find { it.id == values.productId },
                 { it.corto ?: it.nombre },
                 { viewModel.setProduct(it?.id) },

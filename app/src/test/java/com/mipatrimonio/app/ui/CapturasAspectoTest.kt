@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.performTextReplacement
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.db.SyncValoracionEntity
+import com.mipatrimonio.app.data.sync.LocalProduct
+import com.mipatrimonio.app.ui.portfolio.ProductDetailContent
+import com.mipatrimonio.app.ui.portfolio.ProductFormContent
+import com.mipatrimonio.app.ui.portfolio.ProductFormState
 import com.mipatrimonio.app.data.sync.SyncRepository
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
@@ -913,8 +918,10 @@ class CapturasAspectoTest {
         withInvestments: Boolean = true,
         automation: UndefinedAutomation = UndefinedAutomation(),
         menu: Boolean = false,
+        localOnly: Boolean = false,
     ) {
         val state = buildHomeState(
+            localOnly = localOnly,
             baseCurrency = "EUR",
             accounts = listOf(Account("a", "Cuenta corriente", AccountType.CORRIENTE, "EUR", 1_133_640L, false, 0L)),
             transactions = listOf(
@@ -934,6 +941,49 @@ class CapturasAspectoTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun inversionesLocalesVacias() = capturePortfolio(
+        "Inversiones_local_vacia", localOnly = true, withInvestments = false, fontScale = 1.3f,
+    ) {
+        compose.onNodeWithText("Añadir producto").assertExists()
+        compose.onNodeWithText("Conectar con la versión web").assertExists()
+        compose.onNodeWithText("Registrar operación").assertDoesNotExist()
+    }
+
+    @Test fun inversionesLocales() = capturePortfolio("Inversiones_local", localOnly = true)
+
+    @Test fun inversionesLocalesOcultas() = capturePortfolio(
+        "Inversiones_local_oculta", localOnly = true, hidden = true, fontScale = 1.3f,
+    ) {
+        assertTrue(compose.onAllNodesWithText("€", substring = true).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("TIR", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Resumen del ordenador", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun inicioLocal() = captureHome("Inicio_local", localOnly = true)
+
+    @Test fun inicioLocalSinProductos() = captureHome("Inicio_local_vacio", localOnly = true, withInvestments = false)
+
+    @Test fun formularioLocal() = capture("Producto_local", true, 1.3f, null, title = R.string.product_form_add) {
+        ProductFormContent(ProductFormState(product = LocalProduct("Piso en alquiler", "inmueble")))
+    }
+
+    @Test fun fichaManual() = capture("Ficha_local", true, 1f, null, title = R.string.cartera_products) {
+        val state = PortfolioUiState(
+            loading = false, status = PortfolioStatus.READY, localOnly = true, summary = summary(false),
+            products = listOf(localProperty),
+        )
+        ProductDetailContent("p3", state, listOf(
+            SyncValoracionEntity("v2", "local", "p3", "2026-12-01", 579_750L, 590_000L),
+            SyncValoracionEntity("v1", "local", "p3", "2026-11-01", 575_000L, 590_000L),
+        ))
+    }
+
+    private val localProperty = SyncProductoEntity(
+        "p3", "local", "Piso en alquiler", null, "inmueble", "EUR", null, null, "2026-01-01T00:00:00Z", fuente = "manual",
+    )
+
     private fun capturePortfolio(
         name: String,
         dark: Boolean = true,
@@ -942,6 +992,7 @@ class CapturasAspectoTest {
         withInvestments: Boolean = true,
         portfolio: String? = null,
         pendingOperations: Int = 0,
+        localOnly: Boolean = false,
         exposure: Boolean = false,
         countries: Int = 0,
         hidden: Boolean = false,
@@ -951,7 +1002,9 @@ class CapturasAspectoTest {
         onExport: () -> Unit = {},
         before: () -> Unit = {},
     ) {
-        val summary = if (withInvestments) {
+        val summary = if (withInvestments && localOnly) {
+            summary(loss).copy(history = null, localPricesAt = java.time.Instant.parse("2026-12-15T12:00:00Z"))
+        } else if (withInvestments) {
             val whole = summary(loss).withPortfolios().copy(pendingOperations = pendingOperations)
             if (exposure) whole.withExposure(countries) else whole
         } else null
@@ -967,6 +1020,8 @@ class CapturasAspectoTest {
                 portfolio = selection.value,
                 hideAmounts = hidden,
                 groupSmallExposures = groupSmall.value,
+                localOnly = localOnly,
+                products = if (localOnly && summary != null) listOf(localProperty) else emptyList(),
             ).let {
                 it.copy(
                     evolution = buildPortfolioEvolution(it.shown?.history, period.value, today),
