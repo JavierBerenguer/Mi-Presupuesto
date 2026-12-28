@@ -1,7 +1,9 @@
 package com.mipatrimonio.app.data.db
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import androidx.room.Relation
 
 @Entity(tableName = "sync_perfil")
 data class SyncPerfilEntity(@PrimaryKey val id: String, val nombre: String, val orden: Int, val deletedAt: String?, val updatedAt: String)
@@ -11,6 +13,7 @@ data class SyncProductoEntity(
     @PrimaryKey val id: String, val perfilId: String, val nombre: String, val corto: String?,
     val tipo: String, val moneda: String, val identificador: String?, val deletedAt: String?,
     val updatedAt: String, val fuente: String? = null,
+    val clase: String? = null, val entidad: String? = null,
 )
 
 @Entity(tableName = "sync_movimiento")
@@ -20,10 +23,35 @@ data class SyncMovimientoEntity(
     val cuentaId: String?, val origen: String, val nota: String?, val deletedAt: String?, val updatedAt: String,
     val destinoId: String? = null, val unidadesDestino: String? = null,
     val retencionMinor: Long? = null,
+    /** Hora en que la nube recibió la operación por primera vez; nula si aún no ha salido del móvil. */
+    val creadoAt: String? = null,
 )
 
 @Entity(tableName = "sync_resumen")
 data class SyncResumenEntity(@PrimaryKey val perfilId: String, val datosJson: String, val generadoAt: String, val updatedAt: String)
+
+@Entity(tableName = "sync_movimiento_base", primaryKeys = ["perfilId", "id"])
+data class SyncMovimientoBaseEntity(@Embedded val movimiento: SyncMovimientoEntity)
+
+/** Versión que ya estuvo en la nube y después cambió: el próximo resumen puede haberse calculado con ella. */
+@Entity(tableName = "sync_movimiento_anterior", primaryKeys = ["id", "updatedAt"])
+data class SyncMovimientoAnteriorEntity(@Embedded val movimiento: SyncMovimientoEntity)
+
+data class MovementBase(
+    val perfilId: String,
+    val generadoAt: String,
+    @Relation(parentColumn = "perfilId", entityColumn = "perfilId", entity = SyncMovimientoBaseEntity::class)
+    val movimientos: List<SyncMovimientoEntity>,
+)
+
+/** Fecha de un valor anotado a mano en la web. No se guarda el importe: llega con el resumen que se calcula después. */
+@Entity(tableName = "sync_valoracion")
+data class SyncValoracionEntity(@PrimaryKey val id: String, val perfilId: String, val productoId: String, val fecha: String)
+
+data class LastValuation(val productoId: String, val fecha: String)
+
+@Entity(tableName = "sync_cierre", primaryKeys = ["productoId", "fecha"])
+data class SyncCierreEntity(val productoId: String, val fecha: String, val precioEur: String)
 
 @Entity(tableName = "sync_precio")
 data class SyncPrecioEntity(

@@ -578,6 +578,7 @@ class CapturasAspectoTest {
     @Test
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
     fun inversionesOscuro() = capturePortfolio("Inversiones_oscuro") {
+        compose.onAllNodes(hasText("La app incluye", substring = true)).assertCountEquals(0)
         val total = summary(loss = false).total
         compose.onNodeWithText(MoneyMath.format(total.valueMinor, "EUR")).assertExists()
         selectReturnCurve()
@@ -677,6 +678,18 @@ class CapturasAspectoTest {
     }
 
     @Test fun inversionesSinDatos() = capturePortfolio("Inversiones_sin_datos", withInvestments = false)
+
+    @Test fun inversionesUnaOperacion() = capturePortfolio("Inversiones_una_operacion", pendingOperations = 1) {
+        compose.onNodeWithText("La app incluye 1 operación posterior.").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h2300dp-mdpi")
+    fun inversionesOperacionesLetraGrande() = capturePortfolio(
+        "Inversiones_operaciones_letra_grande", fontScale = 1.3f, pendingOperations = 12,
+    ) {
+        compose.onNodeWithText("La app incluye 12 operaciones posteriores.").assertExists()
+    }
 
     @Test
     @Config(qualifiers = "w390dp-h2300dp-mdpi")
@@ -928,6 +941,7 @@ class CapturasAspectoTest {
         loss: Boolean = false,
         withInvestments: Boolean = true,
         portfolio: String? = null,
+        pendingOperations: Int = 0,
         exposure: Boolean = false,
         countries: Int = 0,
         hidden: Boolean = false,
@@ -937,7 +951,10 @@ class CapturasAspectoTest {
         onExport: () -> Unit = {},
         before: () -> Unit = {},
     ) {
-        val summary = if (withInvestments) summary(loss).withPortfolios().let { if (exposure) it.withExposure(countries) else it } else null
+        val summary = if (withInvestments) {
+            val whole = summary(loss).withPortfolios().copy(pendingOperations = pendingOperations)
+            if (exposure) whole.withExposure(countries) else whole
+        } else null
         val selection = mutableStateOf(portfolio)
         val period = mutableStateOf(PortfolioPeriod.ANIO)
         val groupSmall = mutableStateOf(false)

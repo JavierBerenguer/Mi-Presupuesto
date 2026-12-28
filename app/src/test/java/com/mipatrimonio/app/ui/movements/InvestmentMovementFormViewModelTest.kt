@@ -81,6 +81,7 @@ class InvestmentMovementFormViewModelTest {
         viewModel.setType(InvestmentMovementType.SALE)
         viewModel.setProduct("p")
         viewModel.setDate(date)
+        viewModel.uiState.first { it.values.type == InvestmentMovementType.SALE && it.availableUnits.signum() > 0 }
         viewModel.useAllUnits()
         assertEquals("5.25", viewModel.uiState.first { it.values.units.isNotBlank() }.values.units)
     }
@@ -99,6 +100,7 @@ class InvestmentMovementFormViewModelTest {
         val viewModel = viewModel(requireAccount = false)
         fillDividend(viewModel)
         viewModel.setWithholding("2,50")
+        viewModel.uiState.first { it.values.withholding == "2,50" }
 
         viewModel.save()
         viewModel.completed.first()
@@ -124,10 +126,12 @@ class InvestmentMovementFormViewModelTest {
         sync, ledger, requireAccount = requireAccount, today = { date },
     ).also { it.uiState.first { state -> !state.loading } }
 
-    private fun fillDividend(viewModel: InvestmentMovementFormViewModel) {
+    private suspend fun fillDividend(viewModel: InvestmentMovementFormViewModel) {
         viewModel.setType(InvestmentMovementType.DIVIDEND)
         viewModel.setProduct("p")
         viewModel.setDate(date)
         viewModel.setAmount("10")
+        // Guardar lee el estado de la pantalla: hay que esperar a que recoja lo escrito.
+        viewModel.uiState.first { it.product != null && it.values.amount == "10" }
     }
 }

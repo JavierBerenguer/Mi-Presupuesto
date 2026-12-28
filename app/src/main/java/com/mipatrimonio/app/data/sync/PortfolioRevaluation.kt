@@ -63,9 +63,10 @@ fun revaluePortfolio(
     val latest = updates.maxOf { it.price.downloadedAt }
     val day = latest.atZone(zone).toLocalDate()
     val history = summary.history?.let { points ->
-        points.filter { it.date.isBefore(day) } + PortfolioHistoryPoint(day, totalValue)
+        val lastDay = if (summary.pendingOperations == 0) day else maxOf(day, points.lastOrNull()?.date ?: day)
+        points.filter { it.date.isBefore(lastDay) } + PortfolioHistoryPoint(lastDay, totalValue)
     }
-    return summary.copy(
+    val result = summary.copy(
         total = summary.total.copy(
             valueMinor = totalValue, gainMinor = totalGain,
             returnRate = if (summary.total.contributedMinor > 0) rate(totalGain, summary.total.contributedMinor) else summary.total.returnRate,
@@ -78,6 +79,7 @@ fun revaluePortfolio(
         portfolios = summary.portfolios.map { it.copy(summary = revaluePortfolio(it.summary, prices, products, zone)) },
         history = history, localPricesAt = latest, localMarketDates = updates.associate { it.product.id to it.price.marketDate },
     )
+    return result.balanceBrokers(updates.associate { it.product.id to it.className })
 }
 
 private data class ProductUpdate(val product: PortfolioProduct, val delta: Long, val className: String, val price: AcceptedPrice)

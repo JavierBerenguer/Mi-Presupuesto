@@ -2,6 +2,8 @@ package com.mipatrimonio.app.ui.portfolio
 
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.domain.usecase.NetWorthPoint
+import com.mipatrimonio.app.ui.home.EvolutionSeries
+import com.mipatrimonio.app.ui.home.buildEvolutionSeries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,6 +11,23 @@ import java.time.LocalDate
 
 class PortfolioEvolutionTest {
     private val today = LocalDate.of(2026, 12, 23)
+
+    @Test
+    fun `la compra se refleja desde el cargo y el patrimonio solo pierde la comision hasta actualizar el precio`() {
+        val history = listOf(
+            PortfolioHistoryPoint(today.minusDays(3), 100_00L),
+            PortfolioHistoryPoint(today.minusDays(2), 149_00L),
+            PortfolioHistoryPoint(today, 152_00L),
+        )
+        val liquidity = (3L downTo 0L).map { days ->
+            NetWorthPoint(today.minusDays(days), if (days == 3L) 200_00L else 150_00L)
+        }
+        val portfolio = buildPortfolioEvolution(history, PortfolioPeriod.TODO, today)
+        assertEquals(listOf(100_00L, 149_00L, 149_00L, 152_00L), portfolio.map { it.totalMinor })
+        assertEquals(portfolio, buildEvolutionSeries(liquidity, history, EvolutionSeries.INVESTMENT))
+        val netWorth = buildEvolutionSeries(liquidity, history, EvolutionSeries.TOTAL)
+        assertEquals(listOf(300_00L, 299_00L, 299_00L, 302_00L), netWorth.map { it.totalMinor })
+    }
 
     @Test
     fun `cada periodo empieza el mismo dia que en la web`() {

@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.db
 
 /** Nombres de las tablas del libro y prefijos de las claves que se guardan en `sync_cursor`: el único sitio donde se escriben. */
 object LedgerNames {
+    const val BASE = "base:"
     /** Marca de envío: `env:<tabla>:<id local>` → huella de lo último aceptado por el servidor. */
     const val MARK = "env:"
     /** Fila recibida que espera a algo de lo que depende: `wait:<tabla>:<id remoto>`. El cursor ya la pasó. */

@@ -2,8 +2,25 @@ package com.mipatrimonio.app.data.db
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import kotlinx.coroutines.flow.Flow
+
+private fun instant(value: String) = try {
+    OffsetDateTime.parse(value.trim().replace(' ', 'T')).toInstant()
+} catch (_: DateTimeParseException) {
+    null
+}
+
+private const val CLOCK_MARGIN_SECONDS = 2L
+
+data class SummaryTimes(val generadoAt: String, val updatedAt: String)
+
+/** La web publica la hora sin decimales. Nada posterior a la llegada del resumen a la nube puede estar dentro. */
+private fun SummaryTimes.cutoff() = instant(generadoAt)?.plusSeconds(CLOCK_MARGIN_SECONDS)
+    ?.let { listOfNotNull(it, instant(updatedAt)).min() }
 
 @Dao
 interface SyncDao {
@@ -11,6 +28,114 @@ interface SyncDao {
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY nombre") fun observeProductos(perfilId: String): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
     @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId") fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
+    @Query("SELECT perfilId FROM sync_resumen") suspend fun summaryProfiles(): List<String>
+    @Query("SELECT generadoAt, updatedAt FROM sync_resumen WHERE perfilId = :perfilId") suspend fun summaryTimes(perfilId: String): SummaryTimes?
+
+    // El cursor conserva la fecha incluso para una base sin movimientos.
+    @Transaction
+    @Query("SELECT :perfilId AS perfilId, ultimoUpdatedAt AS generadoAt FROM sync_cursor WHERE tabla = '" + LedgerNames.BASE + "' || :perfilId")
+    fun observeBase(perfilId: String): Flow<MovementBase?>
+
+    @Query("SELECT * FROM sync_movimiento_base WHERE perfilId = :perfilId")
+    suspend fun baseMovimientos(perfilId: String): List<SyncMovimientoEntity>
+    @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId")
+    suspend fun movimientosOf(perfilId: String): List<SyncMovimientoEntity>
+    @Query("SELECT filaId FROM sync_outbox WHERE tabla = 'movimientos'")
+    suspend fun pendingMovementIds(): List<String>
+    @Upsert suspend fun upsertBase(values: List<SyncMovimientoBaseEntity>)
+    @Query("DELETE FROM sync_movimiento_base WHERE perfilId IN (:ids)") suspend fun deleteBaseRows(ids: List<String>)
+    @Query("DELETE FROM sync_movimiento_base") suspend fun clearBaseRows()
+    @Query("SELECT * FROM sync_movimiento_anterior WHERE perfilId = :perfilId")
+    suspend fun previousVersions(perfilId: String): List<SyncMovimientoEntity>
+    @Upsert suspend fun upsertPreviousVersions(values: List<SyncMovimientoAnteriorEntity>)
+    @Query("DELETE FROM sync_movimiento_anterior WHERE perfilId IN (:ids)") suspend fun deletePreviousVersions(ids: List<String>)
+    @Query("DELETE FROM sync_movimiento_anterior WHERE id = :id AND updatedAt = :at") suspend fun deletePreviousVersion(id: String, at: String)
+    @Query("DELETE FROM sync_movimiento_anterior") suspend fun clearPreviousVersions()
+    @Query("UPDATE sync_movimiento SET updatedAt = :at, creadoAt = COALESCE(creadoAt, :at) WHERE id = :id") suspend fun stampMovement(id: String, at: String)
+
+    suspend fun keepVersion(value: SyncMovimientoEntity) = upsertPreviousVersions(listOf(SyncMovimientoAnteriorEntity(value)))
+
+    /** Sustituye la operación y conserva la versión anterior si la nube ya la tenía. */
+    @Transaction
+    suspend fun replaceMovimiento(value: SyncMovimientoEntity) {
+        val old = movimiento(value.id)
+        val changed = old != null && if (old.deletedAt != null) old.updatedAt != value.updatedAt
+            else old.copy(updatedAt = value.updatedAt, creadoAt = value.creadoAt) != value
+        if (old != null && changed && pendingCount("movimientos", value.id) == 0) {
+            keepVersion(old)
+        }
+        upsertMovimiento(value)
+    }
+
+    /** La hora de una operación enviada es la de su llegada a la nube, no la de cuando se anotó sin conexión. */
+    @Transaction
+    suspend fun movementSent(outboxId: Long, id: String, at: String) {
+        deleteOutbox(outboxId)
+        if (pendingCount("movimientos", id) > 0) return
+        // Un resumen que ya está en el móvil no puede contar lo que se envía ahora, aunque el reloj del móvil vaya atrasado.
+        val received = movimiento(id)?.let { summaryTimes(it.perfilId) }?.cutoff()?.plusSeconds(1)
+        stampMovement(id, listOfNotNull(instant(at), received).maxOrNull()?.toString() ?: at)
+    }
+    @Query("DELETE FROM sync_cursor WHERE tabla GLOB '" + LedgerNames.BASE + "*'") suspend fun clearBaseMarkers()
+    @Query("DELETE FROM sync_cursor WHERE tabla NOT GLOB '" + LedgerNames.BASE + "*'") suspend fun clearSyncCursors()
+
+    @Transaction
+    suspend fun clearBases() {
+        clearBaseRows()
+        clearPreviousVersions()
+        clearBaseMarkers()
+    }
+
+    @Transaction
+    suspend fun deleteBasesOf(ids: List<String>) {
+        deleteBaseRows(ids)
+        deletePreviousVersions(ids)
+        ids.forEach { deleteCursor(LedgerNames.BASE + it) }
+    }
+
+    /**
+     * Guarda las operaciones que incluye el resumen: de cada una, su última versión en la nube a la hora del cálculo.
+     * Se puede repetir sin efecto, y así recoge una fila que llegue después del resumen que ya la contaba.
+     */
+    @Transaction
+    suspend fun ensureBase(perfilId: String) {
+        val summary = summaryTimes(perfilId) ?: return
+        val cutoff = summary.cutoff() ?: return
+        fun included(at: String?) = at?.let(::instant)?.let { it <= cutoff } == true
+        val pending = pendingMovementIds().toSet()
+        val current = movimientosOf(perfilId)
+        val key = LedgerNames.BASE + perfilId
+        val marked = cursor(key)?.ultimoUpdatedAt
+        // Tras actualizar la app no se sabe si estas filas son nuevas o solo editadas: hay que volver a bajarlas.
+        if (marked == null && current.any { it.id !in pending && it.creadoAt == null && !included(it.updatedAt) }) return
+        val base = baseMovimientos(perfilId)
+        val previous = previousVersions(perfilId)
+        val versions = (base + previous + current.filterNot { it.id in pending })
+            .filter { included(it.updatedAt) }.groupBy { it.id }
+            .mapValues { (_, rows) -> rows.maxBy { instant(it.updatedAt)!! } }
+        // El resumen la contaba, pero su versión de entonces no pasó por este móvil: se toma la actual para no sumarla otra vez.
+        val unseen = current.filter { it.id !in versions && included(it.creadoAt) }
+            .map { it.copy(deletedAt = null, updatedAt = it.creadoAt!!) }
+        val rows = versions.values.filter { it.deletedAt == null } + unseen
+        if (rows.toSet() != base.toSet()) {
+            deleteBaseRows(listOf(perfilId))
+            upsertBase(rows.map(::SyncMovimientoBaseEntity))
+        }
+        // La elegida se queda aunque esté borrada: es lo único que dice que el resumen ya no la contaba.
+        previous.filter { included(it.updatedAt) && versions[it.id] != it }.forEach { deletePreviousVersion(it.id, it.updatedAt) }
+        if (marked != summary.generadoAt) upsertCursor(SyncCursorEntity(key, summary.generadoAt))
+    }
+
+    @Query("SELECT productoId, MAX(fecha) AS fecha FROM sync_valoracion GROUP BY productoId") fun observeLastValuations(): Flow<List<LastValuation>>
+    @Upsert suspend fun upsertValoracion(value: SyncValoracionEntity)
+    @Query("DELETE FROM sync_valoracion WHERE id = :id") suspend fun deleteValoracion(id: String)
+    @Query("DELETE FROM sync_valoracion WHERE perfilId IN (:ids)") suspend fun deleteValoracionesOf(ids: List<String>)
+    @Query("DELETE FROM sync_valoracion") suspend fun clearValoraciones()
+    @Query("SELECT * FROM sync_cierre") fun observeCierres(): Flow<List<SyncCierreEntity>>
+    @Upsert suspend fun upsertCierres(values: List<SyncCierreEntity>)
+    @Query("DELETE FROM sync_cierre") suspend fun clearCierres()
+    @Query("DELETE FROM sync_cierre WHERE productoId IN (:ids)") suspend fun deleteCierres(ids: List<String>)
+    @Query("SELECT DISTINCT productoId FROM sync_cierre") suspend fun cierreIds(): List<String>
     @Query("SELECT * FROM sync_precio") fun observePrecios(): Flow<List<SyncPrecioEntity>>
     @Query("SELECT * FROM sync_precio") suspend fun allPrecios(): List<SyncPrecioEntity>
     @Query("SELECT * FROM sync_producto") fun observeAllProductos(): Flow<List<SyncProductoEntity>>

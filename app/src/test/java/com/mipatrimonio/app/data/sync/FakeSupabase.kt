@@ -52,6 +52,7 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
     fun seed(table: String, json: JSONObject, sameTickAsPrevious: Boolean = false) {
         val copy = JSONObject(json.toString())
         copy.put("updated_at", if (sameTickAsPrevious) stamp(tick) else nextStamp())
+        if (!copy.has("created_at")) copy.put("created_at", copy.getString("updated_at"))
         if (table in CloudCipher.columns && !copy.has("cifrado")) copy.put("cifrado", JSONObject.NULL)
         tables.getOrPut(table) { linkedMapOf() }[key(table, copy)] = copy
     }
@@ -64,6 +65,7 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
 
     private fun stamp(n: Long) = Instant.parse("2026-12-22T00:00:00Z").plusSeconds(n).toString()
     private fun nextStamp() = stamp(++tick)
+    fun advance(seconds: Long) { tick += seconds }
 
     private fun token(): String {
         val enc = Base64.getUrlEncoder().withoutPadding()
@@ -224,6 +226,7 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
             else if (edited.isBefore(previous)) return
         }
         merged.put("editado_en", if (postgresTimestamps) POSTGRES.format(edited.atOffset(java.time.ZoneOffset.UTC)) else edited.toString())
+        if (!merged.has("created_at")) merged.put("created_at", at)
         merged.put("updated_at", at) // tocar_updated_at: también en un reenvío idéntico
         store[id] = merged
     }

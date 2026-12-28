@@ -228,6 +228,10 @@ internal fun PortfolioContent(
                             PortfolioTabs(state.summary?.portfolios.orEmpty().map { it.name }, state.portfolio, onSelectPortfolio)
                             Spacer(Modifier.height(8.dp))
                             SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
+                            val count = summary.pendingOperations
+                            if (count > 0) {
+                                SecondaryText(pluralStringResource(R.plurals.cartera_pending_operations, count, count))
+                            }
                             summary.localPricesAt?.let { downloaded ->
                                 SecondaryText(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)))
                             }
