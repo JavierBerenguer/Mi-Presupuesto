@@ -1,0 +1,171 @@
+package com.mipatrimonio.app.data.sync
+
+import androidx.room.withTransaction
+import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.db.SyncValoracionEntity
+import com.mipatrimonio.app.data.prices.ProductCandidate
+import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.domain.model.Account
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+const val LOCAL_PROFILE = "local"
+
+class LocalInvestmentsException : IllegalArgumentException(
+    "Este móvil tiene inversiones guardadas solo aquí y todavía no se pueden pasar a la cuenta. " +
+        "Haz una copia de seguridad y elimínalas antes de conectar.",
+)
+
+data class LocalProduct(
+    val nombre: String,
+    val tipo: String,
+    val corto: String = "",
+    val fuente: String = "manual",
+    val codigo: String = "",
+    val moneda: String = "EUR",
+    val identificador: String? = null,
+    val clase: String? = null,
+    val entidad: String? = null,
+    val ter: BigDecimal? = null,
+    val riesgo: Int? = null,
+    val gestora: String? = null,
+    val vivo: String? = null,
+    val respaldo: String? = null,
+    val respaldoMoneda: String? = null,
+)
+
+fun ProductCandidate.toLocalProduct() = LocalProduct(
+    nombre = name, tipo = type, fuente = source, codigo = code, moneda = currency,
+    identificador = identifier.ifBlank { null }, vivo = liveCode,
+)
+
+fun SyncProductoEntity.toLocalProduct(): LocalProduct {
+    val fields = extra?.let { JSONObject(it) } ?: JSONObject()
+    fun text(key: String) = if (fields.isNull(key)) null else fields.optString(key).trim().ifEmpty { null }
+    return LocalProduct(
+        nombre, tipo, corto.orEmpty(), fuente ?: "manual", codigo.orEmpty(), moneda, identificador,
+        clase ?: text("clase"), entidad ?: text("entidad"), text("ter")?.toBigDecimal(),
+        text("riesgo")?.toInt(), text("gestora"), text("vivo"), text("respaldo"), text("respaldoMoneda"),
+    )
+}
+
+class LocalInvestments internal constructor(
+    private val db: AppDatabase,
+    private val settings: SettingsRepository,
+    private val today: () -> LocalDate,
+    private val now: () -> String,
+) {
+    private val dao = db.syncDao()
+    val valuations: Flow<List<SyncValoracionEntity>> = settings.settings.flatMapLatest {
+        if (it.localOnly) dao.observeValoraciones(LOCAL_PROFILE) else flowOf(emptyList())
+    }
+
+    internal fun summary(
+        accounts: Flow<List<Account>>,
+        productTypes: Map<String, String>,
+        missingClose: (LocalDate, String) -> String,
+        clock: () -> Long,
+    ): Flow<PortfolioSummaryResult?> {
+        val market = combine(dao.observeProductos(LOCAL_PROFILE), dao.observePrecios(), dao.observeCierres()) { products, prices, closes ->
+            val ids = products.mapTo(mutableSetOf()) { it.id }
+            PortfolioMarket(products, prices.filter { it.productoId in ids }, closes.filter { it.productoId in ids }, productTypes)
+        }
+        return combine(market, dao.observeMovimientos(LOCAL_PROFILE), dao.observeValoraciones(LOCAL_PROFILE), accounts) {
+                quotes, rows, points, ledgerAccounts ->
+            if (quotes.products.isEmpty()) return@combine null
+            try {
+                val brokers = ledgerAccounts.filterNot(Account::archived).associate {
+                    SyncRepository.accountIdToRemoteId(it.id) to it.institution
+                }
+                PortfolioSummaryResult.Success(
+                    localPortfolioSummary(quotes, rows, points, brokers, missingClose, Instant.ofEpochMilli(clock())),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                PortfolioSummaryResult.Error("No se ha podido calcular la cartera local.")
+            }
+        }
+    }
+
+    internal suspend fun clearDeletedRows() = db.withTransaction {
+        val profiles = listOf(LOCAL_PROFILE)
+        dao.deleteMovimientosOf(profiles)
+        dao.deleteValoracionesOf(profiles)
+        dao.deleteProductosOf(profiles)
+    }
+
+    // Los avisos pueden tener ya la transacción de Room. Esperar aquí al bloqueo de modo invertiría el orden.
+    internal suspend fun saveMovement(value: SyncMovimientoEntity, old: SyncMovimientoEntity?) = db.withTransaction {
+        check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }
+        product(value.productoId)
+        val current = dao.movimiento(value.id)
+        if (old == null && current != null) return@withTransaction
+        require(old == null || current?.perfilId == LOCAL_PROFILE && current.deletedAt == null) {
+            "Esta operación ya no existe"
+        }
+        dao.upsertMovimiento(value)
+    }
+
+    private suspend fun <T> write(block: suspend () -> T): T = settings.investmentModeLock.withLock {
+        check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }
+        db.withTransaction { block() }
+    }
+
+    private suspend fun product(id: String) = requireNotNull(
+        dao.producto(id)?.takeIf { it.perfilId == LOCAL_PROFILE && it.deletedAt == null },
+    ) { "Ese producto ya no existe." }
+
+    suspend fun saveProduct(id: String? = null, product: LocalProduct): String = write {
+        val old = id?.let { this.product(it) }
+        val row = LocalInvestmentRules.product(product, old, now())
+        if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
+            clearPrices(old.id)
+        }
+        dao.upsertProducto(row)
+        row.id
+    }
+
+    private suspend fun clearPrices(id: String) {
+        dao.deletePrecios(listOf(id))
+        dao.deleteCierres(listOf(id))
+    }
+
+    suspend fun deleteProduct(id: String) = write {
+        val at = now()
+        dao.upsertProducto(product(id).copy(deletedAt = at, updatedAt = at))
+        dao.markProductMovementsDeleted(LOCAL_PROFILE, id, at)
+        dao.deleteProductValuations(LOCAL_PROFILE, id)
+        clearPrices(id)
+    }
+
+    suspend fun saveValuation(
+        id: String? = null, productId: String, date: LocalDate, valueMinor: Long, contributedMinor: Long? = null,
+    ): String = write {
+        product(productId)
+        LocalInvestmentRules.valuation(date, valueMinor, contributedMinor, today())
+        require(id == null || dao.hasValuation(LOCAL_PROFILE, id)) { "Ese valor ya no existe." }
+        val existing = dao.valuationOn(LOCAL_PROFILE, productId, date.toString())
+        val key = id ?: existing ?: UUID.randomUUID().toString()
+        if (existing != null && existing != key) dao.deleteValoracion(existing)
+        dao.upsertValoracion(SyncValoracionEntity(key, LOCAL_PROFILE, productId, date.toString(), valueMinor, contributedMinor))
+        key
+    }
+
+    suspend fun deleteValuation(id: String) = write {
+        require(dao.hasValuation(LOCAL_PROFILE, id)) { "Ese valor ya no existe." }
+        dao.deleteValoracion(id)
+    }
+}

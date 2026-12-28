@@ -103,7 +103,7 @@ class PriceProviderRepositoryTest {
     }
     private val reserves = ReservePrices(market, MemoryTextStore())
     private fun repository(signedIn: Boolean = true) =
-        PriceProviderRepository({ cloud.client.takeIf { signedIn } }, store, reserves, market) { now }
+        PriceProviderRepository({ cloud.client.takeIf { signedIn } }, store, reserves, market, localOnly = { false }) { now }
 
     private suspend fun errorOf(action: suspend () -> Unit): ProviderError? =
         (runCatching { action() }.exceptionOrNull() as? ProviderSettingsException)?.error

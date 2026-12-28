@@ -71,6 +71,7 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
@@ -83,6 +84,7 @@ fun EmptyState(
             Button(onClick = onAction, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp)) { Text(actionLabel) }
         }
+        secondaryAction?.invoke()
     }
 }
 

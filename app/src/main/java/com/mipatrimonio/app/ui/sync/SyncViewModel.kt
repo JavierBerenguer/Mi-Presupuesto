@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.db.SyncPerfilEntity
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.LocalInvestmentsException
 import com.mipatrimonio.app.data.sync.LedgerProgress
 import com.mipatrimonio.app.data.sync.SyncRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,8 +61,20 @@ class SyncViewModel(private val repository: SyncRepository, settings: SettingsRe
         updateDevice(false)
     }
 
-    fun signIn(url: String, key: String, email: String, password: String) = runAction {
-        val session = repository.signIn(url, key, email, password)
+    fun signIn(
+        url: String,
+        key: String,
+        email: String,
+        password: String,
+        onLocalInvestments: () -> Unit = {},
+    ) = runAction {
+        val session = try {
+            repository.signIn(url, key, email, password)
+        } catch (error: LocalInvestmentsException) {
+            local.value = local.value.copy(error = error.message)
+            onLocalInvestments()
+            return@runAction
+        }
         local.value = local.value.copy(email = session.email)
         updateDevice(false)
     }

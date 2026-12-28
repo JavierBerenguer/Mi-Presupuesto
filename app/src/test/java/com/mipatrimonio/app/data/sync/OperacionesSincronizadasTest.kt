@@ -19,6 +19,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -240,12 +241,16 @@ open class OperacionesSincronizadasTest {
         val expected = calculatePositions(PRODUCTS.toSet(), local())
         val value = value(local())
         assertEquals("$moment: valor", value.minor(), shown.total.valueMinor)
-        assertEquals("$moment: aportado", expected.values.sumOf { it.aportado }.minor(), shown.total.contributedMinor)
-        assertEquals("$moment: realizado", expected.values.sumOf { it.realizado }.minor(), shown.total.realizedMinor)
+        assertCents("$moment: aportado", expected.values.sumOf { it.aportado }.minor(), shown.total.contributedMinor)
+        assertCents("$moment: realizado", expected.values.sumOf { it.realizado }.minor(), shown.total.realizedMinor)
         shown.products.forEach { row ->
             assertEquals("$moment: unidades de ${row.id}", 0, row.units.compareTo(expected.getValue(row.id).unidades))
         }
     }
+
+    /** La app suma productos ya redondeados: una venta parcial puede mover un céntimo por cada producto con unidades. */
+    private fun assertCents(message: String, expected: Long, actual: Long) =
+        assertTrue("$message expected:<$expected> but was:<$actual>", kotlin.math.abs(expected - actual) <= PRODUCTS.size - 1)
 
     /** El producto a mano vale lo que entró en él; los demás, sus unidades por el precio. */
     private fun value(rows: List<PositionMovement>, product: String? = null): BigDecimal {

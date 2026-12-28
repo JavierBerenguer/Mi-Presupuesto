@@ -36,7 +36,17 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
             OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_publishable_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboard)
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_email)) }, singleLine = true)
             OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboard)
-            Button(onClick = { viewModel.signIn(url, key, email, password); password = "" }, enabled = !state.busy && url.isNotBlank() && key.isNotBlank() && email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_sign_in)) }
+            Button(
+                onClick = {
+                    val submitted = password
+                    password = ""
+                    viewModel.signIn(url, key, email, submitted) {
+                        if (password.isEmpty()) password = submitted
+                    }
+                },
+                enabled = !state.busy && url.isNotBlank() && key.isNotBlank() && email.isNotBlank() && password.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.sync_sign_in)) }
             if (state.otherAccount) {
                 OutlinedButton(onClick = { confirmSignOut = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.sync_sign_out))

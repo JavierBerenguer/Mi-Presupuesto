@@ -14,6 +14,7 @@ data class SyncProductoEntity(
     val tipo: String, val moneda: String, val identificador: String?, val deletedAt: String?,
     val updatedAt: String, val fuente: String? = null,
     val clase: String? = null, val entidad: String? = null,
+    val codigo: String? = null, val extra: String? = null,
 )
 
 @Entity(tableName = "sync_movimiento")
@@ -44,9 +45,12 @@ data class MovementBase(
     val movimientos: List<SyncMovimientoEntity>,
 )
 
-/** Fecha de un valor anotado a mano en la web. No se guarda el importe: llega con el resumen que se calcula después. */
+/** Los importes solo se guardan para valoraciones locales. */
 @Entity(tableName = "sync_valoracion")
-data class SyncValoracionEntity(@PrimaryKey val id: String, val perfilId: String, val productoId: String, val fecha: String)
+data class SyncValoracionEntity(
+    @PrimaryKey val id: String, val perfilId: String, val productoId: String, val fecha: String,
+    val valorMinor: Long? = null, val aportadoMinor: Long? = null,
+)
 
 data class LastValuation(val productoId: String, val fecha: String)
 

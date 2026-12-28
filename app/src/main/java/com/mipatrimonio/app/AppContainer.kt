@@ -12,6 +12,7 @@ import com.mipatrimonio.app.data.export.CsvExportService
 import com.mipatrimonio.app.data.importer.ImportFileStore
 import com.mipatrimonio.app.data.importer.TradeRepublicImportRepository
 import com.mipatrimonio.app.data.prices.PriceProviderRepository
+import com.mipatrimonio.app.data.prices.ProductSearch
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.prices.ReservePrices
 import com.mipatrimonio.app.data.prices.RestrictedMarketHttp
@@ -98,7 +99,9 @@ class AppContainer(context: Context) {
         store = EncryptedFile(context.applicationContext.noBackupFilesDir.resolve("proveedores.bin")),
         reserves = reservePrices,
         market = marketHttp,
+        localOnly = { settings.settings.first().localOnly },
     )
+    val productSearch = ProductSearch(priceProviders, marketHttp)
     val prices = PriceRefreshRepository(sync::authenticatedClient, database, priceProviders, reservePrices, marketHttp)
     val neverless = NeverlessRepository(database, settings, sync)
     val cloudBackup = CloudBackupRepository(
@@ -151,7 +154,7 @@ class AppContainer(context: Context) {
         db = database,
         productsProvider = { sync.productos.first() },
         investmentMovementsProvider = { database.syncDao().allMovimientos() },
-        hasSyncSession = sync::hasSession,
+        hasSyncSession = sync::canRecordInvestments,
         createInvestmentDividend = { dividend ->
             sync.crearMovimientoInversion(
                 tipo = "dividendo",
@@ -175,7 +178,7 @@ class AppContainer(context: Context) {
         persistDiagnosticTextEnabled = { enabled ->
             notificationPreferences.edit().putBoolean(DIAGNOSTIC_TEXT_KEY, enabled).apply()
         },
-        hasSyncSession = sync::hasSession,
+        hasSyncSession = sync::canRecordInvestments,
         createInvestmentPurchase = { productId, date, amountMinor, accountId, note ->
             sync.crearCompra(
                 productoId = productId,
@@ -203,7 +206,7 @@ class AppContainer(context: Context) {
         },
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {
         scope.launch {

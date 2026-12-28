@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
@@ -98,16 +99,18 @@ class SyncRepository(
     /** El móvil sincroniza solo con el perfil principal de Rumbo: el llamado «Principal» o, si no existe, el primero por orden. */
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
+    val localInvestments = LocalInvestments(db, settings, today, ::nowIso)
+
     val productos: Flow<List<SyncProductoEntity>> = settings.settings.flatMapLatest { value ->
-        value.syncProfileId?.let(dao::observeProductos) ?: flowOf(emptyList())
+        value.investmentProfile?.let(dao::observeProductos) ?: flowOf(emptyList())
     }
     val movimientos: Flow<List<SyncMovimientoEntity>> = settings.settings.flatMapLatest { value ->
-        value.syncProfileId?.let(dao::observeMovimientos) ?: flowOf(emptyList())
+        value.investmentProfile?.let(dao::observeMovimientos) ?: flowOf(emptyList())
     }
     val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
     }
-    val portfolioSummary: Flow<PortfolioSummaryResult?> = resumen
+    private val connectedSummary: Flow<PortfolioSummaryResult?> = resumen
         .onEach { raw -> raw?.let { dao.ensureBase(it.perfilId) } }
         .flatMapLatest { raw ->
             val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }
@@ -131,18 +134,29 @@ class SyncRepository(
                 PortfolioSummaryResult.Success(revaluePortfolio(summary, quotes.prices, quotes.products))
             }
         }.flowOn(Dispatchers.Default)
+
+    val portfolioSummary: Flow<PortfolioSummaryResult?> = settings.settings.map { it.localOnly }.distinctUntilChanged().flatMapLatest { local ->
+        if (!local) return@flatMapLatest connectedSummary
+        localInvestments.summary(ledger.accounts, productTypes, missingClose, clock)
+    }.flowOn(Dispatchers.Default)
+
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
     val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress
 
     suspend fun signIn(projectUrl: String, publishableKey: String, email: String, password: String): SyncSession {
-        SupabaseHttpTransport.validateConfiguration(projectUrl, publishableKey)
-        val client = authFactory(projectUrl, publishableKey)
-        val session = client.signIn(email.trim(), password)
-        settings.setSyncConfiguration(projectUrl, publishableKey)
-        settings.setSyncEmail(session.email ?: email.trim())
-        forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
-        auth = client
+        val (client, session) = settings.investmentModeLock.withLock {
+            if (dao.hasInvestments(LOCAL_PROFILE)) throw LocalInvestmentsException()
+            SupabaseHttpTransport.validateConfiguration(projectUrl, publishableKey)
+            val client = authFactory(projectUrl, publishableKey)
+            val session = client.signIn(email.trim(), password)
+            settings.setSyncConfiguration(projectUrl, publishableKey)
+            settings.setSyncEmail(session.email ?: email.trim())
+            forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
+            auth = client
+            localInvestments.clearDeletedRows()
+            client to session
+        }
         if (client.devicePrompt(force = false) == null) synchronize()
         return session
     }
@@ -162,6 +176,8 @@ class SyncRepository(
         synchronize()
     }
 
+    suspend fun canRecordInvestments(): Boolean = settings.settings.first().localOnly || hasSession()
+
     suspend fun hasSession(): Boolean = configuredAuth()?.hasSession() == true
 
     suspend fun authenticatedClient(): SyncAuthClient? = configuredAuth()?.takeIf { it.hasSession() }
@@ -173,7 +189,14 @@ class SyncRepository(
         forgetAccount()
         clearLegacyPanel(force = true)
         db.withTransaction {
-            dao.clearOutbox(); dao.clearResumen(); dao.clearBases(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearValoraciones(); dao.clearProductos(); dao.clearPerfiles()
+            dao.clearOutbox()
+            dao.clearResumen()
+            dao.clearBases()
+            db.clearPriceCache()
+            dao.clearOtherMovements(LOCAL_PROFILE)
+            dao.clearOtherValuations(LOCAL_PROFILE)
+            dao.clearOtherProducts(LOCAL_PROFILE)
+            dao.clearPerfiles()
             dao.clearCursors(); dao.clearFingerprints()
         }
         settings.setSyncProfile(null)
@@ -188,6 +211,7 @@ class SyncRepository(
 
     suspend fun synchronize() {
         clearLegacyPanel()
+        if (settings.settings.first().localOnly && !hasSession()) return
         val client = configuredAuth() ?: return
         dropVanishedProfiles(client)
         dao.resetOutboxAttempts()
@@ -334,9 +358,7 @@ class SyncRepository(
             values.units?.stripTrailingZeros()?.toPlainString() ?: "0", importeMinor, comisionMinor,
             cuentaId?.let(::accountIdToRemoteId), origen,
             values.note, null, updated)
-        db.withTransaction { dao.replaceMovimiento(entity); enqueueMovement(entity) }
-        onOutboxEnqueued()
-        if (entity.cuentaId != null) publishAccounts()
+        saveMovement(entity)
         return id
     }
 
@@ -366,9 +388,7 @@ class SyncRepository(
             cuentaId = cuentaId?.let(::accountIdToRemoteId), origen = origen,
             nota = values.note, deletedAt = null, updatedAt = nowIso(), retencionMinor = values.withholdingMinor,
         )
-        db.withTransaction { dao.replaceMovimiento(entity); enqueueMovement(entity) }
-        onOutboxEnqueued()
-        if (entity.cuentaId != null) publishAccounts()
+        saveMovement(entity)
         return movementId
     }
 
@@ -385,7 +405,7 @@ class SyncRepository(
         id: String, fecha: LocalDate, importeMinor: Long, unidades: BigDecimal?, comisionMinor: Long?, cuentaId: String?, nota: String?,
         retencionMinor: Long?, updateWithholding: Boolean,
     ) {
-        configuredAuth()?.let { client ->
+        if (dao.movimiento(id)?.perfilId != LOCAL_PROFILE) configuredAuth()?.let { client ->
             try {
                 if (client.hasSession()) pullTable("movimientos", client)
             } catch (_: SyncConnectionException) {
@@ -412,25 +432,26 @@ class SyncRepository(
             cuentaId = cuentaId?.let(::accountIdToRemoteId), nota = values.note,
             retencionMinor = values.withholdingMinor, updatedAt = nowIso())
         val clearedWithholding = updateWithholding && old.retencionMinor != null && value.retencionMinor == null
-        db.withTransaction {
-            dao.ensureBase(value.perfilId)
-            dao.replaceMovimiento(value)
-            enqueueMovement(value, sendNullWithholding = clearedWithholding)
-        }
-        onOutboxEnqueued()
-        if (old.cuentaId != null || value.cuentaId != null) publishAccounts()
+        saveMovement(value, old, clearedWithholding)
     }
 
     suspend fun borrarMovimientoInversion(id: String) {
         val old = editableMovement(id)
         val value = old.copy(deletedAt = nowIso(), updatedAt = nowIso())
+        saveMovement(value, old)
+    }
+
+    private suspend fun saveMovement(
+        value: SyncMovimientoEntity, old: SyncMovimientoEntity? = null, clearedWithholding: Boolean = false,
+    ) {
+        if (value.perfilId == LOCAL_PROFILE) return localInvestments.saveMovement(value, old)
         db.withTransaction {
-            dao.ensureBase(value.perfilId)
+            if (old != null) dao.ensureBase(value.perfilId)
             dao.replaceMovimiento(value)
-            enqueueMovement(value)
+            enqueueMovement(value, sendNullWithholding = clearedWithholding)
         }
         onOutboxEnqueued()
-        if (old.cuentaId != null) publishAccounts()
+        if (old?.cuentaId != null || value.cuentaId != null) publishAccounts()
     }
 
     suspend fun publishAccounts() {
@@ -773,6 +794,8 @@ class SyncRepository(
                     row.nullableString("identificador"), deleted, updated, row.nullableString("fuente"),
                     clase = row.optJSONObject("extra")?.presentText("clase"),
                     entidad = row.optJSONObject("extra")?.presentText("entidad"),
+                    codigo = row.nullableString("codigo"),
+                    extra = row.optJSONObject("extra")?.toString(),
                 ),
             )
             "movimientos" -> applyRemoteMovement(row.toSyncMovement(updated))

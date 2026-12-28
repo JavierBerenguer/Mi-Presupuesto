@@ -54,16 +54,18 @@ import com.mipatrimonio.app.data.prices.ProviderFailure
 import com.mipatrimonio.app.data.prices.ProviderKey
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.DropdownField
+import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.components.SectionCard
 
 @Composable
 fun PriceProvidersScreen(
-    viewModel: PriceProvidersViewModel = appViewModel { c -> PriceProvidersViewModel(c.priceProviders) },
+    viewModel: PriceProvidersViewModel = appViewModel { c -> PriceProvidersViewModel(c.priceProviders, c.settings) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    if (state.screen.loading) {
+    val preferences by viewModel.preferences.collectAsStateWithLifecycle(initialValue = null)
+    if (state.screen.loading || preferences == null) {
         LoadingBox()
         return
     }
@@ -71,7 +73,15 @@ fun PriceProvidersScreen(
         state, onActive = viewModel::setActive, onTest = viewModel::test, onMove = viewModel::move,
         onRemoveKey = viewModel::removeKey, onOpenKeyDialog = viewModel::openKeyDialog,
     )
-    if (state.screen.keyDialog.isNotEmpty()) {
+    if (preferences?.pricesNoticeSeen == false) {
+        AlertDialog(
+            onDismissRequest = {},
+            text = { Text(stringResource(R.string.local_prices_notice)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::acknowledgeNotice) { Text(stringResource(R.string.local_prices_ok)) }
+            },
+        )
+    } else if (state.screen.keyDialog.isNotEmpty()) {
         KeyDialog(state.screen.keyDialog, state.screen.busy != null, state.screen.error, viewModel::saveKey, viewModel::closeKeyDialog)
     }
 }
@@ -90,7 +100,7 @@ internal fun PriceProvidersContent(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(stringResource(R.string.prov_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(if (LocalOnly.current) R.string.local_prov_intro else R.string.prov_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.screen.error?.takeIf { state.screen.keyDialog.isEmpty() }?.let {
             Text(stringResource(it.text()), color = MaterialTheme.colorScheme.error)
         }
@@ -119,7 +129,7 @@ internal fun PriceProvidersContent(
     removing?.let { provider ->
         ConfirmDialog(
             title = stringResource(R.string.prov_remove_title, provider.label),
-            text = stringResource(R.string.prov_remove_text),
+            text = stringResource(if (LocalOnly.current) R.string.local_prov_remove_text else R.string.prov_remove_text),
             confirmLabel = stringResource(R.string.prov_remove_key),
             onConfirm = { removing = null; onRemoveKey(provider) },
             onDismiss = { removing = null },
@@ -224,7 +234,7 @@ internal fun KeyDialog(
                     supportingText = error?.let { { Text(stringResource(it.text())) } },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(stringResource(R.string.prov_key_note), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(if (LocalOnly.current) R.string.local_prov_key_note else R.string.prov_key_note), style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
@@ -249,10 +259,11 @@ private fun DataProvider.detail(): String {
 }
 
 @StringRes
+@Composable
 private fun ProviderError.text(): Int = when (this) {
-    ProviderError.SESSION -> R.string.prov_error_session
+    ProviderError.SESSION -> if (LocalOnly.current) R.string.local_provider_error else R.string.prov_error_session
     ProviderError.CONNECTION -> R.string.prov_error_connection
-    ProviderError.CHANGED_ELSEWHERE -> R.string.prov_error_changed
+    ProviderError.CHANGED_ELSEWHERE -> if (LocalOnly.current) R.string.local_provider_error else R.string.prov_error_changed
     ProviderError.REJECTED -> R.string.prov_error_rejected
     ProviderError.INVALID_KEY -> R.string.prov_error_key
 }

@@ -1,0 +1,8 @@
+<resources>
+    <string name="local_sections_desktop">Este apartado necesita por ahora la versión de ordenador.</string>
+    <string name="local_sections_connect">Conectar con la versión web</string>
+    <string name="local_sections_no_products">Crea primero un producto en Inversiones.</string>
+    <string name="backup_count_products">Productos de inversión</string>
+    <string name="backup_count_operations">Operaciones de inversión</string>
+    <string name="backup_count_valuations">Valores anotados</string>
+</resources>

@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.SessionStore
@@ -63,7 +65,67 @@ class PriceRefreshRepositoryTest {
         database: AppDatabase = db,
     ): PriceRefreshRepository {   // como en la app, con los ajustes de fábrica
         val reserves = ReservePrices(market, MemoryTextStore())
-        return PriceRefreshRepository(authProvider, database, PriceProviderRepository(authProvider, MemoryTextStore(), reserves, market, now), reserves, market, now)
+        val providers = PriceProviderRepository(authProvider, MemoryTextStore(), reserves, market, localOnly = { false }, now = now)
+        return PriceRefreshRepository(authProvider, database, providers, reserves, market, now)
+    }
+
+    private suspend fun localRepository(
+        market: MarketHttp, settings: ProviderSettings = ProviderSettings(), local: suspend () -> Boolean,
+    ): PriceRefreshRepository {
+        val product = SyncProductoEntity(
+            "a", LOCAL_PROFILE, "A", null, "etf", "EUR", null, null, fixedNow.toString(),
+            fuente = "yahoo", codigo = "A",
+        )
+        db.syncDao().upsertProducto(product)
+        db.syncDao().upsertProducto(product.copy(id = "b", perfilId = "cloud", codigo = "B"))
+        db.syncDao().upsertProducto(product.copy(id = "c", deletedAt = fixedNow.toString(), codigo = "C"))
+        val reserves = ReservePrices(market, MemoryTextStore())
+        val auth: suspend () -> SyncAuthClient? = { throw AssertionError("Acceso a la nube") }
+        val providers = PriceProviderRepository(auth, MemoryTextStore(settings.toJson()), reserves, market, local) { fixedNow }
+        return PriceRefreshRepository(auth, db, providers, reserves, market) { fixedNow }
+    }
+
+    @Test fun `en local solo descarga productos vivos y conserva el precio sin red`() = runTest {
+        var online = true
+        val repository = localRepository(MarketHttp { url ->
+            assertTrue(url.contains("/chart/A?"))
+            if (!online) throw IOException()
+            yahooBody("5")
+        }) { true }
+        assertEquals(0, repository.refresh().failedProducts)
+        val saved = db.syncDao().allPrecios().single()
+        assertEquals("a", saved.productoId)
+        assertEquals("5", saved.precioEur)
+        online = false
+        assertEquals(1, repository.refresh().failedProducts)
+        assertEquals(saved, db.syncDao().allPrecios().single())
+    }
+
+    @Test fun `la reserva local usa los ajustes guardados y el ultimo precio en euros`() = runTest {
+        val settings = ProviderSettings(mapOf(
+            DataProvider.YAHOO to ProviderSetting(false, 0),
+            DataProvider.EODHD to ProviderSetting(true, 1, ProviderSecret("test-only")),
+        ))
+        val repository = localRepository(MarketHttp { url ->
+            assertTrue(url.startsWith("https://eodhd.com/api/eod/A.US?"))
+            assertTrue("from=2026-12-11" in url)
+            """[{"date":"2026-12-21","close":11}]"""
+        }, settings) { true }
+        db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("a", "2026-12-10", "10", "Renta variable", fixedNow.toString())))
+        assertEquals(0, repository.refresh().failedProducts)
+        assertEquals("11", db.syncDao().allPrecios().single().precioEur)
+    }
+
+    @Test fun `descarta la descarga local al cambiar el modo`() = runTest {
+        var local = true
+        val repository = localRepository(MarketHttp {
+            local = false
+            yahooBody("9")
+        }) { local }
+        repository.refresh()
+        assertFalse(local)
+        assertTrue(db.syncDao().allPrecios().isEmpty())
+        assertTrue(db.syncDao().observeCierres().first().isEmpty())
     }
 
     @Test fun `guarda precio convertido aunque falle subida y conserva anterior si falla descarga`() = runTest {

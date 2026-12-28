@@ -22,7 +22,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,12 +63,72 @@ import java.time.LocalDate
 @Composable
 fun ProductDetailScreen(
     productId: String,
+    onEditProduct: () -> Unit = {},
+    onDeleted: () -> Unit = {},
+    openValuation: Boolean = false,
+    openMovement: Boolean = false,
     viewModel: PortfolioViewModel = appViewModel { c ->
         PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, c.settings, notifications = c.notifications)
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var buying by remember { mutableStateOf(false) }
+    if (state.loading) { LoadingBox(); return }
+    if (!state.localOnly) {
+        ProductDetailContent(productId, state, onDeleteMovement = { viewModel.deleteMovement(it) }, clearError = viewModel::clearError)
+        return
+    }
+
+    val vm = appViewModel { c -> ValuationViewModel(c.sync.localInvestments, productId) }
+    val editor by vm.uiState.collectAsStateWithLifecycle()
+    val rows: List<SyncValoracionEntity>? by vm.valuations.collectAsStateWithLifecycle(initialValue = null)
+    if (editor.deleted) {
+        LaunchedEffect(productId) { onDeleted() }
+        return
+    }
+    var pending by rememberSaveable(productId) { mutableStateOf(openValuation) }
+    if (pending && state.products.any { it.id == productId && it.fuente == "manual" }) {
+        LaunchedEffect(productId) {
+            vm.edit(null)
+            pending = false
+        }
+    }
+    val valuations = rows
+    if (valuations == null) { LoadingBox(); return }
+    ProductDetailContent(
+        productId, state, valuations, onEditProduct, vm::deleteProduct, vm::edit, vm::delete,
+        { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving,
+    )
+    val error = editor.error ?: editor.errorRes?.let { stringResource(it) }
+    val draft = editor.draft
+    if (draft != null) {
+        val purchases = state.movements.any { it.productoId == productId && it.tipo == "compra" }
+        ValuationDialog(draft, error, editor.saving, purchases, vm::update) { vm.save(purchases) }
+    } else if (error != null) {
+        AlertDialog(
+            onDismissRequest = { vm.update(null) },
+            text = { Text(error) },
+            confirmButton = { TextButton(onClick = { vm.update(null) }) { Text(stringResource(R.string.common_accept)) } },
+        )
+    }
+}
+
+@Composable
+internal fun ProductDetailContent(
+    productId: String,
+    state: PortfolioUiState,
+    valuations: List<SyncValoracionEntity> = emptyList(),
+    onEditProduct: () -> Unit = {},
+    onDeleteProduct: () -> Unit = {},
+    onEditValuation: (SyncValoracionEntity?) -> Unit = {},
+    onDeleteValuation: (String) -> Unit = {},
+    onDeleteMovement: (String) -> Unit = {},
+    clearError: () -> Unit = {},
+    openMovement: Boolean = false,
+    saving: Boolean = false,
+) {
+    var buying by rememberSaveable(productId) { mutableStateOf(openMovement) }
+    var deletingProduct by rememberSaveable(productId) { mutableStateOf(false) }
+    var deletingValue by remember { mutableStateOf<SyncValoracionEntity?>(null) }
     var editing by remember { mutableStateOf<SyncMovimientoEntity?>(null) }
     var deleting by remember { mutableStateOf<SyncMovimientoEntity?>(null) }
     if (state.loading) { LoadingBox(); return }
@@ -73,7 +138,9 @@ fun ProductDetailScreen(
         return
     }
     val movements = state.movements.filter { it.productoId == productId || it.destinoId == productId }
-    val productType = state.products.firstOrNull { it.id == productId }?.tipo ?: product.type
+    val row = state.products.firstOrNull { it.id == productId }
+    val productType = row?.tipo ?: product.type
+    val manual = state.localOnly && row?.fuente == "manual"
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
     val profile = state.summary?.detail?.profiles?.get(productId)
@@ -108,7 +175,35 @@ fun ProductDetailScreen(
                     if (product.hasUnknownContributed) DetailRow(
                         stringResource(R.string.cartera_gain), stringResource(R.string.cartera_without_contributed),
                     )
-                    DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
+                    if (!state.localOnly) DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
+                }
+            }
+            if (state.localOnly) item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onEditProduct, enabled = !saving) { Text(stringResource(R.string.common_edit)) }
+                    TextButton(onClick = { deletingProduct = true }, enabled = !saving) {
+                        Text(stringResource(R.string.common_delete))
+                    }
+                }
+                if (manual) {
+                    Button(onClick = { onEditValuation(null) }, enabled = !saving) {
+                        Text(stringResource(R.string.valuation_add))
+                    }
+                    if (valuations.isNotEmpty()) Text(
+                        stringResource(R.string.valuation_list), style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+            if (manual) items(valuations, key = { "valuation-${it.id}" }) { point ->
+                SectionCard {
+                    Text(formatDate(LocalDate.parse(point.fecha)), style = MaterialTheme.typography.titleMedium)
+                    point.valorMinor?.let { DetailRow(stringResource(R.string.valuation_value), hiddenAmount ?: MoneyMath.format(it, currency)) }
+                    point.aportadoMinor?.let { DetailRow(stringResource(R.string.cartera_contributed), hiddenAmount ?: MoneyMath.format(it, currency)) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { onEditValuation(point) }, enabled = !saving) { Text(stringResource(R.string.common_edit)) }
+                        TextButton(onClick = { deletingValue = point }, enabled = !saving) { Text(stringResource(R.string.common_delete)) }
+                    }
                 }
             }
             profile?.let { shown ->
@@ -123,6 +218,7 @@ fun ProductDetailScreen(
             items(movements, key = SyncMovimientoEntity::id) { movement ->
                 MovementRow(
                     movement, productType, state.accounts, hiddenAmount, incoming = movement.destinoId == productId,
+                    localOnly = state.localOnly,
                     onEdit = { editing = movement }, onDelete = { deleting = movement },
                 )
             }
@@ -137,27 +233,75 @@ fun ProductDetailScreen(
             contentColor = MaterialTheme.colorScheme.onPrimary,
         )
     }
+    if (deletingProduct && state.localOnly) ConfirmDialog(
+        title = stringResource(R.string.valuation_product_delete),
+        text = stringResource(R.string.valuation_product_delete_message, product.name, movements.size, valuations.size),
+        onConfirm = { deletingProduct = false; onDeleteProduct() },
+        onDismiss = { deletingProduct = false },
+    )
+    deletingValue?.let { point ->
+        ConfirmDialog(
+            title = stringResource(R.string.valuation_delete),
+            text = stringResource(R.string.valuation_delete_message, formatDate(LocalDate.parse(point.fecha))),
+            onConfirm = { deletingValue = null; onDeleteValuation(point.id) },
+            onDismiss = { deletingValue = null },
+        )
+    }
     if (buying) InvestmentMovementDialog(
         initialProductId = productId,
         requireAccount = false,
-        onDismiss = { buying = false; viewModel.clearError() },
+        onDismiss = { buying = false; clearError() },
     )
     editing?.let { movement ->
         InvestmentMovementDialog(
             movementId = movement.id,
             requireAccount = false,
-            onDismiss = { editing = null; viewModel.clearError() },
+            onDismiss = { editing = null; clearError() },
         )
     }
     deleting?.let { movement ->
         ConfirmDialog(
             title = stringResource(R.string.cartera_delete_movement_title),
             text = stringResource(R.string.cartera_delete_movement_message),
-            onConfirm = { viewModel.deleteMovement(movement.id); deleting = null },
+            onConfirm = { onDeleteMovement(movement.id); deleting = null },
             onDismiss = { deleting = null },
         )
     }
 }
+
+@Composable
+private fun ValuationDialog(
+    draft: ValuationDraft,
+    error: String?,
+    saving: Boolean,
+    purchases: Boolean,
+    update: (ValuationDraft?) -> Unit,
+    save: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { update(null) },
+        title = { Text(stringResource(if (draft.original == null) R.string.valuation_add else R.string.valuation_edit)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DateField(stringResource(R.string.cartera_date), draft.date, { update(draft.copy(date = it)) })
+                AmountField(
+                    stringResource(R.string.valuation_value), draft.value, { update(draft.copy(value = it)) },
+                    suffix = "EUR", enabled = !saving,
+                )
+                if (!purchases) {
+                    AmountField(
+                        stringResource(R.string.valuation_contributed), draft.contributed,
+                        { update(draft.copy(contributed = it)) }, suffix = "EUR", enabled = !saving,
+                    )
+                }
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { Button(onClick = save, enabled = !saving) { Text(stringResource(R.string.common_save)) } },
+        dismissButton = { TextButton(onClick = { update(null) }, enabled = !saving) { Text(stringResource(R.string.common_cancel)) } },
+    )
+}
+
 @Composable internal fun DetailRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f))
@@ -172,6 +316,7 @@ private fun MovementRow(
     accounts: List<Account>,
     hiddenAmount: String?,
     incoming: Boolean,
+    localOnly: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -197,7 +342,7 @@ private fun MovementRow(
         if (own) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
-        } else Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
+        } else if (!localOnly) Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
     }
 }
 

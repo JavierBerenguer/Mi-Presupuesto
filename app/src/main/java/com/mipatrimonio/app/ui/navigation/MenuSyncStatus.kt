@@ -41,6 +41,8 @@ internal class MenuSyncViewModel(
     private val sync: SyncRepository,
     private val settings: SettingsRepository,
 ) : ViewModel() {
+    val preferences = settings.settings
+
     suspend fun readStatus(): MenuSyncStatus? {
         val hasSession = try {
             sync.hasSession()

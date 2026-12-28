@@ -81,27 +81,27 @@ internal fun OperationsContent(
     val summary = state.summary
     val register = rememberRegister(operations)
     val contributions = rememberContributions(summary?.detail?.contributions, summary?.detail?.date?.let { YearMonth.from(it) })
-    DesktopDataRefresh(state.refreshing, onRefresh) {
+    DesktopDataRefresh(state.refreshing, onRefresh, enabled = !state.localOnly) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // El registro está al día en el móvil; solo las aportaciones son cifras del ordenador.
-            item { DesktopDataHeader(R.string.ops_title, summary?.generated?.takeIf { showContributions }) }
-            if (state.failed) item { WealthNote(stringResource(R.string.wealth_sync_failed)) }
-            if (summary == null && operations.isEmpty()) {
+            item { DesktopDataHeader(R.string.ops_title, summary?.generated?.takeIf { !state.localOnly && showContributions }) }
+            if (!state.localOnly && state.failed) item { WealthNote(stringResource(R.string.wealth_sync_failed)) }
+            if (!state.localOnly && summary == null && operations.isEmpty()) {
                 item { DesktopDataUnavailable(onConnect) }
                 return@LazyColumn
             }
-            item {
+            if (!state.localOnly) item {
                 SegmentedControl(
                     options = listOf(stringResource(R.string.ops_register), stringResource(R.string.ops_contributions)),
                     selectedIndex = if (showContributions) 1 else 0,
                     onSelected = { showContributions = it == 1 },
                 )
             }
-            if (!showContributions) register(register, amounts, onOpenInvestment)
+            if (state.localOnly || !showContributions) register(register, amounts, onOpenInvestment)
             else if (summary?.detail == null) item { MissingWealthBlock() }
             else contributions(contributions, summary.detail.names, amounts)
         }

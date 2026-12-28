@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.components.SectionCard
 
 @Composable
@@ -31,8 +32,10 @@ internal fun ImportMenuScreen(onTradeRepublic: () -> Unit, onNeverless: () -> Un
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         SectionCard {
             ImportRow(R.string.import_menu_tr, R.string.import_tr_entry_description, onTradeRepublic)
-            HorizontalDivider()
-            ImportRow(R.string.import_menu_neverless, R.string.import_menu_neverless_description, onNeverless)
+            if (!LocalOnly.current) {
+                HorizontalDivider()
+                ImportRow(R.string.import_menu_neverless, R.string.import_menu_neverless_description, onNeverless)
+            }
         }
     }
 }

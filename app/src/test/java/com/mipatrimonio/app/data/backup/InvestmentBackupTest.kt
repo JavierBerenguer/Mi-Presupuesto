@@ -1,0 +1,138 @@
+package com.mipatrimonio.app.data.backup
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.db.SyncValoracionEntity
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import com.mipatrimonio.app.testutil.SettingsStoreRule
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class InvestmentBackupTest {
+    @get:Rule val settings = SettingsStoreRule()
+    private lateinit var db: AppDatabase
+    private lateinit var repository: BackupRepository
+    private val json = BackupJson()
+    private val time = "2024-01-03T12:00:00Z"
+    private val product = SyncProductoEntity(
+        "p", LOCAL_PROFILE, "Fondo", "F", "fondo", "EUR", null, null, time, "manual",
+        entidad = "Banco", extra = """{"entidad":"Banco","riesgo":3}""",
+    )
+    private val movement = SyncMovimientoEntity(
+        "m", LOCAL_PROFILE, "p", 19000, "compra", "1.20001", 10050, 50, null, "manual", "nota", time, time,
+    )
+    private val valuation = SyncValoracionEntity("v", LOCAL_PROFILE, "p", "2024-01-01", 12000, 10000)
+    private val data = BackupData(
+        1, "test", emptyMap(), investmentProducts = listOf(product),
+        investmentMovements = listOf(movement), investmentValuations = listOf(valuation),
+    )
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        repository = BackupRepository(db, settings.repository, "test", clock = { 1L })
+    }
+
+    @After fun close() = db.close()
+
+    @Test fun encryptedRoundTripIncludesOnlyLocalRowsAndReplacesThePreviousPortfolio() = runTest {
+        val dao = db.syncDao()
+        dao.upsertProducto(product)
+        dao.upsertMovimiento(movement)
+        dao.upsertValoracion(valuation)
+        dao.upsertProducto(product.copy(id = "remote", perfilId = "cloud"))
+        dao.upsertMovimiento(movement.copy(id = "other", perfilId = "cloud", productoId = "remote"))
+        dao.upsertValoracion(valuation.copy(id = "other", perfilId = "cloud", productoId = "remote"))
+        dao.upsertPrecios(listOf(SyncPrecioEntity("p", "2024-01-01", "60", "precio", time)))
+        val service = BackupService(repository)
+        val (bytes, summary) = service.create("clave de prueba".toCharArray())
+        val decoded = service.inspect(bytes, "clave de prueba".toCharArray())
+        assertEquals(2, JSONObject(json.encode(decoded).decodeToString()).getInt("formatVersion"))
+        assertEquals(data.copy(settings = decoded.settings), decoded)
+        assertEquals(0, summary.counts["investment_movement"])
+        assertEquals(1, summary.fileCounts["investment_movement"])
+        dao.upsertProducto(product.copy(id = "old"))
+        dao.clearMovimientos()
+        dao.clearValoraciones()
+        service.restore(decoded)
+        assertNull(dao.producto("old"))
+        assertEquals(data.investmentProducts, dao.productosForBackup(LOCAL_PROFILE))
+        assertEquals(data.investmentMovements, dao.allMovimientos())
+        assertEquals(data.investmentValuations, dao.valoracionesForBackup(LOCAL_PROFILE))
+        assertTrue(dao.allPrecios().isEmpty())
+    }
+
+    @Test fun versionOneOmitsInvestmentTablesAndClearsLocalInvestmentsOnRestore() = runTest {
+        val bytes = json.encode(repository.export())
+        val root = JSONObject(bytes.decodeToString())
+        assertEquals(1, root.getInt("formatVersion"))
+        assertFalse(root.getJSONObject("tables").has("investment_product"))
+        db.syncDao().upsertProducto(product)
+        repository.restore(json.decode(bytes))
+        assertNull(db.syncDao().producto(product.id))
+    }
+
+    @Test fun deletedInvestmentsAloneDoNotBlockRestoringWithAnAccount() = runTest {
+        db.syncDao().upsertProducto(product.copy(deletedAt = time))
+        db.syncDao().upsertMovimiento(movement)
+        val exported = repository.export()
+        assertFalse(exported.hasInvestments)
+        settings.repository.setSyncEmail("test@example.org")
+        repository.restore(json.decode(json.encode(exported)))
+    }
+
+    @Test fun restoringWhileConnectedOrSigningInFailsBeforeDeletion() = runTest {
+        val remote = product.copy(perfilId = "cloud")
+        db.syncDao().upsertProducto(remote)
+        settings.repository.setSyncEmail("test@example.org")
+        val guarded = BackupRepository(db, settings.repository, "test", restoreCheckpoint = { error(it) })
+        for (profile in listOf(null, "cloud")) {
+            settings.repository.setSyncProfile(profile)
+            val error = runCatching { guarded.restore(data) }.exceptionOrNull()
+            assertTrue(error is BackupException.InvalidData)
+            assertTrue(error?.message.orEmpty().contains("Cierra sesión"))
+            assertEquals(remote, db.syncDao().producto(remote.id))
+        }
+    }
+
+    @Test fun rejectsBrokenInvestments() {
+        val invalid = listOf(
+            data.copy(investmentProducts = listOf(product, product)),
+            data.copy(investmentProducts = listOf(product.copy(extra = """{"riesgo":8}"""))),
+            data.copy(investmentProducts = listOf(product.copy(extra = """{"ter":-0.01}"""))),
+            data.copy(investmentValuations = listOf(valuation.copy(fecha = "2024-01-02"))),
+            data.copy(investmentValuations = listOf(valuation.copy(aportadoMinor = -1))),
+            data.copy(investmentProducts = listOf(product.copy(tipo = "deuda"))),
+            data.copy(investmentProducts = listOf(product.copy(perfilId = "cloud"))),
+            data.copy(investmentMovements = listOf(movement.copy(destinoId = "missing"))),
+            data.copy(investmentMovements = listOf(movement.copy(unidades = "NaN"))),
+            data.copy(investmentMovements = listOf(movement.copy(tipo = "otro"))),
+            data.copy(investmentMovements = listOf(movement.copy(fecha = Long.MAX_VALUE))),
+            data.copy(investmentValuations = listOf(valuation.copy(fecha = "2024-02-31"))),
+            data.copy(investmentValuations = listOf(valuation.copy(valorMinor = -1))),
+            data.copy(investmentValuations = listOf(valuation, valuation.copy(id = "v2"))),
+        )
+        for (example in invalid) {
+            val error = runCatching { BackupValidator.validate(example, java.time.LocalDate.of(2024, 1, 1)) }.exceptionOrNull()
+            assertTrue(error is BackupException.InvalidData)
+        }
+    }
+}

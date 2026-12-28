@@ -54,6 +54,7 @@ class PortfolioViewModelTest {
     @After fun tearDown() { db.close(); Dispatchers.resetMain() }
 
     @Test fun `expone los tres estados de cartera`() = runTest {
+        settingsRule.repository.setSyncProfile("profile")
         val noSession = FakeGateway(false)
         assertEquals(PortfolioStatus.NO_SESSION, PortfolioViewModel(noSession, ledger, settingsRule.repository).uiState.first { !it.loading }.status)
         val noSummary = FakeGateway(true)
@@ -135,6 +136,7 @@ class PortfolioViewModelTest {
     }
 
     @Test fun `doble pulsacion inicia un solo refresco y avisa fallos`() = runTest {
+        settingsRule.repository.setSyncProfile("profile")
         val gateway = FakeGateway(true).apply { syncGate = CompletableDeferred() }
         val viewModel = PortfolioViewModel(gateway, ledger, settingsRule.repository)
         viewModel.uiState.first { !it.loading }
@@ -164,6 +166,34 @@ class PortfolioViewModelTest {
         val quarter = viewModel.uiState.first { !it.loading && it.period == PortfolioPeriod.TRES_MESES }
         assertEquals(92, quarter.evolution.size)
         assertEquals(12_000L, quarter.evolution.last().totalMinor)
+    }
+
+    @Test fun `en local pasa de vacío a cartera y actualiza precios sin sesión`() = runTest {
+        val gateway = FakeGateway(false)
+        val model = PortfolioViewModel(gateway, ledger, settingsRule.repository)
+        val empty = model.uiState.first { !it.loading && it.localOnly }
+        assertTrue(empty.products.isEmpty())
+        assertEquals(null, empty.summary)
+        gateway.products.value = listOf(PRODUCT)
+        gateway.summary.value = PortfolioSummaryParser.parse(VALID_JSON)
+        settingsRule.repository.setHideAmounts(true)
+        val ready = model.uiState.first { it.status == PortfolioStatus.READY && it.hideAmounts && it.products.isNotEmpty() }
+        assertTrue(ready.localOnly)
+        assertEquals(100L, ready.shown?.total?.valueMinor)
+        model.refresh()
+        model.uiState.first { !it.syncing && it.prices.failedProducts == 2 }
+        assertEquals(1, gateway.priceCalls)
+        assertEquals(0, gateway.syncCalls)
+    }
+
+    @Test fun `el aviso de precios se recuerda al reabrir y al conectar`() = runTest {
+        val settings = settingsRule.repository
+        assertFalse(settings.settings.first().pricesNoticeSeen)
+        settings.markPricesNoticeSeen()
+        val reopened = settingsRule.reopen()
+        assertTrue(reopened.settings.first().pricesNoticeSeen)
+        reopened.setSyncProfile("profile")
+        assertTrue(reopened.settings.first { !it.localOnly }.pricesNoticeSeen)
     }
 
     private class FakeGateway(private val session: Boolean) : PortfolioGateway {

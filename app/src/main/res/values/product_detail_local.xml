@@ -1,0 +1,14 @@
+<resources>
+    <string name="valuation_add">Anotar valor</string>
+    <string name="valuation_edit">Editar valor</string>
+    <string name="valuation_value">Valor</string>
+    <string name="valuation_contributed">Aportado hasta ese día (opcional)</string>
+    <string name="valuation_list">Valores anotados</string>
+    <string name="valuation_delete">Eliminar valor</string>
+    <string name="valuation_delete_message">¿Quieres eliminar el valor del %1$s?</string>
+    <string name="valuation_product_delete">Eliminar producto</string>
+    <string name="valuation_product_delete_message">Se eliminará «%1$s» junto con estos datos.\n\nOperaciones: %2$d\nValores anotados: %3$d\n\nCambiará el saldo de las cuentas asociadas. Esta acción no se puede deshacer.</string>
+    <string name="valuation_invalid">Introduce un valor válido.</string>
+    <string name="valuation_invalid_contribution">Comprueba el importe aportado o deja el campo en blanco.</string>
+    <string name="valuation_write_failed">No se pudo guardar el cambio. Vuelve a intentarlo.</string>
+</resources>

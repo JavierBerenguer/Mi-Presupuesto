@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,38 @@ private fun SummaryTimes.cutoff() = instant(generadoAt)?.plusSeconds(CLOCK_MARGI
 
 @Dao
 interface SyncDao {
+    @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId")
+    suspend fun productosForBackup(perfilId: String): List<SyncProductoEntity>
+
+    @Query("SELECT * FROM sync_valoracion WHERE perfilId = :perfilId")
+    suspend fun valoracionesForBackup(perfilId: String): List<SyncValoracionEntity>
+
+    @Query("SELECT id FROM sync_valoracion WHERE perfilId = :profile AND productoId = :product AND fecha = :date LIMIT 1")
+    suspend fun valuationOn(profile: String, product: String, date: String): String?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_valoracion WHERE perfilId = :profile AND id = :id)")
+    suspend fun hasValuation(profile: String, id: String): Boolean
+
+    @Query("SELECT * FROM sync_valoracion WHERE perfilId = :perfilId ORDER BY fecha DESC")
+    fun observeValoraciones(perfilId: String): Flow<List<SyncValoracionEntity>>
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM sync_producto WHERE perfilId = :profile AND deletedAt IS NULL)
+            OR EXISTS(SELECT 1 FROM sync_movimiento WHERE perfilId = :profile AND deletedAt IS NULL)
+            OR EXISTS(SELECT 1 FROM sync_valoracion WHERE perfilId = :profile)
+    """)
+    suspend fun hasInvestments(profile: String): Boolean
+
+    @Query("""
+        UPDATE sync_movimiento SET deletedAt = :at, updatedAt = :at
+        WHERE perfilId = :profile AND deletedAt IS NULL AND (productoId = :id OR destinoId = :id)
+    """)
+    suspend fun markProductMovementsDeleted(profile: String, id: String, at: String)
+
+    @Query("DELETE FROM sync_valoracion WHERE perfilId = :profile AND productoId = :id")
+    suspend fun deleteProductValuations(profile: String, id: String)
+
+
     @Query("SELECT * FROM sync_perfil WHERE deletedAt IS NULL ORDER BY orden, nombre") fun observePerfiles(): Flow<List<SyncPerfilEntity>>
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY nombre") fun observeProductos(perfilId: String): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
@@ -146,7 +179,7 @@ interface SyncDao {
     @Query("SELECT COUNT(*) FROM sync_movimiento WHERE cuentaId = :remoteAccountId AND deletedAt IS NULL")
     suspend fun countMovementsForAccount(remoteAccountId: String): Int
     @Query("SELECT * FROM sync_producto WHERE id = :id") suspend fun producto(id: String): SyncProductoEntity?
-    @Query("SELECT COUNT(*) FROM sync_producto") suspend fun productCount(): Int
+    @Query("SELECT COUNT(*) FROM sync_producto WHERE perfilId != '" + LOCAL_PROFILE + "'") suspend fun productCount(): Int
     /** Primero las cuentas: los saldos y movimientos las referencian (clave foránea en Supabase). */
     @Query("SELECT * FROM sync_outbox ORDER BY CASE tabla WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1 ELSE 2 END, id LIMIT 1")
     suspend fun firstOutbox(): SyncOutboxEntity?
@@ -212,6 +245,15 @@ interface SyncDao {
     @Query("DELETE FROM sync_producto WHERE perfilId IN (:ids)") suspend fun deleteProductosOf(ids: List<String>)
     @Query("DELETE FROM sync_movimiento WHERE perfilId IN (:ids)") suspend fun deleteMovimientosOf(ids: List<String>)
     @Query("DELETE FROM sync_resumen WHERE perfilId IN (:ids)") suspend fun deleteResumenOf(ids: List<String>)
+    @Query("DELETE FROM sync_producto WHERE perfilId != :keep")
+    suspend fun clearOtherProducts(keep: String)
+
+    @Query("DELETE FROM sync_movimiento WHERE perfilId != :keep")
+    suspend fun clearOtherMovements(keep: String)
+
+    @Query("DELETE FROM sync_valoracion WHERE perfilId != :keep")
+    suspend fun clearOtherValuations(keep: String)
+
     @Query("DELETE FROM sync_perfil") suspend fun clearPerfiles()
     @Query("DELETE FROM sync_producto") suspend fun clearProductos()
     @Query("DELETE FROM sync_movimiento") suspend fun clearMovimientos()

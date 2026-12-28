@@ -73,7 +73,7 @@ class InvestmentMovementSyncRepositoryTest {
         db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("p", today.toString(), "6", "Fondos", downloadedAt.toString())))
         val home = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
         val gateway = SyncPortfolioGateway(sync, ReservePrices({ error("Sin red") }, MemoryTextStore()).let { reserves ->
-            PriceRefreshRepository({ null }, db, PriceProviderRepository({ null }, MemoryTextStore(), reserves), reserves)
+            PriceRefreshRepository({ null }, db, PriceProviderRepository({ null }, MemoryTextStore(), reserves, localOnly = { false }), reserves)
         })
         val portfolio = (gateway.summary.first() as PortfolioSummaryResult.Success).summary
         assertEquals(1_200L, portfolio.total.valueMinor)
