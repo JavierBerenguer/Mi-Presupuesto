@@ -81,6 +81,9 @@ object Rutas {
     const val SINCRONIZACION = "sincronizacion-rumbo"
     const val NUEVO_PRODUCTO = "cartera/nuevo"
     const val EDITAR_PRODUCTO = "cartera/editar/{id}"
+    const val OBJETIVO_FONDO = "objetivos/fondo"
+    const val OBJETIVO_HITOS = "objetivos/hitos"
+    const val OBJETIVO_REPARTO = "objetivos/reparto"
     const val REGISTRAR_PRODUCTO = "cartera/registrar/{id}/{accion}"
     const val PRODUCTO_CARTERA = "cartera/producto/{id}"
 

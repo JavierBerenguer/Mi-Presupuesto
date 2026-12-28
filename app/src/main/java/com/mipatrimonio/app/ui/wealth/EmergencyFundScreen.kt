@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,12 +39,13 @@ import java.math.RoundingMode
 @Composable
 internal fun EmergencyFundScreen(
     onConnect: () -> Unit,
+    onEditGoal: () -> Unit,
     homeViewModel: HomeViewModel = appViewModel { c -> HomeViewModel(c.ledger, c.settings, c.sync) },
     viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
 ) {
     val home by homeViewModel.state.collectAsStateWithLifecycle()
     WealthPage(R.string.wealth_fund, viewModel, onConnect) { summary, amounts ->
-        EmergencyFundContent(summary, amounts, home?.liquidityCushion, home?.baseCurrency ?: WEALTH_CURRENCY)
+        EmergencyFundContent(summary, amounts, home?.liquidityCushion, home?.baseCurrency ?: WEALTH_CURRENCY, onEditGoal)
     }
 }
 
@@ -53,20 +55,21 @@ internal fun EmergencyFundContent(
     amounts: WealthAmounts,
     cushion: LiquidityCushion?,
     baseCurrency: String,
+    onEditGoal: () -> Unit = {},
 ) {
     val detail = summary.detail
     val fund = detail?.fund
     if (detail == null || fund == null) {
         MissingWealthBlock(amounts)
     } else {
-        FundHeadline(fund, cushion?.averageLivingExpenseMinor?.takeIf { baseCurrency == WEALTH_CURRENCY }, amounts)
+        FundHeadline(fund, cushion?.averageLivingExpenseMinor?.takeIf { baseCurrency == WEALTH_CURRENCY }, amounts, onEditGoal)
         FundAccounts(fund, detail.names, amounts)
         AverageExpense(fund, cushion, baseCurrency, amounts)
     }
 }
 
 @Composable
-private fun FundHeadline(fund: EmergencyFund, averageExpenseMinor: Long?, amounts: WealthAmounts) {
+private fun FundHeadline(fund: EmergencyFund, averageExpenseMinor: Long?, amounts: WealthAmounts, onEditGoal: () -> Unit) {
     val goal = fund.goal
     val coverage = fundCoverage(fund, averageExpenseMinor)
     SectionCard {
@@ -100,6 +103,9 @@ private fun FundHeadline(fund: EmergencyFund, averageExpenseMinor: Long?, amount
         } else if (!amounts.localOnly) {
             WealthNote(stringResource(R.string.wealth_fund_set_goal))
         }
+        if (amounts.localOnly) TextButton(onEditGoal) {
+            Text(stringResource(if (goal == null) R.string.goal_fund_set else R.string.goal_fund_edit))
+        }
     }
 }
 
@@ -121,7 +127,7 @@ private fun FundAccounts(fund: EmergencyFund, names: Map<String, String>, amount
                 }
             }
         }
-        if (!amounts.localOnly) WealthNote(stringResource(R.string.wealth_fund_edit_accounts))
+        WealthNote(stringResource(if (amounts.localOnly) R.string.wealth_fund_edit_accounts_local else R.string.wealth_fund_edit_accounts))
     }
 }
 

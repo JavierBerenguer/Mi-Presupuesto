@@ -38,6 +38,8 @@ internal object LocalInvestmentRules {
         field("respaldo", input.respaldo.takeUnless { source == "manual" })
         field("respaldoMoneda", input.respaldoMoneda.takeUnless { source == "manual" })
         extra.put("ter", input.ter)
+        extra.put("largoPlazo", input.largoPlazo)
+        extra.put("liquidez", input.liquidez)
         extra.put("riesgo", input.riesgo)
         if (privateEquity) extra.remove("tipoDetalle")
         if (old != null && (old.fuente != source || old.codigo != code)) extra.remove("exposicion")

@@ -44,7 +44,12 @@ data class LocalProduct(
     /** Composición puesta a mano; vacía, la del proveedor si la hay. */
     val paises: List<ExposureRow> = emptyList(),
     val sectores: List<ExposureRow> = emptyList(),
-)
+    val largoPlazo: Boolean = true,
+    /** Null: lo que suele ser liquidez, ver [cuentaComoLiquidez]. */
+    val liquidez: Boolean? = null,
+) {
+    val cuentaComoLiquidez: Boolean get() = liquidez ?: "$nombre ${clase.orEmpty()}".contains("monetari", ignoreCase = true)
+}
 
 /** El porcentaje, tal como se escribe. */
 data class ExposureRow(val nombre: String, val porcentaje: String)
@@ -66,6 +71,7 @@ fun SyncProductoEntity.toLocalProduct(): LocalProduct {
         clase ?: text("clase"), entidad ?: text("entidad"), text("ter")?.toBigDecimal(),
         text("riesgo")?.toInt(), text("gestora"), text("vivo"), text("respaldo"), text("respaldoMoneda"),
         exposure("paises"), exposure("sectores"),
+        fields.optBoolean("largoPlazo", true), fields.opt("liquidez") as? Boolean,
     )
 }
 

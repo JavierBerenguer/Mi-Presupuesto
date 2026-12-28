@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +85,9 @@ internal fun defaultContribution(monthlyPaceMinor: Long?): Long {
 }
 
 @Composable
-internal fun AllocationCard(allocation: PortfolioAllocation, monthlyPaceMinor: Long?, hidden: Boolean) {
+internal fun AllocationCard(
+    allocation: PortfolioAllocation, monthlyPaceMinor: Long?, hidden: Boolean, onEdit: (() -> Unit)? = null,
+) {
     val rows = allocation.rows
     val worst = rows.maxBy { (it.deviationPoints ?: BigDecimal.ZERO).abs() }
     val margin = allocation.watchThreshold ?: BigDecimal.ZERO
@@ -108,6 +111,16 @@ internal fun AllocationCard(allocation: PortfolioAllocation, monthlyPaceMinor: L
             WealthNote(stringResource(R.string.alloc_excluded, allocation.excludedNames.joinToString(" · ")))
         }
         WealthNote(stringResource(R.string.alloc_caveat))
+        onEdit?.let { TextButton(it) { Text(stringResource(R.string.goal_alloc_edit)) } }
+    }
+}
+
+/** Quien usa solo la app y aún no tiene objetivo lo define aquí. */
+@Composable
+internal fun NoAllocationCard(onSet: () -> Unit) {
+    SectionCard(title = stringResource(R.string.alloc_title)) {
+        WealthNote(stringResource(R.string.goal_alloc_intro))
+        TextButton(onSet) { Text(stringResource(R.string.goal_alloc_set)) }
     }
 }
 

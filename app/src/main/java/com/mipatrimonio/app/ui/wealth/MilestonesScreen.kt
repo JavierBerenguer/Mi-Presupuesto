@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,15 +61,16 @@ private val projectionMonthFormat = DateTimeFormatter.ofPattern("MM/yy")
 @Composable
 internal fun MilestonesScreen(
     onConnect: () -> Unit,
+    onEditMilestones: () -> Unit,
     viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
 ) {
     WealthPage(R.string.wealth_milestones_projection, viewModel, onConnect) { summary, amounts ->
-        MilestonesContent(summary, amounts)
+        MilestonesContent(summary, amounts, onEditMilestones)
     }
 }
 
 @Composable
-internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts) {
+internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts, onEditMilestones: () -> Unit = {}) {
     val detail = summary.detail
     if (detail == null || (detail.milestones.isNullOrEmpty() && detail.projection == null)) {
         MissingWealthBlock(amounts)
@@ -80,7 +82,7 @@ internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts
             WealthNote(stringResource(amounts.missingText))
         }
     } else {
-        MilestonesCard(milestones, detail.netWorthMinor, amounts)
+        MilestonesCard(milestones, detail.netWorthMinor, amounts, onEditMilestones)
     }
     val projection = detail.projection
     if (projection == null) {
@@ -93,7 +95,9 @@ internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts
 }
 
 @Composable
-private fun MilestonesCard(milestones: List<PortfolioMilestone>, netWorthMinor: Long?, amounts: WealthAmounts) {
+private fun MilestonesCard(
+    milestones: List<PortfolioMilestone>, netWorthMinor: Long?, amounts: WealthAmounts, onEditMilestones: () -> Unit,
+) {
     val next = milestones.indexOfFirst { it.date == null }
     SectionCard(title = stringResource(R.string.wealth_milestones)) {
         WealthRows {
@@ -114,6 +118,7 @@ private fun MilestonesCard(milestones: List<PortfolioMilestone>, netWorthMinor: 
                 )
             }
         }
+        if (amounts.localOnly) TextButton(onEditMilestones) { Text(stringResource(R.string.goal_milestones_edit)) }
     }
 }
 

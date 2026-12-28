@@ -21,6 +21,19 @@
     <string name="product_form_code">Código en %1$s</string>
     <string name="product_form_currency">Divisa</string>
     <string name="product_form_price">%1$s %2$s</string>
+    <string name="product_form_long_term">Inversión a largo plazo</string>
+    <string name="product_form_long_term_note">Cuenta para tu reparto objetivo.</string>
+    <string name="product_form_liquid">Cuenta como liquidez</string>
+    <string name="product_form_liquid_note">Dinero que puedes tener en el banco en unos días. Se suma en tu fondo de emergencia.</string>
+    <string name="product_form_fee">Comisión anual (opcional)</string>
+    <string name="product_form_risk">Riesgo (opcional)</string>
+    <string name="product_form_risk_none">Sin indicar</string>
+    <string name="product_form_exposure">Países y sectores</string>
+    <string name="product_form_exposure_note">Si lo rellenas, manda sobre lo que publique el producto. Lo que falte hasta 100 % queda sin clasificar.</string>
+    <string name="product_form_country">País o región</string>
+    <string name="product_form_country_add">Añadir país o región</string>
+    <string name="product_form_sector">Sector</string>
+    <string name="product_form_sector_add">Añadir sector</string>
     <string name="product_form_load_failed">No se pudo abrir el formulario. Vuelve a Inversiones e inténtalo de nuevo.</string>
     <string name="product_form_save_failed">No se pudo guardar el producto. Vuelve a intentarlo.</string>
 </resources>

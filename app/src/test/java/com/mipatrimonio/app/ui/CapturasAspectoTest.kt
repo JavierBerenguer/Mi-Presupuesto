@@ -7,7 +7,16 @@ import androidx.compose.ui.test.performTextReplacement
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
+import com.mipatrimonio.app.data.sync.AllocationGoal
+import com.mipatrimonio.app.data.sync.ExposureRow
+import com.mipatrimonio.app.data.sync.FundGoal
+import com.mipatrimonio.app.data.sync.Goals
 import com.mipatrimonio.app.data.sync.LocalProduct
+import com.mipatrimonio.app.domain.calc.motor.CandidatoReparto
+import com.mipatrimonio.app.ui.goals.AllocationGoalContent
+import com.mipatrimonio.app.ui.goals.FundGoalContent
+import com.mipatrimonio.app.ui.goals.GoalsState
+import com.mipatrimonio.app.ui.goals.MilestonesGoalContent
 import com.mipatrimonio.app.ui.portfolio.ProductDetailContent
 import com.mipatrimonio.app.ui.portfolio.ProductFormContent
 import com.mipatrimonio.app.ui.portfolio.ProductFormState
@@ -968,6 +977,59 @@ class CapturasAspectoTest {
     @Test fun formularioLocal() = capture("Producto_local", true, 1.3f, null, title = R.string.product_form_add) {
         ProductFormContent(ProductFormState(product = LocalProduct("Piso en alquiler", "inmueble")))
     }
+
+    @Test fun composicionAMano() = capture("Producto_composicion", true, 1f, null, before = {
+        compose.onNodeWithText("Añadir sector").performScrollTo()
+    }, title = R.string.product_form_edit) {
+        ProductFormContent(ProductFormState(product = LocalProduct(
+            "Fondo indexado", "fondo", ter = java.math.BigDecimal("0.0012"), riesgo = 4,
+            paises = listOf(ExposureRow("Estados Unidos", "62.5"), ExposureRow("Zona euro", "20")),
+            sectores = listOf(ExposureRow("Tecnología", "31")),
+        )))
+    }
+
+    private val candidates = listOf(
+        CandidatoReparto("f", "Fondo indexado", "Renta variable", 12_000.0, true),
+        CandidatoReparto("b", "Bonos", "Renta fija", 4_000.0, true),
+        CandidatoReparto("c", "Banco", "Efectivo", 3_000.0, null),
+    )
+
+    @Test fun objetivoDelFondo() {
+        var saved: FundGoal? = null
+        captureGoal("Objetivo_fondo", R.string.goal_fund_title, before = {
+            compose.onNodeWithText("Guardar").performScrollTo().performClick()
+        }) {
+            FundGoalContent(FundGoal.Months(java.math.BigDecimal("4.5"), 1_200_00L), GoalsState(Goals()), LiquidityCushion(
+                9_000_00L, 1_150_00L, 1_700_00L, java.math.BigDecimal.ONE, null)) { saved = it }
+        }
+        assertEquals(FundGoal.Months(java.math.BigDecimal("4.5"), 1_200_00L), saved)
+    }
+
+    @Test fun objetivoDeHitos() = captureGoal("Objetivo_hitos", R.string.goal_milestones_title, 1.3f) {
+        MilestonesGoalContent(listOf(10_000_00L, 25_000_00L, 1_000_000_00L), GoalsState(Goals(), error = "Deja al menos un hito.")) {}
+    }
+
+    @Test fun objetivoDelReparto() {
+        var saved: AllocationGoal? = null
+        val goal = AllocationGoal(weights = mapOf("Renta variable" to 70.toBigDecimal(), "Renta fija" to 30.toBigDecimal()),
+            counts = mapOf("c" to true, "ya no existe" to true))
+        captureGoal("Objetivo_reparto", R.string.alloc_title, before = {
+            // Al dar un porcentaje al efectivo, el banco cuenta solo y ya no hace falta recordarlo.
+            compose.onNodeWithText("Renta fija").performScrollTo().performTextReplacement("20")
+            compose.onNodeWithText("Efectivo").performScrollTo().performTextReplacement("10")
+            compose.onNodeWithText("Bonos").performScrollTo().performClick()
+            compose.onNodeWithText("Suman 100 %").assertExists()
+            compose.onNodeWithText("Guardar").performScrollTo().performClick()
+            compose.onNodeWithText("Renta variable").performScrollTo()
+        }) { AllocationGoalContent(goal, GoalsState(Goals(), candidates)) { saved = it } }
+        assertEquals(mapOf("Renta variable" to 70, "Renta fija" to 20, "Efectivo" to 10), saved?.weights?.mapValues { it.value.toInt() })
+        assertEquals(mapOf("b" to false), saved?.counts)
+    }
+
+    private fun captureGoal(name: String, title: Int, fontScale: Float = 1f, before: () -> Unit = {}, content: @Composable () -> Unit) =
+        capture(name, true, fontScale, null, before, title = title) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+        }
 
     @Test fun fichaManual() = capture("Ficha_local", true, 1f, null, title = R.string.cartera_products) {
         val state = PortfolioUiState(
