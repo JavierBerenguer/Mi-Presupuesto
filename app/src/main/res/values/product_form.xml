@@ -30,7 +30,7 @@
     <string name="product_form_risk_none">Sin indicar</string>
     <string name="product_form_exposure">Países y sectores</string>
     <string name="product_form_exposure_note">Si lo rellenas, manda sobre lo que publique el producto. Lo que falte hasta 100 % queda sin clasificar.</string>
-    <string name="product_form_country">País o región</string>
+    <string name="product_form_country">País</string>
     <string name="product_form_country_add">Añadir país o región</string>
     <string name="product_form_sector">Sector</string>
     <string name="product_form_sector_add">Añadir sector</string>

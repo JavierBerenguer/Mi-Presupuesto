@@ -43,4 +43,5 @@
     <string name="goal_alloc_remove">Quitar mi reparto objetivo</string>
     <string name="goal_alloc_set">Definir mi reparto</string>
     <string name="goal_alloc_edit">Cambiar mi reparto</string>
+    <string name="goal_alloc_more">Mostrar los demás tipos</string>
 </resources>

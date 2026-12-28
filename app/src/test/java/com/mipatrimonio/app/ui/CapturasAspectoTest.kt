@@ -1019,6 +1019,9 @@ class CapturasAspectoTest {
             compose.onNodeWithText("Efectivo").performScrollTo().performTextReplacement("10")
             compose.onNodeWithText("Bonos").performScrollTo().performClick()
             compose.onNodeWithText("Suman 100 %").assertExists()
+            compose.onNodeWithText("Mixtos").assertDoesNotExist()
+            compose.onNodeWithText("Mostrar los demás tipos").performScrollTo().performClick()
+            compose.onNodeWithText("Mixtos").assertExists()
             compose.onNodeWithText("Guardar").performScrollTo().performClick()
             compose.onNodeWithText("Renta variable").performScrollTo()
         }) { AllocationGoalContent(goal, GoalsState(Goals(), candidates)) { saved = it } }

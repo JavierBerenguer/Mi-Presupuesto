@@ -1,13 +1,16 @@
 package com.mipatrimonio.app.ui.goals
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
@@ -67,8 +70,11 @@ internal fun AllocationGoalContent(goal: AllocationGoal?, state: GoalsState, onS
     var rebalance by rememberSaveable { mutableStateOf(MoneyMath.toInput(start.rebalance)) }
     var includeAll by rememberSaveable { mutableStateOf(start.includeAll) }
 
-    val groups = remember(state.candidates, byProduct, start) {
-        allocationGroups(state.candidates, byProduct, start.weights.keys.takeIf { byProduct == start.byProduct }.orEmpty())
+    // Se puede querer un tipo de activo que todavía no se tiene.
+    var allClasses by rememberSaveable { mutableStateOf(false) }
+    val groups = remember(state.candidates, byProduct, allClasses, start) {
+        val saved = start.weights.keys.takeIf { byProduct == start.byProduct }.orEmpty()
+        allocationGroups(state.candidates, byProduct, if (allClasses && !byProduct) saved + TIPOS_REPARTO else saved)
     }
     fun type(group: String, text: String) {
         val changed = HashMap(typed).apply { put(group, text) }
@@ -90,6 +96,9 @@ internal fun AllocationGoalContent(goal: AllocationGoal?, state: GoalsState, onS
             chosen[item.id] ?: item.cuentaPorDefecto(byProduct, withWeight, includeAll),
         ) { chosen = HashMap(chosen).apply { put(item.id, it) } }
     }
+    if (!byProduct && !allClasses && TIPOS_REPARTO.any { type -> groups.none { it.first == type } }) {
+        TextButton({ allClasses = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.goal_alloc_more)) }
+    }
     val sum = weights.values.fold(BigDecimal.ZERO, BigDecimal::add)
     Text(stringResource(R.string.goal_alloc_sum, MoneyMath.formatQuantity(sum)), style = MaterialTheme.typography.titleMedium)
     WealthNote(stringResource(R.string.goal_alloc_sum_note))
@@ -103,7 +112,7 @@ internal fun AllocationGoalContent(goal: AllocationGoal?, state: GoalsState, onS
         canSave = GoalRules.sumsHundred(sum) && readable(watch, rebalance, *groups.map { typed[it.first].orEmpty() }.toTypedArray()),
         onSave = {
             onSave(AllocationGoal(
-                byProduct, weights, decimalOf(watch), decimalOf(rebalance), includeAll,
+                byProduct, weights.filterValues { it.signum() != 0 }, decimalOf(watch), decimalOf(rebalance), includeAll,
                 allocationChoices(state.candidates, chosen, byProduct, withWeight, includeAll),
             ))
         },
