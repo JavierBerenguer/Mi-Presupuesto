@@ -36,7 +36,8 @@ class OperacionesSincronizadasTest {
     private lateinit var sync: SyncRepository
     private var online = true
     /** El móvil y la nube van a la misma hora. */
-    private val clock get() = lastWrite().toEpochMilli()
+    private val clock get() = lastWrite().toEpochMilli() - slow
+    private var slow = 0L
     private val today = LocalDate.of(2026, 12, 22)
     private val price = BigDecimal.TEN
 
@@ -121,6 +122,37 @@ class OperacionesSincronizadasTest {
         sync.pullTable("resumen_cartera"); sync.pullTable("movimientos"); sync.synchronize()
         check("resumen antes que la fila")
         sync.borrarMovimientoInversion(id); check("borrada")
+    }
+
+    @Test fun `un borrado cuya respuesta se perdio no se resta dos veces`() = runBlocking {
+        val id = buy("m"); buy("m")
+        sync.synchronize(); publish(computer()); sync.synchronize()
+        sync.borrarMovimientoInversion(id)
+        cloud.disconnectAfterWrite = true
+        runCatching { sync.synchronize() }
+        publish(computer())
+        repeat(3) { sync.synchronize(); check("vuelta $it") }
+    }
+
+    @Test fun `volver a importar algo borrado lo recupera una sola vez`() = runBlocking {
+        for (product in listOf("p", "m")) {
+            val id = buy(product, "neverless-$product")
+            sync.synchronize(); publish(computer()); sync.synchronize()
+            sync.borrarMovimientoInversion(id)
+            sync.synchronize(); publish(computer()); sync.synchronize(); check("$product borrada")
+            val row = db.syncDao().movimiento(id)!!
+            sync.enqueueImportedMovement(row.copy(deletedAt = null, updatedAt = Instant.ofEpochMilli(clock).toString()), JSONObject())
+            check("$product importada otra vez")
+            repeat(3) { sync.synchronize(); check("$product, vuelta $it") }
+            publish(computer()); sync.synchronize(); check("$product en el resumen")
+        }
+    }
+
+    @Test fun `con el reloj del movil atrasado lo enviado sigue contando`() = runBlocking {
+        slow = 3_600_000
+        buy("m"); check("anotada")
+        repeat(3) { sync.synchronize(); check("vuelta $it") }
+        publish(computer()); sync.synchronize(); check("en el resumen")
     }
 
     @Test fun `un movil recien conectado no suma otra vez lo editado ni conserva lo borrado`() = runBlocking {

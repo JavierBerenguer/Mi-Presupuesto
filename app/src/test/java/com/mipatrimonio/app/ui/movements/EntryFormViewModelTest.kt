@@ -189,7 +189,7 @@ class EntryFormViewModelTest {
         val viewModel = viewModel("tx")
         viewModel.ready()
         viewModel.setKind(EntryKind.INCOME)
-        assertEquals(EntryKind.INCOME, viewModel.uiState.value.values.kind)
+        viewModel.uiState.first { it.values.kind == EntryKind.INCOME }
         viewModel.save()
 
         val saved = ledger.transactions.awaitValue { it.singleOrNull()?.type == TransactionType.INGRESO }.single()

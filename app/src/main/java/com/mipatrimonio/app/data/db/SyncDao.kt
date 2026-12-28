@@ -18,6 +18,10 @@ private const val CLOCK_MARGIN_SECONDS = 2L
 
 data class SummaryTimes(val generadoAt: String, val updatedAt: String)
 
+/** La web publica la hora sin decimales. Nada posterior a la llegada del resumen a la nube puede estar dentro. */
+private fun SummaryTimes.cutoff() = instant(generadoAt)?.plusSeconds(CLOCK_MARGIN_SECONDS)
+    ?.let { listOfNotNull(it, instant(updatedAt)).min() }
+
 @Dao
 interface SyncDao {
     @Query("SELECT * FROM sync_perfil WHERE deletedAt IS NULL ORDER BY orden, nombre") fun observePerfiles(): Flow<List<SyncPerfilEntity>>
@@ -55,7 +59,9 @@ interface SyncDao {
     @Transaction
     suspend fun replaceMovimiento(value: SyncMovimientoEntity) {
         val old = movimiento(value.id)
-        if (old != null && old.copy(updatedAt = value.updatedAt, creadoAt = value.creadoAt) != value && pendingCount("movimientos", value.id) == 0) {
+        val changed = old != null && if (old.deletedAt != null) old.updatedAt != value.updatedAt
+            else old.copy(updatedAt = value.updatedAt, creadoAt = value.creadoAt) != value
+        if (old != null && changed && pendingCount("movimientos", value.id) == 0) {
             keepVersion(old)
         }
         upsertMovimiento(value)
@@ -65,7 +71,10 @@ interface SyncDao {
     @Transaction
     suspend fun movementSent(outboxId: Long, id: String, at: String) {
         deleteOutbox(outboxId)
-        if (pendingCount("movimientos", id) == 0) stampMovement(id, at)
+        if (pendingCount("movimientos", id) > 0) return
+        // Un resumen que ya está en el móvil no puede contar lo que se envía ahora, aunque el reloj del móvil vaya atrasado.
+        val received = movimiento(id)?.let { summaryTimes(it.perfilId) }?.cutoff()?.plusSeconds(1)
+        stampMovement(id, listOfNotNull(instant(at), received).maxOrNull()?.toString() ?: at)
     }
     @Query("DELETE FROM sync_cursor WHERE tabla GLOB '" + LedgerNames.BASE + "*'") suspend fun clearBaseMarkers()
     @Query("DELETE FROM sync_cursor WHERE tabla NOT GLOB '" + LedgerNames.BASE + "*'") suspend fun clearSyncCursors()
@@ -91,9 +100,7 @@ interface SyncDao {
     @Transaction
     suspend fun ensureBase(perfilId: String) {
         val summary = summaryTimes(perfilId) ?: return
-        val generated = instant(summary.generadoAt) ?: return
-        // La web publica la hora sin decimales. Nada posterior a la llegada del resumen puede estar dentro.
-        val cutoff = listOfNotNull(generated.plusSeconds(CLOCK_MARGIN_SECONDS), instant(summary.updatedAt)).min()
+        val cutoff = summary.cutoff() ?: return
         fun included(at: String?) = at?.let(::instant)?.let { it <= cutoff } == true
         val pending = pendingMovementIds().toSet()
         val current = movimientosOf(perfilId)
@@ -114,7 +121,8 @@ interface SyncDao {
             deleteBaseRows(listOf(perfilId))
             upsertBase(rows.map(::SyncMovimientoBaseEntity))
         }
-        previous.filter { included(it.updatedAt) }.forEach { deletePreviousVersion(it.id, it.updatedAt) }
+        // La elegida se queda aunque esté borrada: es lo único que dice que el resumen ya no la contaba.
+        previous.filter { included(it.updatedAt) && versions[it.id] != it }.forEach { deletePreviousVersion(it.id, it.updatedAt) }
         if (marked != summary.generadoAt) upsertCursor(SyncCursorEntity(key, summary.generadoAt))
     }
 
