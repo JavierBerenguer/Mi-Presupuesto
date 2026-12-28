@@ -103,7 +103,7 @@ class ProductFormViewModelTest {
 
     @Test fun editarConservaLosDatosNoVisibles() = runTest {
         val original = candidate.toLocalProduct().copy(
-            ter = BigDecimal("0.12"), riesgo = 2, gestora = "Gestora", respaldo = "ABC", respaldoMoneda = "USD",
+            comision = "12", riesgo = 2, gestora = "Gestora", respaldo = "ABC", respaldoMoneda = "USD",
         )
         val vm = form(original)
         val draft = requireNotNull(vm.uiState.first { !it.loading }.product)

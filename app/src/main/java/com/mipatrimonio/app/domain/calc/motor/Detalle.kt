@@ -32,9 +32,12 @@ internal fun Calculo.detalle(indices: Indices, serie: List<Double>, aportado: Do
     }
 }
 
+/** Lo que se cuenta como dinero disponible si no se dice otra cosa. */
+internal fun esMonetario(vararg textos: String?) = textos.any { it?.contains("monetari", true) == true }
+
 private fun Calculo.fondo(): Campos? {
     val liquidos = todos.filter { p ->
-        p.valor > 0 && (p.cfg.liquidez ?: (p.cfg.tipo == "efectivo" || "${p.clase} ${p.cfg.nombre} ${p.tipo}".contains("monetari", true)))
+        p.valor > 0 && (p.cfg.liquidez ?: (p.cfg.tipo == "efectivo" || esMonetario(p.clase, p.cfg.nombre, p.tipo)))
     }.sortedByDescending { it.valor }
     val c = entrada.ajustes.colchon as? Map<*, *>
     val fijo = c?.get("modo") == "importe"

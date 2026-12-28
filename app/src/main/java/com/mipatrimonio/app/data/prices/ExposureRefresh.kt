@@ -14,6 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val VALID_DAYS = 30L
+private const val MAX_SECONDS = 30
 private val msCode = Regex("(F0|0P)[A-Z0-9]{6,10}")
 private val types = setOf("fondo", "etf", "pension", "otro", "bono")
 
@@ -24,8 +25,11 @@ internal class ExposureRefresh(
     suspend fun refresh(today: LocalDate) {
         val provider = DataProvider.MORNINGSTAR
         if (!providers.localOnly() || !providers.load().usable(provider)) return
+        val start = System.nanoTime()
         for (product in db.syncDao().productosForBackup(LOCAL_PROFILE)) {
             if (!product.needsExposure(today)) continue
+            // Con el servidor lento, lo que falte queda para la siguiente actualización.
+            if (System.nanoTime() - start > MAX_SECONDS * 1_000_000_000L) return
             val data = try {
                 parseExposure(market.get(url(requireNotNull(product.codigo)), provider, null))
             } catch (cancelled: CancellationException) {

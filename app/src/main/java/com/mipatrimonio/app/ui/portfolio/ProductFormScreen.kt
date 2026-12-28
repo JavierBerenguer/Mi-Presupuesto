@@ -31,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,12 +51,13 @@ import com.mipatrimonio.app.domain.calc.motor.SECTORES
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.DropdownField
+import com.mipatrimonio.app.ui.common.FormError
 import com.mipatrimonio.app.ui.common.LoadingBox
+import com.mipatrimonio.app.ui.common.SwitchRow
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.common.unreadableNumber
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.components.WealthNote
-import com.mipatrimonio.app.ui.goals.GoalSwitch
-import com.mipatrimonio.app.ui.goals.toInput
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -112,11 +112,6 @@ internal fun ProductFormContent(
             }
         }
     }
-}
-
-@Composable
-private fun FormError(message: String) {
-    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
@@ -196,8 +191,8 @@ private fun ProductFields(p: LocalProduct, state: ProductFormState, change: (Loc
             { type -> type?.let { change(p.copy(tipo = it)) } },
         )
         ProductText(R.string.product_form_id, p.identificador.orEmpty()) { change(p.copy(identificador = it.ifBlank { null })) }
-        ProductText(R.string.product_form_broker, p.entidad.orEmpty(), state.brokers) { change(p.copy(entidad = it.ifBlank { null })) }
-        ProductText(R.string.product_form_class, p.clase.orEmpty(), state.classes) { change(p.copy(clase = it.ifBlank { null })) }
+        ProductText(R.string.product_form_broker, p.entidad.orEmpty(), state.brokers.ifEmpty { null }) { change(p.copy(entidad = it.ifBlank { null })) }
+        ProductText(R.string.product_form_class, p.clase.orEmpty(), state.classes.ifEmpty { null }) { change(p.copy(clase = it.ifBlank { null })) }
     }
     if (p.tipo != "private_equity") SectionCard {
         DropdownField(
@@ -215,13 +210,14 @@ private fun ProductFields(p: LocalProduct, state: ProductFormState, change: (Loc
         }
     }
     SectionCard {
-        GoalSwitch(stringResource(R.string.product_form_long_term), p.largoPlazo, stringResource(R.string.product_form_long_term_note)) {
+        SwitchRow(stringResource(R.string.product_form_long_term), p.largoPlazo, stringResource(R.string.product_form_long_term_note)) {
             change(p.copy(largoPlazo = it))
         }
-        GoalSwitch(stringResource(R.string.product_form_liquid), p.cuentaComoLiquidez, stringResource(R.string.product_form_liquid_note)) {
+        SwitchRow(stringResource(R.string.product_form_liquid), p.cuentaComoLiquidez, stringResource(R.string.product_form_liquid_note)) {
             change(p.copy(liquidez = it))
         }
-        PercentField(p.ter) { change(p.copy(ter = it)) }
+        AmountField(stringResource(R.string.product_form_fee), p.comision, { change(p.copy(comision = it)) },
+            suffix = "%", isError = unreadableNumber(p.comision))
         DropdownField(
             stringResource(R.string.product_form_risk), (1..7).toList(), p.riesgo, { it.toString() },
             { change(p.copy(riesgo = it)) }, noneLabel = stringResource(R.string.product_form_risk_none),
@@ -237,24 +233,14 @@ private fun ProductFields(p: LocalProduct, state: ProductFormState, change: (Loc
 private val countryNames = PAISES_POR_REGION.keys + PAISES.values.sorted()
 private val sectorNames = SECTORES.values.toSortedSet()
 
-/** La comisión anual se guarda en tanto por uno y se escribe en tanto por ciento. */
-@Composable
-private fun PercentField(fraction: BigDecimal?, onChange: (BigDecimal?) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(fraction?.movePointRight(2)?.toInput().orEmpty()) }
-    AmountField(stringResource(R.string.product_form_fee), text, {
-        text = it
-        onChange(MoneyMath.parse(it)?.movePointLeft(2))
-    }, suffix = "%", isError = text.isNotBlank() && MoneyMath.parse(text) == null)
-}
-
 @Composable
 private fun ExposureRows(name: Int, add: Int, options: Collection<String>, rows: List<ExposureRow>, change: (List<ExposureRow>) -> Unit) {
     rows.forEachIndexed { index, row ->
         fun set(value: ExposureRow) = change(rows.toMutableList().also { it[index] = value })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val matches = options.filter { it.contains(row.nombre.trim(), ignoreCase = true) && it != row.nombre }.take(6)
+            val matches = options.filter { it.contains(row.nombre.trim(), ignoreCase = true) && it != row.nombre }
             Box(Modifier.weight(1.6f)) { ProductText(name, row.nombre, matches) { set(row.copy(nombre = it)) } }
-            AmountField("%", row.porcentaje, { set(row.copy(porcentaje = it)) }, Modifier.weight(1f))
+            AmountField("%", row.porcentaje, { set(row.copy(porcentaje = it)) }, Modifier.weight(1f), isError = unreadableNumber(row.porcentaje))
             IconButton({ change(rows.filterIndexed { i, _ -> i != index }) }) {
                 Icon(Icons.Filled.Close, stringResource(R.string.goal_remove_row, row.nombre))
             }
@@ -265,8 +251,8 @@ private fun ExposureRows(name: Int, add: Int, options: Collection<String>, rows:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProductText(label: Int, value: String, options: List<String> = emptyList(), onChange: (String) -> Unit) {
-    if (options.isEmpty()) {
+private fun ProductText(label: Int, value: String, options: List<String>? = null, onChange: (String) -> Unit) {
+    if (options == null) {
         OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(stringResource(label)) }, singleLine = true)
         return
     }
@@ -281,7 +267,8 @@ private fun ProductText(label: Int, value: String, options: List<String> = empty
                 }
             },
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        // Sin opciones se esconde solo el menú: cambiar de campo cerraría el teclado al escribir.
+        ExposedDropdownMenu(expanded = expanded && options.isNotEmpty(), onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(text = { Text(option) }, onClick = { onChange(option); expanded = false })
             }

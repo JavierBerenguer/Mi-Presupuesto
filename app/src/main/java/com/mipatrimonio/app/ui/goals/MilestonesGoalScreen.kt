@@ -18,15 +18,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.data.sync.GoalRules
 import com.mipatrimonio.app.data.sync.Goals
 import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.components.WealthNote
-
-private const val MAX_MILESTONES = 20
 
 @Composable
 internal fun MilestonesGoalScreen(
@@ -48,18 +46,18 @@ internal fun MilestonesGoalContent(saved: List<Long>, state: GoalsState, onSave:
         texts.forEachIndexed { index, text ->
             val label = stringResource(R.string.goal_milestone, index + 1)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AmountField(label, text, { change { this[index] = it } }, Modifier.weight(1f), suffix = Currencies.EUR)
+                GoalNumber(label, text, { change { this[index] = it } }, Modifier.weight(1f), suffix = Currencies.EUR)
                 IconButton({ change { removeAt(index) } }) {
                     Icon(Icons.Filled.Close, stringResource(R.string.goal_remove_row, label))
                 }
             }
         }
-        if (texts.size < MAX_MILESTONES) TextButton({ change { add("") } }, Modifier.fillMaxWidth()) {
+        if (texts.size < GoalRules.MAX_MILESTONES) TextButton({ change { add("") } }, Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.goal_milestone_add))
         }
     }
     GoalActions(
-        state, onSave = { onSave(texts.filter { it.isNotBlank() }.map(::euroCents)) },
+        state, canSave = readable(*texts.toTypedArray()), onSave = { onSave(texts.filter { it.isNotBlank() }.map(::euroCents)) },
         remove = R.string.goal_milestones_reset, onRemove = { onSave(null) }.takeIf { saved != Goals().milestonesMinor },
     )
 }

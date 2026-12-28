@@ -199,6 +199,7 @@ interface SyncDao {
     @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
     fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
     @Upsert suspend fun upsertAjustes(value: SyncAjustesEntity)
+    @Query("DELETE FROM sync_ajustes WHERE perfilId = :profile") suspend fun deleteAjustes(profile: String)
     @Query("DELETE FROM sync_ajustes") suspend fun clearAjustes()
 
     @Query("SELECT * FROM sync_cierre") fun observeCierres(): Flow<List<SyncCierreEntity>>

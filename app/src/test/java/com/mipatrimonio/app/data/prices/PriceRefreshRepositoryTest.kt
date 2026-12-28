@@ -155,6 +155,21 @@ class PriceRefreshRepositoryTest {
         assertEquals(2, requests.size)
     }
 
+    @Test fun `sin red el historial se vuelve a intentar el mismo dia`() = runTest {
+        var online = false
+        var requests = 0
+        val repository = localRepository(MarketHttp {
+            requests++
+            if (!online) throw java.io.IOException("sin red")
+            yahooBody("5")
+        }) { true }
+        repository.completeHistory()
+        online = true
+        repository.completeHistory()
+        assertEquals(2, requests)
+        assertTrue(db.syncDao().historico().any { it.clave == "p:a" })
+    }
+
     @Test fun `dos actualizaciones a la vez piden el historial una sola vez`() = runTest {
         val requests = mutableListOf<String>()
         val repository = localRepository(MarketHttp { requests += it; delay(1_000); yahooBody("5") }) { true }

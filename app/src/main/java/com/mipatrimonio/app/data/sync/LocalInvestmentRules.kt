@@ -37,7 +37,9 @@ internal object LocalInvestmentRules {
         field("vivo", input.vivo.takeUnless { privateEquity })
         field("respaldo", input.respaldo.takeUnless { source == "manual" })
         field("respaldoMoneda", input.respaldoMoneda.takeUnless { source == "manual" })
-        extra.put("ter", input.ter)
+        extra.put("ter", input.comision.takeIf { it.isNotBlank() }?.let { text ->
+            requireNotNull(MoneyMath.parse(text)) { "La comisión anual no es un porcentaje válido." }.movePointLeft(2)
+        })
         extra.put("largoPlazo", input.largoPlazo)
         extra.put("liquidez", input.liquidez)
         extra.put("riesgo", input.riesgo)
@@ -49,7 +51,7 @@ internal object LocalInvestmentRules {
             JSONObject().put("paises", exposure(countries, "países")).put("sectores", exposure(sectors, "sectores"))
         })
         return SyncProductoEntity(
-            old?.id ?: UUID.randomUUID().toString(), LOCAL_PROFILE, name, input.corto.trim().ifEmpty { name.take(24) },
+            old?.id ?: UUID.randomUUID().toString(), LOCAL_PROFILE, name, input.corto.trim().ifEmpty { name.take(24).trim() },
             input.tipo, currency, input.identificador?.trim()?.ifEmpty { null }, null, now, source,
             extra.nullableString("clase"), extra.nullableString("entidad"), code, extra.toString(),
         ).also(::validateProduct)

@@ -72,7 +72,19 @@ class LocalGoalsTest {
 
         goals.saveFund(null); goals.saveAllocation(null); goals.saveMilestones(null)
         assertEquals(Goals(), goals.load())
+        assertNull(dao.observeAjustes(LOCAL_PROFILE).first())   // sin objetivos, la copia no cambia de formato
         assertEquals(7, summary().detail?.milestones?.size)
+    }
+
+    @Test fun `el reparto por producto reconoce un nombre corto que acaba en espacio`() = runBlocking {
+        val local = sync.localInvestments
+        val id = local.saveProduct(product = LocalProduct("iShares Core MSCI World UCITS ETF", "etf"))
+        assertEquals("iShares Core MSCI World", dao.producto(id)?.corto)
+        dao.upsertProducto(requireNotNull(dao.producto(id)).copy(corto = "iShares Core MSCI World "))
+        local.saveValuation(null, id, day, 10000, 10000)
+        val group = sync.localPortfolio.allocationCandidates().single().grupo(porProducto = true)
+        goals.saveAllocation(allocation(group to "100").copy(byProduct = true))
+        assertEquals(1, summary().detail?.allocation?.rows?.size)
     }
 
     @Test fun `guardar uno conserva los demas y lo que no conoce`() = runBlocking {
@@ -99,6 +111,18 @@ class LocalGoalsTest {
         fails("20 hitos") { goals.saveMilestones(List(21) { it + 1L }) }
         settings.repository.setSyncEmail("a@example.org")
         fails("cerrar sesión") { goals.saveFund(null) }
+    }
+
+    @Test fun `un fondo que no cabe en un importe no rompe la pantalla`() {
+        assertNull(FundGoal.Months(BigDecimal("1e30"), 100).totalMinor)
+        assertEquals(540000L, FundGoal.Months(BigDecimal("4.5"), 120000).totalMinor)
+    }
+
+    @Test fun `la comision se escribe en porcentaje y se guarda en tanto por uno`() = runBlocking {
+        val id = sync.localInvestments.saveProduct(product = LocalProduct("Fondo", "fondo", comision = "0,12"))
+        val row = requireNotNull(dao.producto(id))
+        assertEquals(0.0012, JSONObject(requireNotNull(row.extra)).getDouble("ter"), 0.0)
+        assertEquals("0.12", row.toLocalProduct().comision)
     }
 
     @Test fun `la composicion a mano se guarda, llega al resumen y valida nombres y suma`() = runBlocking {

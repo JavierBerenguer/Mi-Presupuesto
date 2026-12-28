@@ -167,7 +167,7 @@ class LocalInvestmentsTest {
         val candidate = ProductCandidate("yahoo", "F", "Fondo", "fondo", "ISIN", "V", null, "EUR", BigDecimal.ONE, day)
         val typed = candidate.toLocalProduct().copy(
             corto = "Fondo", gestora = "G", respaldo = "R", respaldoMoneda = "USD", clase = "Fondos",
-            entidad = "Banco", riesgo = 3, ter = BigDecimal("0.001"),
+            entidad = "Banco", riesgo = 3, comision = "0.1",
         )
         assertEquals(fund.copy(identificador = "ISIN", vivo = "V"), candidate.toLocalProduct())
         val id = local.saveProduct(product = typed)
@@ -194,7 +194,7 @@ class LocalInvestmentsTest {
 
     @Test fun `un valor diario por producto sin negativos ni fechas futuras`() = runBlocking {
         for (invalid in listOf(fund.copy(nombre = " "), fund.copy(tipo = "deuda"), fund.copy(codigo = ""), fund.copy(moneda = "X"),
-            fund.copy(ter = BigDecimal("-0.01")), fund.copy(riesgo = 8))) {
+            fund.copy(comision = "-1"), fund.copy(comision = "algo"), fund.copy(riesgo = 8))) {
             assertTrue(runCatching { local.saveProduct(product = invalid) }.exceptionOrNull() is IllegalArgumentException)
         }
         val id = local.saveProduct(product = LocalProduct("Piso", "inmueble"))

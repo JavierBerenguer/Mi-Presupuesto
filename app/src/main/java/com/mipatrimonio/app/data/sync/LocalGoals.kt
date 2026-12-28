@@ -13,15 +13,28 @@ import org.json.JSONObject
 internal val DEFAULT_MILESTONES = listOf(10000, 25000, 50000, 100000, 250000, 500000, 1000000)
 
 sealed interface FundGoal {
-    data class Months(val months: BigDecimal, val monthlyMinor: Long) : FundGoal
-    data class Amount(val amountMinor: Long) : FundGoal
+    /** Lo que hay que reunir; null si no cabe en un importe. */
+    val totalMinor: Long?
+
+    data class Months(val months: BigDecimal, val monthlyMinor: Long) : FundGoal {
+        override val totalMinor get() = runCatching {
+            MoneyMath.toMinor(months * MoneyMath.toDecimal(monthlyMinor, "EUR"), "EUR")
+        }.getOrNull()
+    }
+    data class Amount(val amountMinor: Long) : FundGoal {
+        override val totalMinor get() = amountMinor
+    }
 }
+
+/** Los márgenes de partida, en puntos. */
+private val WATCH = BigDecimal(3)
+private val REBALANCE = BigDecimal(5)
 
 data class AllocationGoal(
     val byProduct: Boolean = false,
     val weights: Map<String, BigDecimal> = emptyMap(),
-    val watch: BigDecimal = BigDecimal(3),
-    val rebalance: BigDecimal = BigDecimal(5),
+    val watch: BigDecimal = WATCH,
+    val rebalance: BigDecimal = REBALANCE,
     val includeAll: Boolean = false,
     /** Productos metidos o sacados a mano, por encima de la regla general. */
     val counts: Map<String, Boolean> = emptyMap(),
@@ -35,6 +48,8 @@ data class Goals(
 
 /** Las reglas y los nombres de `almacen.py`: lo guardado aquí tiene la misma forma que los ajustes de la cuenta. */
 internal object GoalRules {
+    const val MAX_MILESTONES = 20
+
     fun fund(goal: FundGoal): JSONObject = when (goal) {
         is FundGoal.Months -> {
             val months = goal.months.setScale(1, HALF_EVEN)
@@ -51,15 +66,14 @@ internal object GoalRules {
 
     fun allocation(goal: AllocationGoal): JSONObject {
         require(goal.weights.values.none { it.signum() < 0 }) { "Los porcentajes no pueden ser negativos." }
-        val weights = goal.weights.mapKeys { it.key.trim().take(80) }
-            .mapValues { it.value.setScale(2, HALF_EVEN) }.filterValues { it.signum() > 0 }
+        val weights = goal.weights.mapValues { it.value.setScale(2, HALF_EVEN) }.filterValues { it.signum() > 0 }
         require(weights.isNotEmpty()) { "Pon el % que quieres en al menos un grupo." }
         val sum = weights.values.reduce(BigDecimal::add)
         require(sumsHundred(sum)) {
             "Los porcentajes suman ${MoneyMath.formatQuantity(sum)} %: tienen que sumar 100 %."
         }
-        val watch = goal.watch.takeIf { it.signum() > 0 } ?: BigDecimal(3)
-        val rebalance = goal.rebalance.takeIf { it.signum() > 0 } ?: BigDecimal(5)
+        val watch = goal.watch.takeIf { it.signum() > 0 } ?: WATCH
+        val rebalance = goal.rebalance.takeIf { it.signum() > 0 } ?: REBALANCE
         require(rebalance >= watch) { "El margen para rebalancear tiene que ser mayor que el de vigilar." }
         return JSONObject().put("por", if (goal.byProduct) "producto" else "clase").put("pesos", JSONObject().also { json -> weights.forEach(json::put) })
             .put("vigilar", watch).put("rebalancear", rebalance).put("conEfectivo", goal.includeAll).apply {
@@ -73,7 +87,7 @@ internal object GoalRules {
         val sorted = amounts.distinct().sorted()
         require(sorted.isNotEmpty()) { "Deja al menos un hito." }
         require(sorted.first() > 0) { "Los hitos tienen que ser mayores que 0." }
-        require(sorted.size <= 20) { "Como mucho, 20 hitos." }
+        require(sorted.size <= MAX_MILESTONES) { "Como mucho, $MAX_MILESTONES hitos." }
         return JSONArray().also { json -> sorted.forEach { json.put(euros(it)) } }
     }
 
@@ -126,6 +140,8 @@ class LocalGoals internal constructor(
 
     private suspend fun save(key: String, value: Any?) = investments.write {
         val data = dao.observeAjustes(LOCAL_PROFILE).first()?.datosJson?.let(::JSONObject) ?: JSONObject()
-        dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE, data.put(key, value).toString(), now()))
+        data.put(key, value)
+        if (data.length() == 0) dao.deleteAjustes(LOCAL_PROFILE)
+        else dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE, data.toString(), now()))
     }
 }

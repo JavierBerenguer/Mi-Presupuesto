@@ -14,7 +14,6 @@ import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.FundGoal
 import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.components.SegmentedControl
@@ -41,34 +40,31 @@ internal fun FundGoalScreen(
 internal fun FundGoalContent(goal: FundGoal?, state: GoalsState, cushion: LiquidityCushion?, onSave: (FundGoal?) -> Unit) {
     val savedMonths = goal as? FundGoal.Months
     var byAmount by rememberSaveable { mutableStateOf(goal is FundGoal.Amount) }
-    var months by rememberSaveable { mutableStateOf(savedMonths?.months?.toInput() ?: "6") }
+    var months by rememberSaveable { mutableStateOf(savedMonths?.months?.let(MoneyMath::toInput) ?: "6") }
     var expense by rememberSaveable { mutableStateOf(savedMonths?.let { MoneyMath.toInput(it.monthlyMinor, Currencies.EUR) }.orEmpty()) }
     var amount by rememberSaveable {
         mutableStateOf((goal as? FundGoal.Amount)?.let { MoneyMath.toInput(it.amountMinor, Currencies.EUR) }.orEmpty())
     }
+    val typed = if (byAmount) FundGoal.Amount(euroCents(amount)) else FundGoal.Months(decimalOf(months), euroCents(expense))
     WealthNote(stringResource(R.string.goal_fund_intro))
     SectionCard {
         SegmentedControl(
             listOf(stringResource(R.string.goal_fund_by_months), stringResource(R.string.goal_fund_by_amount)),
             if (byAmount) 1 else 0, { byAmount = it == 1 },
         )
-        val totalMinor = if (byAmount) {
-            AmountField(stringResource(R.string.goal_fund_amount), amount, { amount = it }, suffix = Currencies.EUR)
-            euroCents(amount)
+        if (byAmount) {
+            GoalNumber(stringResource(R.string.goal_fund_amount), amount, { amount = it }, suffix = Currencies.EUR)
         } else {
-            AmountField(stringResource(R.string.goal_fund_months), months, { months = it })
-            AmountField(stringResource(R.string.goal_fund_expense), expense, { expense = it }, suffix = Currencies.EUR)
+            GoalNumber(stringResource(R.string.goal_fund_months), months, { months = it })
+            GoalNumber(stringResource(R.string.goal_fund_expense), expense, { expense = it }, suffix = Currencies.EUR)
             if (cushion != null) AverageExpense(cushion) { expense = MoneyMath.toInput(it, Currencies.EUR) }
-            MoneyMath.toMinor(decimalOf(months) * MoneyMath.toDecimal(euroCents(expense), Currencies.EUR), Currencies.EUR)
         }
-        if (totalMinor > 0) Text(
-            stringResource(R.string.goal_fund_total, MoneyMath.format(totalMinor, Currencies.EUR)),
-            style = MaterialTheme.typography.titleMedium,
-        )
+        typed.totalMinor?.takeIf { it > 0 }?.let {
+            Text(stringResource(R.string.goal_fund_total, MoneyMath.format(it, Currencies.EUR)), style = MaterialTheme.typography.titleMedium)
+        }
     }
     GoalActions(
-        state,
-        onSave = { onSave(if (byAmount) FundGoal.Amount(euroCents(amount)) else FundGoal.Months(decimalOf(months), euroCents(expense))) },
+        state, canSave = if (byAmount) readable(amount) else readable(months, expense), onSave = { onSave(typed) },
         remove = R.string.goal_fund_remove, onRemove = goal?.let { { onSave(null) } },
     )
 }

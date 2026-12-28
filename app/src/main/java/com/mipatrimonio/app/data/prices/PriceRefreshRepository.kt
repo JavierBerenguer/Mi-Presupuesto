@@ -57,24 +57,27 @@ class PriceRefreshRepository(
         // Lo que un proveedor no tiene no se vuelve a pedir en cada arranque: basta una vez al día.
         val attempt = SyncHistoricoEntity(ATTEMPT_MARK, "$today ${missing.map { it.toString() }.sorted().hashCode()}")
         if (attempt in db.syncDao().historico()) return@withLock
-        withContext(work) { download(client = null) }
-        db.syncDao().upsertHistorico(listOf(attempt))
+        // Sin red no cuenta como intento: se repite al volver a abrir la app.
+        if (withContext(work) { download(client = null) }.answered) db.syncDao().upsertHistorico(listOf(attempt))
     }
 
     /** Sin cuenta, de una en una: dos a la vez pedirían el mismo historial dos veces. */
     suspend fun refresh(): PriceRefreshResult = withContext(work) {
-        if (providers.localOnly()) localTurn.withLock { download(client = null) }
-        else authProvider()?.let { download(it) } ?: PriceRefreshResult()
+        if (providers.localOnly()) localTurn.withLock { download(client = null) }.result
+        else authProvider()?.let { download(it) }?.result ?: PriceRefreshResult()
     }
 
-    private suspend fun download(client: SyncAuthClient?): PriceRefreshResult {
+    /** [answered]: todos los proveedores han contestado y lo recibido está guardado. */
+    private class Download(val result: PriceRefreshResult, val answered: Boolean)
+
+    private suspend fun download(client: SyncAuthClient?): Download {
         val dao = db.syncDao()
         val clearGeneration = db.priceClearGeneration()
         val products = try {
             if (client == null) localProducts() else loadProducts(client)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) { return PriceRefreshResult(catalogUnavailable = true) }
+        } catch (_: Exception) { return Download(PriceRefreshResult(catalogUnavailable = true), answered = false) }
         val settings = providers.load()
         val refreshTime = now()
         val today = refreshTime.atZone(ZoneOffset.UTC).toLocalDate()
@@ -107,10 +110,12 @@ class PriceRefreshRepository(
                 SyncCierreEntity(product.id, quote.date.toString(), value.toPlainString())
             }
         }
+        var saved = false
         db.withTransaction {
             val valid = if (client == null) providers.localOnly() && localProducts() == products
             else !providers.localOnly() && authProvider() === client && client.hasSession()
             if (valid && db.priceClearGeneration() == clearGeneration) {
+                saved = true
                 val existing = dao.allPrecios().associateBy(SyncPrecioEntity::productoId)
                 val newer = built.localPrices.filter { row ->
                     existing[row.productoId]?.fecha?.let { row.fecha >= it } ?: true
@@ -156,7 +161,7 @@ class PriceRefreshRepository(
             failedProducts += upload(uploader, "precios", "user_id,producto_id,fecha", built.priceRows)
                 .map { it.getString("producto_id") }
         }
-        return PriceRefreshResult(failedProducts.size)
+        return Download(PriceRefreshResult(failedProducts.size), saved && responses.values.none { it == null })
     }
 
     private data class BuiltPrices(
@@ -408,5 +413,5 @@ class PriceRefreshRepository(
 
 internal fun fxKey(currency: String) = SeriesKey(PriceSource.YAHOO, "${currency}EUR=X")
 
-// Misma asignación que CLASE_DEFECTO en rumbo-main/app/motor.py.
+/** Marca del último intento de completar el historial: se intenta una vez al día. */
 private const val ATTEMPT_MARK = "intento"

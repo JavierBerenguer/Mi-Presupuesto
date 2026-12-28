@@ -7,7 +7,8 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.prices.ProductCandidate
 import com.mipatrimonio.app.data.repository.SettingsRepository
-import java.math.BigDecimal
+import com.mipatrimonio.app.domain.calc.motor.esMonetario
+import com.mipatrimonio.app.domain.model.MoneyMath
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +36,8 @@ data class LocalProduct(
     val identificador: String? = null,
     val clase: String? = null,
     val entidad: String? = null,
-    val ter: BigDecimal? = null,
+    /** Comisión anual en %, tal como se escribe. */
+    val comision: String = "",
     val riesgo: Int? = null,
     val gestora: String? = null,
     val vivo: String? = null,
@@ -48,7 +50,7 @@ data class LocalProduct(
     /** Null: lo que suele ser liquidez, ver [cuentaComoLiquidez]. */
     val liquidez: Boolean? = null,
 ) {
-    val cuentaComoLiquidez: Boolean get() = liquidez ?: "$nombre ${clase.orEmpty()}".contains("monetari", ignoreCase = true)
+    val cuentaComoLiquidez: Boolean get() = liquidez ?: esMonetario(nombre, clase)
 }
 
 /** El porcentaje, tal como se escribe. */
@@ -68,7 +70,7 @@ fun SyncProductoEntity.toLocalProduct(): LocalProduct {
     }
     return LocalProduct(
         nombre, tipo, corto.orEmpty(), fuente ?: "manual", codigo.orEmpty(), moneda, identificador,
-        clase ?: text("clase"), entidad ?: text("entidad"), text("ter")?.toBigDecimal(),
+        clase ?: text("clase"), entidad ?: text("entidad"), text("ter")?.let { MoneyMath.toInput(it.toBigDecimal().movePointRight(2)) }.orEmpty(),
         text("riesgo")?.toInt(), text("gestora"), text("vivo"), text("respaldo"), text("respaldoMoneda"),
         exposure("paises"), exposure("sectores"),
         fields.optBoolean("largoPlazo", true), fields.opt("liquidez") as? Boolean,

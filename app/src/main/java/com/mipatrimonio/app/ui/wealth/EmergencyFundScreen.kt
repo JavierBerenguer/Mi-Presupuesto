@@ -61,6 +61,7 @@ internal fun EmergencyFundContent(
     val fund = detail?.fund
     if (detail == null || fund == null) {
         MissingWealthBlock(amounts)
+        if (amounts.localOnly) EditFundButton(R.string.goal_fund_set, onEditGoal)
     } else {
         FundHeadline(fund, cushion?.averageLivingExpenseMinor?.takeIf { baseCurrency == WEALTH_CURRENCY }, amounts, onEditGoal)
         FundAccounts(fund, detail.names, amounts)
@@ -103,11 +104,12 @@ private fun FundHeadline(fund: EmergencyFund, averageExpenseMinor: Long?, amount
         } else if (!amounts.localOnly) {
             WealthNote(stringResource(R.string.wealth_fund_set_goal))
         }
-        if (amounts.localOnly) TextButton(onEditGoal) {
-            Text(stringResource(if (goal == null) R.string.goal_fund_set else R.string.goal_fund_edit))
-        }
+        if (amounts.localOnly) EditFundButton(if (goal == null) R.string.goal_fund_set else R.string.goal_fund_edit, onEditGoal)
     }
 }
+
+@Composable
+private fun EditFundButton(label: Int, onClick: () -> Unit) = TextButton(onClick) { Text(stringResource(label)) }
 
 @Composable
 private fun FundAccounts(fund: EmergencyFund, names: Map<String, String>, amounts: WealthAmounts) {

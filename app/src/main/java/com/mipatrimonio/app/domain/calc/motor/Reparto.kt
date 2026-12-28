@@ -23,7 +23,7 @@ private fun Posicion.candidato() =
 fun candidatosReparto(entrada: MotorEntrada): List<CandidatoReparto> =
     entrada.calcular()?.activos.orEmpty().filter { it.valor > 0 }.map { it.candidato() }
 
-internal fun tipoTexto(texto: String): String? {
+private fun tipoTexto(texto: String): String? {
     val reglas = listOf(
         "monetari|money market|liquidez" to "Monetario",
         "mixt|allocation|multiactivo" to "Mixtos",

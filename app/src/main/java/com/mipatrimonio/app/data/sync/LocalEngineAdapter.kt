@@ -36,7 +36,7 @@ private fun SyncProductoEntity.product(): Producto {
     val data = extra?.let(::JSONObject) ?: JSONObject()
     fun text(key: String) = if (data.isNull(key)) null else data.optString(key)
     return Producto(
-        id, nombre, tipo.lowercase(), corto ?: nombre.take(24), fuente ?: "manual",
+        id, nombre, tipo.lowercase(), corto ?: nombre.take(24).trim(), fuente ?: "manual",
         (clase ?: text("clase"))?.takeIf { it.isNotBlank() }, entidad ?: text("entidad").orEmpty(),
         moneda, codigo.orEmpty(), text("tipoDetalle").orEmpty(),
         liquidez = data.opt("liquidez") as? Boolean, ter = text("ter")?.toDoubleOrNull(),

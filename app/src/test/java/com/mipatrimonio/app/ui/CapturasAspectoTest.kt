@@ -982,7 +982,7 @@ class CapturasAspectoTest {
         compose.onNodeWithText("Añadir sector").performScrollTo()
     }, title = R.string.product_form_edit) {
         ProductFormContent(ProductFormState(product = LocalProduct(
-            "Fondo indexado", "fondo", ter = java.math.BigDecimal("0.0012"), riesgo = 4,
+            "Fondo indexado", "fondo", comision = "0.12", riesgo = 4,
             paises = listOf(ExposureRow("Estados Unidos", "62.5"), ExposureRow("Zona euro", "20")),
             sectores = listOf(ExposureRow("Tecnología", "31")),
         )))

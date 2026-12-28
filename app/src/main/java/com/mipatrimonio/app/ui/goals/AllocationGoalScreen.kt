@@ -12,11 +12,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.AllocationGoal
+import com.mipatrimonio.app.data.sync.GoalRules
 import com.mipatrimonio.app.domain.calc.motor.CandidatoReparto
 import com.mipatrimonio.app.domain.calc.motor.TIPOS_REPARTO
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.ui.common.AmountField
+import com.mipatrimonio.app.ui.common.SwitchRow
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.components.Disclosure
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.components.SegmentedControl
 import com.mipatrimonio.app.ui.components.WealthNote
@@ -56,17 +58,23 @@ internal fun AllocationGoalContent(goal: AllocationGoal?, state: GoalsState, onS
     val start = remember(goal) { goal ?: AllocationGoal() }
     var byProduct by rememberSaveable { mutableStateOf(start.byProduct) }
     // Los porcentajes de cada modo por separado: cambiar de uno a otro no los mezcla ni los pierde.
-    var typed by rememberSaveable { mutableStateOf(HashMap(start.weights.map { (it.key to start.byProduct).toString() to it.value.toInput() }.toMap())) }
+    fun saved(mode: Boolean) = HashMap(if (mode == start.byProduct) start.weights.mapValues { MoneyMath.toInput(it.value) } else emptyMap())
+    var typedByClass by rememberSaveable { mutableStateOf(saved(false)) }
+    var typedByProduct by rememberSaveable { mutableStateOf(saved(true)) }
+    val typed = if (byProduct) typedByProduct else typedByClass
     var chosen by rememberSaveable { mutableStateOf(HashMap(start.counts)) }
-    var watch by rememberSaveable { mutableStateOf(start.watch.toInput()) }
-    var rebalance by rememberSaveable { mutableStateOf(start.rebalance.toInput()) }
+    var watch by rememberSaveable { mutableStateOf(MoneyMath.toInput(start.watch)) }
+    var rebalance by rememberSaveable { mutableStateOf(MoneyMath.toInput(start.rebalance)) }
     var includeAll by rememberSaveable { mutableStateOf(start.includeAll) }
 
     val groups = remember(state.candidates, byProduct, start) {
         allocationGroups(state.candidates, byProduct, start.weights.keys.takeIf { byProduct == start.byProduct }.orEmpty())
     }
-    fun key(group: String) = (group to byProduct).toString()
-    val weights = groups.associate { (name, _) -> name to decimalOf(typed[key(name)].orEmpty()) }
+    fun type(group: String, text: String) {
+        val changed = HashMap(typed).apply { put(group, text) }
+        if (byProduct) typedByProduct = changed else typedByClass = changed
+    }
+    val weights = groups.associate { (name, _) -> name to decimalOf(typed[name].orEmpty()) }
     val withWeight = weights.filterValues { it.signum() > 0 }.keys
 
     WealthNote(stringResource(R.string.goal_alloc_intro))
@@ -76,8 +84,8 @@ internal fun AllocationGoalContent(goal: AllocationGoal?, state: GoalsState, onS
     )
     if (groups.isEmpty()) WealthNote(stringResource(R.string.goal_alloc_empty))
     for ((name, items) in groups) SectionCard {
-        AmountField(name, typed[key(name)].orEmpty(), { typed = HashMap(typed).apply { put(key(name), it) } }, suffix = "%")
-        for (item in items) GoalSwitch(
+        GoalNumber(name, typed[name].orEmpty(), { type(name, it) }, suffix = "%")
+        for (item in items) SwitchRow(
             if (byProduct) stringResource(R.string.goal_alloc_counts) else item.nombre,
             chosen[item.id] ?: item.cuentaPorDefecto(byProduct, withWeight, includeAll),
         ) { chosen = HashMap(chosen).apply { put(item.id, it) } }
@@ -85,13 +93,14 @@ internal fun AllocationGoalContent(goal: AllocationGoal?, state: GoalsState, onS
     val sum = weights.values.fold(BigDecimal.ZERO, BigDecimal::add)
     Text(stringResource(R.string.goal_alloc_sum, MoneyMath.formatQuantity(sum)), style = MaterialTheme.typography.titleMedium)
     WealthNote(stringResource(R.string.goal_alloc_sum_note))
-    SectionCard(title = stringResource(R.string.goal_alloc_margins)) {
-        AmountField(stringResource(R.string.goal_alloc_watch), watch, { watch = it })
-        AmountField(stringResource(R.string.goal_alloc_rebalance), rebalance, { rebalance = it })
-        GoalSwitch(stringResource(R.string.goal_alloc_all), includeAll, stringResource(R.string.goal_alloc_all_note)) { includeAll = it }
-    }
+    SectionCard { Disclosure(stringResource(R.string.goal_alloc_margins)) {
+        GoalNumber(stringResource(R.string.goal_alloc_watch), watch, { watch = it })
+        GoalNumber(stringResource(R.string.goal_alloc_rebalance), rebalance, { rebalance = it })
+        SwitchRow(stringResource(R.string.goal_alloc_all), includeAll, stringResource(R.string.goal_alloc_all_note)) { includeAll = it }
+    } }
     GoalActions(
         state,
+        canSave = GoalRules.sumsHundred(sum) && readable(watch, rebalance, *groups.map { typed[it.first].orEmpty() }.toTypedArray()),
         onSave = {
             onSave(AllocationGoal(
                 byProduct, weights, decimalOf(watch), decimalOf(rebalance), includeAll,
