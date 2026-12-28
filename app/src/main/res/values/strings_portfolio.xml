@@ -9,6 +9,24 @@
     <string name="cartera_sync_now">Sincronizar ahora</string>
     <string name="cartera_summary_error">No se ha podido leer el resumen de las inversiones.</string>
     <string name="cartera_updated">Resumen del ordenador: %1$s</string>
+    <string name="portfolio_type_fondo">Fondo de inversión</string>
+    <string name="portfolio_type_etf">ETF</string>
+    <string name="portfolio_type_accion">Acción</string>
+    <string name="portfolio_type_cripto">Criptomoneda</string>
+    <string name="portfolio_type_commodity">Materia prima</string>
+    <string name="portfolio_type_bono">Bono</string>
+    <string name="portfolio_type_pension">Plan de pensiones</string>
+    <string name="portfolio_type_efectivo">Cuenta / efectivo</string>
+    <string name="portfolio_type_inmueble">Inmueble</string>
+    <string name="portfolio_type_deuda">Deuda / préstamo</string>
+    <string name="portfolio_type_p2p">Préstamos P2P / crowdfunding</string>
+    <string name="portfolio_type_private_equity">Private equity</string>
+    <string name="portfolio_type_otro">Otro</string>
+    <string name="portfolio_missing_close">Compra del %1$s de %2$s sin unidades: no hay precio para estimarlas</string>
+    <plurals name="cartera_pending_operations">
+        <item quantity="one">La app incluye %1$d operación posterior.</item>
+        <item quantity="other">La app incluye %1$d operaciones posteriores.</item>
+    </plurals>
     <string name="cartera_prices_at">Precios del móvil: %1$s</string>
     <string name="cartera_price_on">%1$s · %2$s</string>
     <string name="cartera_gain">Ganancia</string>

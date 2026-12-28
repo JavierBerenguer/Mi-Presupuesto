@@ -84,9 +84,15 @@ class PriceRefreshRepositoryTest {
             assertEquals(0, BigDecimal("1.2").compareTo(BigDecimal(saved.precioEur)))
             assertEquals("Renta variable", saved.clase)
             assertEquals("2026-12-18", saved.fecha)
+            val close = db.syncDao().observeCierres().first().single()
+            assertEquals(saved.precioEur, close.precioEur)
+            assertEquals(saved.fecha, close.fecha)
             marketFails = true
             repository.refresh()
             assertEquals(saved, db.syncDao().observePrecios().first().single())
+            assertEquals(close, db.syncDao().observeCierres().first().single())
+            db.clearPriceCache()
+            assertTrue(db.syncDao().observeCierres().first().isEmpty())
         } finally { db.close() }
     }
 
@@ -126,6 +132,7 @@ class PriceRefreshRepositoryTest {
         }
         repository({ auth }, MarketHttp { yahooBody(listOf("2026-12-01"), listOf("10")) }, { fixedNow }).refresh()
         assertEquals(previous, db.syncDao().allPrecios().single())
+        assertEquals("2026-12-01", db.syncDao().observeCierres().first().single().fecha)
         repository({ auth }, MarketHttp { yahooBody(listOf("2026-12-18"), listOf("10")) }, { fixedNow }).refresh()
         assertEquals(previous, db.syncDao().allPrecios().single())
     }

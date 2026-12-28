@@ -183,6 +183,8 @@ class PortfolioSummaryParserTest {
     @Test fun `el resumen de la web da los mismos euros y porcentajes que la web`() {
         val case = JSONObject(requireNotNull(javaClass.getResource("/resumen_web.json")).readText())
         val summary = parse(case.getJSONObject("resumen"))
+        assertEquals(summary, applyMovements(summary, emptyList(), emptyList(),
+            PortfolioMarket(emptyList(), emptyList(), emptyList()), emptyMap()) { _, _ -> error("Sin operaciones") })
         val expected = case.getJSONObject("esperado")
         val shown = mapOf("Todas" to summary) + summary.portfolios.associate { it.name to it.summary }
         assertEquals(expected.keys().asSequence().toSet(), shown.keys)

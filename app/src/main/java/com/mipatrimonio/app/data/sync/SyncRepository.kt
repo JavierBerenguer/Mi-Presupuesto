@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -82,6 +84,8 @@ class SyncRepository(
     /** Lo que otros guardan de la cuenta, como las claves de los proveedores. */
     private val forgetAccount: () -> Unit = {},
     private val noBackupFilesDir: File? = null,
+    private val productTypes: Map<String, String> = emptyMap(),
+    private val missingClose: (LocalDate, String) -> String = { date, name -> "$date · $name" },
 ) {
     private val dao = db.syncDao()
     private val ledgerSync = LedgerSync(db, settings, clock)
@@ -103,12 +107,24 @@ class SyncRepository(
     val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
     }
-    val portfolioSummary: Flow<PortfolioSummaryResult?> = combine(resumen, dao.observePrecios(), dao.observeAllProductos()) { raw, prices, products ->
-        when (val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }) {
-            is PortfolioSummaryResult.Success -> PortfolioSummaryResult.Success(revaluePortfolio(parsed.summary, prices, products))
-            else -> parsed
-        }
-    }.flowOn(Dispatchers.Default) // Leer años de datos diarios no debe frenar la pantalla.
+    val portfolioSummary: Flow<PortfolioSummaryResult?> = resumen
+        .onEach { raw -> raw?.let { dao.ensureBase(it.perfilId) } }
+        .flatMapLatest { raw ->
+            val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }
+            if (raw == null || parsed !is PortfolioSummaryResult.Success) return@flatMapLatest flowOf(parsed)
+            val profile = raw.perfilId
+            val market = combine(dao.observePrecios(), dao.observeAllProductos(), dao.observeCierres(), dao.observeLastValuations()) { prices, catalog, closes, valued ->
+                PortfolioMarket(catalog.filter { it.perfilId == profile }, prices, closes, productTypes,
+                    valued.associate { it.productoId to LocalDate.parse(it.fecha) })
+            }
+            combine(dao.observeBase(profile).distinctUntilChanged(), dao.observeMovimientos(profile), market, ledger.accounts) { base, rows, quotes, accounts ->
+                val summary = if (base == null || base.generadoAt != raw.generadoAt) parsed.summary else {
+                    val brokers = accounts.filterNot(Account::archived).associate { accountIdToRemoteId(it.id) to it.institution }
+                    applyMovements(parsed.summary, base.movimientos, rows, quotes, brokers, missingClose)
+                }
+                PortfolioSummaryResult.Success(revaluePortfolio(summary, quotes.prices, quotes.products))
+            }
+        }.flowOn(Dispatchers.Default)
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
     val ledgerProgress: Flow<LedgerProgress> = ledgerSync.progress
@@ -151,7 +167,7 @@ class SyncRepository(
         forgetAccount()
         clearLegacyPanel(force = true)
         db.withTransaction {
-            dao.clearOutbox(); dao.clearResumen(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearProductos(); dao.clearPerfiles()
+            dao.clearOutbox(); dao.clearResumen(); dao.clearBases(); db.clearPriceCache(); dao.clearMovimientos(); dao.clearValoraciones(); dao.clearProductos(); dao.clearPerfiles()
             dao.clearCursors(); dao.clearFingerprints()
         }
         settings.setSyncProfile(null)
@@ -172,6 +188,7 @@ class SyncRepository(
         pullTable("perfiles", client)
         pullTable("productos", client)
         pullTable("movimientos", client)
+        pullTable("valoraciones", client)
         pullTable("resumen_cartera", client)
         pullTable("cuentas_app", client)
         dropStaleBalanceOutbox()
@@ -236,10 +253,11 @@ class SyncRepository(
         val vanished = dao.perfilIds().filter { it !in remote }
         if (vanished.isEmpty()) return
         db.withTransaction {
-            dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
+            dao.deleteBasesOf(vanished)
+            dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteValoracionesOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
             db.clearPriceCache()
             dao.outboxFor("movimientos").filter { JSONObject(it.json).optString("perfil_id") in vanished }.forEach { dao.deleteOutbox(it.id) }
-            dao.clearCursors(); dao.clearFingerprints()
+            dao.clearSyncCursors(); dao.clearFingerprints()
         }
         if (settings.settings.first().syncProfileId in vanished) settings.setSyncProfile(null)
     }
@@ -258,6 +276,7 @@ class SyncRepository(
 
     suspend fun pullTable(table: String, authClient: SyncAuthClient? = null) {
         require(table in PULL_TABLES)
+        if (table == "movimientos") dao.summaryProfiles().forEach { dao.ensureBase(it) }
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
@@ -387,7 +406,11 @@ class SyncRepository(
             cuentaId = cuentaId?.let(::accountIdToRemoteId), nota = values.note,
             retencionMinor = values.withholdingMinor, updatedAt = nowIso())
         val clearedWithholding = updateWithholding && old.retencionMinor != null && value.retencionMinor == null
-        db.withTransaction { dao.upsertMovimiento(value); enqueueMovement(value, sendNullWithholding = clearedWithholding) }
+        db.withTransaction {
+            dao.ensureBase(value.perfilId)
+            dao.upsertMovimiento(value)
+            enqueueMovement(value, sendNullWithholding = clearedWithholding)
+        }
         onOutboxEnqueued()
         if (old.cuentaId != null || value.cuentaId != null) publishAccounts()
     }
@@ -395,7 +418,11 @@ class SyncRepository(
     suspend fun borrarMovimientoInversion(id: String) {
         val old = editableMovement(id)
         val value = old.copy(deletedAt = nowIso(), updatedAt = nowIso())
-        db.withTransaction { dao.upsertMovimiento(value); enqueueMovement(value) }
+        db.withTransaction {
+            dao.ensureBase(value.perfilId)
+            dao.upsertMovimiento(value)
+            enqueueMovement(value)
+        }
         onOutboxEnqueued()
         if (old.cuentaId != null) publishAccounts()
     }
@@ -735,10 +762,20 @@ class SyncRepository(
                     row.getString("id"), row.getString("perfil_id"), row.getString("nombre"),
                     row.nullableString("corto"), row.getString("tipo"), row.optString("moneda", "EUR"),
                     row.nullableString("identificador"), deleted, updated, row.nullableString("fuente"),
+                    clase = row.optJSONObject("extra")?.presentText("clase"),
+                    entidad = row.optJSONObject("extra")?.presentText("entidad"),
                 ),
             )
             "movimientos" -> applyRemoteMovement(row.toSyncMovement(updated))
-            "resumen_cartera" -> dao.upsertResumen(SyncResumenEntity(row.getString("perfil_id"), row.optJSONObject("datos")?.let { CloudCipher.json(it) } ?: "{}", row.nullableString("generado_at").orEmpty(), updated))
+            "valoraciones" -> if (deleted != null) dao.deleteValoracion(row.getString("id")) else dao.upsertValoracion(
+                SyncValoracionEntity(row.getString("id"), row.getString("perfil_id"), row.getString("producto_id"), row.getString("fecha")),
+            )
+            "resumen_cartera" -> db.withTransaction {
+                val profile = row.getString("perfil_id")
+                val data = row.optJSONObject("datos")?.let { CloudCipher.json(it) } ?: "{}"
+                dao.upsertResumen(SyncResumenEntity(profile, data, row.nullableString("generado_at").orEmpty(), updated))
+                dao.ensureBase(profile)
+            }
             "cuentas_app" -> applyRemoteAccount(row, deleted, updated)
             "saldos_cuenta" -> applyRemoteBalance(row, deleted, updated)
         }
@@ -883,7 +920,7 @@ class SyncRepository(
     private fun isoToMillis(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()
 
     companion object {
-        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "resumen_cartera", "cuentas_app", "saldos_cuenta")
+        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "valoraciones", "resumen_cartera", "cuentas_app", "saldos_cuenta")
         private const val PAGE_SIZE = 1000
         private const val MAX_ATTEMPTS = 10
         private const val EPOCH_CURSOR = "1970-01-01T00:00:00Z"

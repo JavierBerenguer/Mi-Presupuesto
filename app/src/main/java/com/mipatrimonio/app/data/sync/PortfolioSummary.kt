@@ -48,6 +48,7 @@ data class PortfolioSummary(
     val portfolios: List<Portfolio> = emptyList(),
     val comparison: PortfolioComparison? = null,
     val detail: PortfolioDetail? = null,
+    val pendingOperations: Int = 0,
 )
 /** Una cartera es el resumen de lo que hay en un mismo bróker. */
 data class Portfolio(val name: String, val summary: PortfolioSummary)

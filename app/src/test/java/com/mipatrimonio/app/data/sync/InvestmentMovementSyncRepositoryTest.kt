@@ -82,6 +82,21 @@ class InvestmentMovementSyncRepositoryTest {
         assertEquals(portfolio.total.valueMinor, evolution.last().totalMinor)
     }
 
+    @Test fun `la cuenta y la inversión se compensan al crear y borrar la compra`() = runBlocking {
+        val dao = db.syncDao()
+        val generated = "2026-01-01T10:00:00Z"
+        val json = """{"version":1,"generado":"$generated","total":{"valor":0,"aportado":0,"ganancia":0,"rentabilidad":0,"realizado":0},"productos":[]}"""
+        dao.upsertResumen(SyncResumenEntity("profile", json, generated, generated))
+        val id = sync.crearMovimientoInversion("compra", "p", date, 10000, BigDecimal.TEN, 100, "a", null)
+        suspend fun summary() = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
+        val first = summary()
+        val liquidity = mapLiquidityMovements(sync.movimientos.first(), ledger.accounts.first()).entries.single()
+        assertEquals(-100L, first.total.valueMinor + liquidity.effectMinor)
+        assertEquals(1, first.pendingOperations)
+        sync.borrarMovimientoInversion(id)
+        assertEquals(0L, summary().total.valueMinor)
+    }
+
     @Test fun `crea cuatro tipos con json limitado a columnas conocidas`() = runBlocking {
         sync.crearMovimientoInversion("compra", "p", date, 100, BigDecimal.ONE, 2, "a", "nota")
         sync.crearMovimientoInversion("venta", "p", date, 100, BigDecimal.ONE, null, "a", null)

@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.prices
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.sync.CloudCipher
 import com.mipatrimonio.app.data.sync.SyncAuthClient
@@ -56,6 +57,14 @@ class PriceRefreshRepository(
                 .put("editado_en", timestamp).put("editado_por", "movil")
         } }
         val built = buildPriceRows(quotes, rates, uploadFrom, timestamp)
+        val from = today.minusDays(DOWNLOAD_DAYS)
+        val closes = quotes.flatMap { (product, series) ->
+            series.mapNotNull { quote ->
+                if (quote.date !in from..today) return@mapNotNull null
+                val value = euroValue(quote, rates) ?: return@mapNotNull null
+                SyncCierreEntity(product.id, quote.date.toString(), value.toPlainString())
+            }
+        }
         db.withTransaction {
             if (db.priceClearGeneration() == clearGeneration && authProvider() === client && client.hasSession()) {
                 val existing = dao.allPrecios().associateBy(SyncPrecioEntity::productoId)
@@ -63,9 +72,13 @@ class PriceRefreshRepository(
                     existing[row.productoId]?.fecha?.let { row.fecha >= it } ?: true
                 }
                 if (newer.isNotEmpty()) dao.upsertPrecios(newer)
+                if (closes.isNotEmpty()) dao.upsertCierres(closes)
                 val downloadedIds = products.mapTo(mutableSetOf(), MarketProduct::id)
-                dao.allPrecios().map(SyncPrecioEntity::productoId).filterNot(downloadedIds::contains)
-                    .chunked(500).forEach { dao.deletePrecios(it) }
+                (existing.keys + dao.cierreIds()).filterNot(downloadedIds::contains)
+                    .chunked(500).forEach {
+                        dao.deletePrecios(it)
+                        dao.deleteCierres(it)
+                    }
             }
         }
         val failedRates = upload(client, "tipos_cambio", "user_id,moneda,fecha", fxRows).mapTo(mutableSetOf()) { it.getString("moneda") }
@@ -230,14 +243,6 @@ class PriceRefreshRepository(
     private fun JSONObject.textOrEmpty(key: String) = if (isNull(key)) "" else optString(key)
 
     private companion object {
-        // Misma asignación que CLASE_DEFECTO en rumbo-main/app/motor.py.
-        val DEFAULT_CLASSES = mapOf(
-            "fondo" to "Fondos", "etf" to "Renta variable", "accion" to "Renta variable",
-            "cripto" to "Criptoactivos", "commodity" to "Materias primas", "bono" to "Renta fija",
-            "pension" to "Jubilación", "efectivo" to "Efectivo", "inmueble" to "Inmuebles",
-            "deuda" to "Deudas", "p2p" to "P2P y crowdfunding",
-            "private_equity" to "Private equity", "otro" to "Otros",
-        )
         const val PAGE_SIZE = 200
         const val DOWNLOAD_DAYS = 30L
         const val UPLOAD_DAYS = 14L
@@ -249,3 +254,12 @@ class PriceRefreshRepository(
 }
 
 internal fun fxKey(currency: String) = SeriesKey(PriceSource.YAHOO, "${currency}EUR=X")
+
+// Misma asignación que CLASE_DEFECTO en rumbo-main/app/motor.py.
+internal val DEFAULT_CLASSES = mapOf(
+    "fondo" to "Fondos", "etf" to "Renta variable", "accion" to "Renta variable",
+    "cripto" to "Criptoactivos", "commodity" to "Materias primas", "bono" to "Renta fija",
+    "pension" to "Jubilación", "efectivo" to "Efectivo", "inmueble" to "Inmuebles",
+    "deuda" to "Deudas", "p2p" to "P2P y crowdfunding",
+    "private_equity" to "Private equity", "otro" to "Otros",
+)
