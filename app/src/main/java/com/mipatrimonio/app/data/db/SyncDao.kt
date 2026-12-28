@@ -174,6 +174,16 @@ interface SyncDao {
     """)
     suspend fun firstBalanceDay(id: String, active: Boolean): Long?
 
+    /** Cambia cuando un producto pasa a tener una primera operación distinta. */
+    @Query("""
+        SELECT id || ' ' || MIN(day) FROM (
+            SELECT productoId AS id, fecha AS day FROM sync_movimiento WHERE perfilId = :profile AND deletedAt IS NULL
+            UNION ALL SELECT destinoId, fecha FROM sync_movimiento
+                WHERE perfilId = :profile AND deletedAt IS NULL AND destinoId IS NOT NULL
+        ) GROUP BY id ORDER BY id
+    """)
+    fun observeFirstOperations(profile: String): Flow<List<String>>
+
     @Query("SELECT * FROM sync_serie") fun observeSeries(): Flow<List<SyncSerieEntity>>
     @Upsert suspend fun upsertSeries(values: List<SyncSerieEntity>)
     @Query("DELETE FROM sync_serie") suspend fun clearSeries()

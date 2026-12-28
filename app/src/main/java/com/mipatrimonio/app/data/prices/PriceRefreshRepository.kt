@@ -34,6 +34,14 @@ class PriceRefreshRepository(
     private val market: MarketHttp = RestrictedMarketHttp(),
     private val now: () -> Instant = Instant::now,
 ) {
+    /** Sin cuenta, descarga el historial que falta tras anotar una operación más antigua que lo guardado. */
+    suspend fun completeHistory() {
+        if (!providers.localOnly()) return
+        val settings = providers.load()
+        val plan = historyPlan(localProducts(), now().atZone(ZoneOffset.UTC).toLocalDate())
+        if (plan.requests.values.any { keys -> keys.isNotEmpty() && keys.all { settings.usable(it.source.provider) } }) refresh()
+    }
+
     suspend fun refresh(): PriceRefreshResult {
         val client = if (providers.localOnly()) null else authProvider() ?: return PriceRefreshResult()
         val dao = db.syncDao()

@@ -23,6 +23,7 @@ import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.work.RecurringReminderScheduler
 import com.mipatrimonio.app.data.sync.AndroidKeystoreSessionStore
 import com.mipatrimonio.app.data.sync.EncryptedFile
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.data.sync.PlainTextFile
 import com.mipatrimonio.app.data.sync.SupabaseHttpTransport
 import com.mipatrimonio.app.data.sync.SyncAuthClient
@@ -40,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collect
@@ -229,6 +231,17 @@ class AppContainer(context: Context) {
                 RecurringRepository.generationLimit(java.time.LocalDate.now()),
             )
             recurringReminderScheduler.scheduleAll()
+        }
+        scope.launch {
+            database.syncDao().observeFirstOperations(LOCAL_PROFILE).distinctUntilChanged().debounce(1_000).collect {
+                try {
+                    prices.completeHistory()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Se vuelve a intentar en la siguiente actualización de precios.
+                }
+            }
         }
         scope.launch {
             combine(ledger.accounts, ledger.transactions, ledger.transfers, ledger.categories, ledger.budgets) { _, _, _, _, _ -> Unit }
