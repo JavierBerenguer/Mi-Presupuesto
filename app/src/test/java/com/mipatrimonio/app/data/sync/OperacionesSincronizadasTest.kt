@@ -29,7 +29,9 @@ import org.robolectric.annotation.Config
 /** Móvil, nube y ordenador simulados: en cualquier orden, cada operación cuenta una vez y solo una. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class OperacionesSincronizadasTest {
+open class OperacionesSincronizadasTest {
+    protected open val encrypted = false
+    private val codec = CloudCipher(ByteArray(32) { it.toByte() })
     @get:Rule val settings = SettingsStoreRule()
     private val cloud = FakeSupabase()
     private lateinit var db: AppDatabase
@@ -45,13 +47,20 @@ class OperacionesSincronizadasTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
         settings.repository.setSyncConfiguration("https://example.test", "test")
-        val client = cloud.client(FakeVault(), SyncTransport { if (online) cloud.handle(it) else throw SyncConnectionException("sin red") })
+        val vault = FakeVault()
+        if (encrypted) {
+            vault.record.write(JSONObject().put("owner", cloud.userId).put("id", "m")
+                .put("key", java.util.Base64.getEncoder().encodeToString(codec.key)).toString())
+            cloud.encryption = "activo"
+            cloud.device = JSONObject().put("id", "m").put("estado", "autorizado")
+        }
+        val client = cloud.client(vault, SyncTransport { if (online) cloud.handle(it) else throw SyncConnectionException("sin red") })
         sync = SyncRepository(db, settings.repository, LedgerRepository(db) { clock }, { _, _ -> client }, clock = { clock }, today = { today })
-        cloud.seed("perfiles", JSONObject("""{"id":"perfil","nombre":"Yo","orden":0,"deleted_at":null}"""))
-        for (id in listOf("p", "q")) cloud.seed("productos", JSONObject(
+        seed("perfiles", JSONObject("""{"id":"perfil","nombre":"Yo","orden":0,"deleted_at":null}"""))
+        for (id in listOf("p", "q")) seed("productos", JSONObject(
             """{"id":"$id","perfil_id":"perfil","nombre":"$id","tipo":"etf","fuente":"yahoo","codigo":"$id","moneda":"EUR","deleted_at":null,"extra":{}}"""))
         db.syncDao().upsertPrecios(listOf("p", "q").map { SyncPrecioEntity(it, "2026-01-01", "10", "Renta variable", "2026-01-01T00:00:00Z") })
-        cloud.seed("productos", JSONObject(
+        seed("productos", JSONObject(
             """{"id":"m","perfil_id":"perfil","nombre":"m","tipo":"inmueble","fuente":"manual","moneda":"EUR","deleted_at":null,"extra":{}}"""))
         publish(computer())
         sync.synchronize()
@@ -109,7 +118,7 @@ class OperacionesSincronizadasTest {
 
     @Test fun `lo anotado en la web en el mismo segundo del calculo no se suma otra vez`() = runBlocking {
         for (type in listOf("compra", "dividendo")) {
-            cloud.seed("movimientos", JSONObject("""{"id":"web-$type","perfil_id":"perfil","producto_id":"m","fecha":"$today","tipo":"$type",
+            seed("movimientos", JSONObject("""{"id":"web-$type","perfil_id":"perfil","producto_id":"m","fecha":"$today","tipo":"$type",
                 "unidades":"0","importe":"100.00","origen":"escritorio","deleted_at":null,"extra":{}}"""))
             publish(computer()); sync.synchronize(); check("$type de la web")
             assertEquals(0, summary().pendingOperations)
@@ -249,7 +258,8 @@ class OperacionesSincronizadasTest {
         operation(it.id, it.productoId, LocalDate.ofEpochDay(it.fecha), it.tipo, it.unidades, it.importeMinor, it.comisionMinor)
     }.sortedWith(compareBy({ it.fecha }, { it.id }))
 
-    private fun remote() = cloud.rows("movimientos").values.filter { it.isNull("deleted_at") }.map {
+    private fun remote() = cloud.rows("movimientos").values.filter { it.isNull("deleted_at") }
+        .map { if (encrypted) codec.decrypt("movimientos", it, true) else it }.map {
         fun cents(name: String) = if (it.isNull(name)) null else BigDecimal(it.getString(name)).minor()
         operation(it.getString("id"), it.getString("producto_id"), LocalDate.parse(it.getString("fecha")), it.getString("tipo"),
             it.getString("unidades"), cents("importe") ?: 0, cents("comision"))
@@ -259,6 +269,8 @@ class OperacionesSincronizadasTest {
         PositionMovement(id, product, day, type, BigDecimal.valueOf(amount, 2), BigDecimal(units), BigDecimal.valueOf(fee ?: 0, 2))
 
     private class Published(val time: String, val json: JSONObject)
+
+    private fun seed(table: String, row: JSONObject) = cloud.seed(table, if (encrypted) codec.encrypt(table, row) else row)
 
     private fun lastWrite() = cloud.tables.values.flatMap { it.values }.maxOf { Instant.parse(it.getString("updated_at")) }
 
@@ -287,11 +299,16 @@ class OperacionesSincronizadasTest {
 
     private fun publish(summary: Published) {
         val last = cloud.rows("resumen_cartera")["perfil"]?.getString("generado_at")
-        if (last == null || summary.time > last) cloud.seed("resumen_cartera",
+        if (last == null || summary.time > last) seed("resumen_cartera",
             JSONObject().put("perfil_id", "perfil").put("generado_at", summary.time).put("version", 1).put("datos", summary.json))
     }
 
     private fun BigDecimal.minor() = movePointRight(2).setScale(0, java.math.RoundingMode.HALF_EVEN).toLong()
 
     private companion object { val PRODUCTS = listOf("p", "q", "m") }
+}
+
+/** Lo mismo con la nube cifrada, como la usa la app cuando se activa. */
+class OperacionesSincronizadasCifradasTest : OperacionesSincronizadasTest() {
+    override val encrypted = true
 }
