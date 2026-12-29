@@ -59,7 +59,7 @@ class ProductFormViewModel internal constructor(
         refreshPrices = {
             container.scope.launch {
                 try {
-                    container.prices.refresh()
+                    container.sync.refreshPortfolio(container.prices)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

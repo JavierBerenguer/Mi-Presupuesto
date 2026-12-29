@@ -6,7 +6,6 @@ import com.mipatrimonio.app.data.db.*
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.calc.accountHistoryValues
-import com.mipatrimonio.app.domain.calc.motor.candidatosReparto
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.LiquidityMovement
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
@@ -116,7 +115,10 @@ class SyncRepository(
     /** El móvil sincroniza solo con el perfil principal de Rumbo: el llamado «Principal» o, si no existe, el primero por orden. */
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
-    val localInvestments = LocalInvestments(db, settings, today, ::nowIso, clock, onOutboxEnqueued)
+    val localInvestments = LocalInvestments(db, settings, today, ::nowIso, clock) { accountTouched ->
+        if (accountTouched) publishAccounts()
+        onOutboxEnqueued()
+    }
     val localPortfolio = EnginePortfolioSource(localInvestments, ledger, db, clock, today, productTypes, missingClose)
 
     val productos: Flow<List<SyncProductoEntity>> = settings.settings.flatMapLatest { value ->
@@ -125,7 +127,7 @@ class SyncRepository(
     val movimientos: Flow<List<SyncMovimientoEntity>> = settings.settings.flatMapLatest { value ->
         value.investmentProfile?.let(dao::observeMovimientos) ?: flowOf(emptyList())
     }
-    private fun published(profileId: String): Flow<PortfolioSummaryResult?> = dao.observePublished(profileId)
+    private fun published(profileId: String): Flow<PortfolioSummaryResult?> = dao.observeResumen(profileId)
         .onEach { raw -> raw?.let { dao.ensureBase(it.perfilId) } }
         .flatMapLatest { raw ->
             val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }
@@ -412,6 +414,7 @@ class SyncRepository(
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
         val deferCursor = localIds.isNotEmpty() || client.isEncrypted() || table == "ajustes_cartera"
+        var replay = false
         var greatest = cursor
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
@@ -428,15 +431,16 @@ class SyncRepository(
                         skipped++
                         return@repeat
                     }
-                    upsertDownloaded(table, row)
+                    if (!upsertDownloaded(table, row)) replay = true
                     greatest = maxOf(greatest, row.getString("updated_at"))
                 }
-                if (!deferCursor && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
+                if (replay) dao.deleteCursor(table)
+                else if (!deferCursor && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
             }
             offset += rows.length()
         } while (rows.length() == PAGE_SIZE)
         if (skipped > 0) return skipped
-        if (deferCursor && (greatest != cursor || table == "ajustes_cartera")) dao.upsertCursor(SyncCursorEntity(table, greatest))
+        if (!replay && deferCursor && (greatest != cursor || table == "ajustes_cartera")) dao.upsertCursor(SyncCursorEntity(table, greatest))
         return 0
     }
 
@@ -546,7 +550,6 @@ class SyncRepository(
         val movement = dao.movimiento(id)
         if (movement != null && movement.canDeleteFromPortfolio()) {
             localInvestments.deleteMovement(id)
-            if (movement.perfilId != LOCAL_PROFILE && movement.cuentaId != null) publishAccounts()
             return
         }
         val old = editableMovement(id)
@@ -567,36 +570,17 @@ class SyncRepository(
         if (old?.cuentaId != null || value.cuentaId != null) publishAccounts()
     }
 
-    private data class AccountSnapshot(
-        val accounts: List<Account>, val transactions: List<Transaction>, val transfers: List<Transfer>,
-        val balances: List<AccountBalanceRecord>, val movements: List<SyncMovimientoEntity>, val pending: Map<String, Long>,
-    )
-
-    private suspend fun accountSnapshot(profile: String): AccountSnapshot {
-        val accounts = ledger.accounts.first()
-        val transactions = ledger.transactions.first()
-        val pending = RoundUpCalculator.pendingByAccount(
-            accounts, transactions, ledger.roundUpRecords.first(), ledger.roundUpStructures.first(),
-        )
-        return AccountSnapshot(accounts, transactions, ledger.transfers.first(), ledger.accountBalances.first(),
-            dao.accountMovements(profile, LOCAL_PROFILE).first(), pending)
-    }
-
-    internal suspend fun allocationCandidates() = withContext(Dispatchers.Default) {
-        val profile = localInvestments.profile()
-        val date = today()
-        val cash = with(accountSnapshot(profile)) {
-            engineAccounts(accounts, transactions, transfers, balances, movements, pending, date)
-        }
-        val input = localInvestments.engineInput(productTypes, profile).first()
-        candidatosReparto(input.input(date, cash) { _, _ -> })
-    }
-
     suspend fun publishAccounts() {
         val config = settings.settings.first()
         val profileId = config.syncProfileId ?: return
-        val (accounts, transactions, transfers, balanceRecords, rows, roundUpPending) = accountSnapshot(profileId)
-        val liquidityMovements = mapLiquidityMovements(rows, accounts).entries
+        val accounts = ledger.accounts.first()
+        val transactions = ledger.transactions.first()
+        val transfers = ledger.transfers.first()
+        val balanceRecords = ledger.accountBalances.first()
+        val liquidityMovements = mapLiquidityMovements(accountMovements.first(), accounts).entries
+        val roundUpPending = RoundUpCalculator.pendingByAccount(
+            accounts, transactions, ledger.roundUpRecords.first(), ledger.roundUpStructures.first(),
+        )
         var enqueued = false
         accounts.forEach { account ->
             val remoteId = accountIdToRemoteId(account.id)
@@ -763,15 +747,23 @@ class SyncRepository(
                 else -> SyncHttpRequest("POST", "/rest/v1/${row.tabla}?on_conflict=id", body = row.json,
                     headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"))
             }
-            val result = client.authorizedRequest(request, outboxId = row.id)
+            var result = client.authorizedRequest(request, outboxId = row.id)
             if (result.status == 409 && row.tabla == "valoraciones" && request.method == "POST") {
-                return resolveValuation(row, client, result)
+                resolveValuation(row, client, result)?.let { return it }
+                result = client.authorizedRequest(request, outboxId = row.id)
             }
             result
         } catch (_: SyncConnectionException) { return OutboxResult.RETRY }
         return when {
             response.status in 200..299 -> {
-                if (row.tabla == "movimientos") dao.movementSent(row.id, row.filaId, nowIso()) else dao.deleteOutbox(row.id)
+                when (row.tabla) {
+                    "movimientos" -> dao.movementSent(row.id, row.filaId, nowIso())
+                    "productos", "valoraciones" -> db.withTransaction {
+                        dao.markEdited(JSONObject(row.json).getString("perfil_id"))
+                        dao.deleteOutbox(row.id)
+                    }
+                    else -> dao.deleteOutbox(row.id)
+                }
                 OutboxResult.SENT
             }
             response.status == 409 && row.tabla == "saldos_cuenta" -> resolveBalanceConflict(row, client, response)
@@ -792,10 +784,12 @@ class SyncRepository(
         val key = delta.keys().asSequence().single()
         val path = "/rest/v1/ajustes_cartera"
         val filter = "perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
+        var conflict: SyncHttpResponse? = null
         repeat(3) {
             val read = client.authorized(SyncHttpRequest("GET", "$path?select=*&$filter&limit=1"))
             if (read.status !in 200..299) return failedResponse(row, read)
             val current = (CloudCipher.parseJson(read.body) as JSONArray).optJSONObject(0)
+            if (current == null) conflict?.let { return failedResponse(row, it) }
             val data = current?.optJSONObject("datos") ?: JSONObject()
             if (delta.isNull(key)) data.remove(key) else data.put(key, delta.get(key))
             val body = JSONObject().put("datos", data)
@@ -810,7 +804,10 @@ class SyncRepository(
                     headers = mapOf("Prefer" to "return=representation"))
             }
             val result = client.authorizedRequest(request, row.id)
-            if (current == null && result.status == 409) return@repeat
+            if (current == null && result.status == 409) {
+                conflict = result
+                return@repeat
+            }
             if (result.status !in 200..299) return failedResponse(row, result)
             val saved = if (current == null) null else {
                 (CloudCipher.parseJson(result.body) as JSONArray).optJSONObject(0) ?: return@repeat
@@ -818,6 +815,7 @@ class SyncRepository(
             db.withTransaction {
                 if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction
                 dao.deleteOutbox(row.id)
+                dao.markEdited(profile)
                 if (saved != null && !hasPendingGoals(profile)) dao.receiveGoals(saved)
             }
             return OutboxResult.SENT
@@ -828,7 +826,7 @@ class SyncRepository(
     /** El id de la nube sustituye al provisional también en Room, antes de reintentar el envío. */
     private suspend fun resolveValuation(
         row: SyncOutboxEntity, client: SyncAuthClient, conflict: SyncHttpResponse,
-    ): OutboxResult {
+    ): OutboxResult? {
         val value = (CloudCipher.parseJson(row.json) as JSONObject).toValuation()
         val path = "/rest/v1/valoraciones?select=*&perfil_id=eq.${encodePathSegment(value.perfilId)}" +
             "&producto_id=eq.${encodePathSegment(value.productoId)}&fecha=eq.${value.fecha}&deleted_at=is.null"
@@ -836,6 +834,12 @@ class SyncRepository(
         if (response.status !in 200..299) return failedResponse(row, response)
         val remote = JSONArray(response.body).optJSONObject(0)?.getString("id")
         if (remote == null || remote == row.filaId) return failedResponse(row, conflict)
+        if (dao.pendingCount(row.tabla, remote) > 0) {
+            val retired = client.authorizedRequest(SyncHttpRequest("PATCH",
+                "/rest/v1/valoraciones?id=eq.${encodePathSegment(remote)}",
+                body = JSONObject().put("deleted_at", nowIso()).toString()), row.id)
+            return if (retired.status in 200..299) null else failedResponse(row, retired)
+        }
         return db.withTransaction {
             if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction OutboxResult.SENT
             if (dao.pendingCount(row.tabla, remote) > 0 || dao.valuation(remote)?.perfilId == LOCAL_PROFILE) {
@@ -956,15 +960,15 @@ class SyncRepository(
         JSONObject(it.json).getString("perfil_id") == profile
     }
 
-    private suspend fun upsertDownloaded(table: String, row: JSONObject) {
+    private suspend fun upsertDownloaded(table: String, row: JSONObject): Boolean {
         if (table == "productos" || table == "valoraciones") {
-            if (dao.pendingCount(table, row.getString("id")) > 0) return
+            if (dao.pendingCount(table, row.getString("id")) > 0) return true
             if (table == "valoraciones" && row.isNull("deleted_at")) {
                 val existing = dao.valuationOn(row.getString("perfil_id"), row.getString("producto_id"), row.getString("fecha"))
-                if (existing != null && dao.pendingCount(table, existing) > 0) return
+                if (existing != null && dao.pendingCount(table, existing) > 0) return false
             }
         }
-        if (table == "ajustes_cartera" && hasPendingGoals(row.getString("perfil_id"))) return
+        if (table == "ajustes_cartera" && hasPendingGoals(row.getString("perfil_id"))) return true
         val deleted = row.nullableString("deleted_at")
         val updated = row.getString("updated_at")
         when (table) {
@@ -992,6 +996,7 @@ class SyncRepository(
             "cuentas_app" -> applyRemoteAccount(row, deleted, updated)
             "saldos_cuenta" -> applyRemoteBalance(row, deleted, updated)
         }
+        return true
     }
 
     /**

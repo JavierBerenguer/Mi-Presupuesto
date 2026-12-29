@@ -2,7 +2,6 @@ package com.mipatrimonio.app.data.sync
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
@@ -30,7 +29,8 @@ const val LOCAL_PROFILE = "local"
  */
 internal fun SyncMovimientoEntity.canDeleteFromPortfolio() =
     (perfilId == LOCAL_PROFILE || tipo == "traspaso" || tipo == "ajuste") &&
-        !(tipo == "traspaso" && (origen == "myinvestor" || extra?.let { JSONObject(it).optString("origen") } == "myinvestor"))
+        !(tipo == "traspaso" && (origen == "myinvestor" ||
+            (origen == "importacion" && extra == null) || extra?.let { JSONObject(it).optString("origen") } == "myinvestor"))
 
 data class LocalProduct(
     val nombre: String,
@@ -89,7 +89,7 @@ class LocalInvestments internal constructor(
     private val today: () -> LocalDate,
     private val now: () -> String,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val schedule: () -> Unit = {},
+    private val onEdited: suspend (Boolean) -> Unit = {},
 ) {
     private val dao = db.syncDao()
     val goals = LocalGoals(this, dao, now)
@@ -162,13 +162,11 @@ class LocalInvestments internal constructor(
         val edit = Edit(config.requireProfile())
         db.withTransaction {
             if (edit.profile != LOCAL_PROFILE) {
-                dao.summaryTimes(edit.profile)?.let {
-                    dao.upsertCursor(SyncCursorEntity("edicion:${edit.profile}", it.updatedAt))
-                }
+                dao.markEdited(edit.profile)
             }
             edit.block()
         }.also {
-            if (edit.profile != LOCAL_PROFILE) schedule()
+            if (edit.profile != LOCAL_PROFILE) onEdited(edit.accountTouched)
         }
     }
 
@@ -190,10 +188,14 @@ class LocalInvestments internal constructor(
                 json = CloudCipher.queueJson(fields), creadoAt = clock()))
         }
 
+        var accountTouched = false
+            private set
+
         private var baseReady = false
 
         suspend fun retireMovement(row: SyncMovimientoEntity, at: String) {
             require(row.perfilId == profile && row.deletedAt == null) { "Esta operación ya no existe." }
+            if (row.cuentaId != null) accountTouched = true
             val deleted = row.copy(deletedAt = at, updatedAt = at)
             if (profile == LOCAL_PROFILE) dao.upsertMovimiento(deleted) else {
                 if (!baseReady) {
@@ -263,7 +265,7 @@ class LocalInvestments internal constructor(
         val key = id ?: existing ?: UUID.randomUUID().toString()
         if (existing != null && existing != key) retireValuation(existing, now())
         dao.upsertValoracion(SyncValoracionEntity(key, profile, productId, date.toString(), valueMinor, contributedMinor))
-        queue("valoraciones", key, JSONObject().put("producto_id", productId).put("fecha", date.toString())
+        queue("valoraciones", key, JSONObject().put("deleted_at", JSONObject.NULL).put("producto_id", productId).put("fecha", date.toString())
             .put("valor", MoneyMath.toDecimal(valueMinor, "EUR"))
             .put("aportado", contributedMinor?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL))
         key

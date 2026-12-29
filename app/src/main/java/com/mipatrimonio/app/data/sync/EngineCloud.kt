@@ -1,6 +1,8 @@
 package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.SyncAjustesEntity
+import com.mipatrimonio.app.data.db.SyncCursorEntity
+import com.mipatrimonio.app.data.db.LedgerNames
 import com.mipatrimonio.app.data.db.SyncDao
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
@@ -8,6 +10,10 @@ import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.domain.model.MoneyMath
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
+
+internal suspend fun SyncDao.markEdited(profile: String) {
+    summaryTimes(profile)?.let { upsertCursor(SyncCursorEntity(LedgerNames.EDIT + profile, it.updatedAt)) }
+}
 
 internal suspend fun SyncDao.receiveProduct(value: SyncProductoEntity) {
     val old = producto(value.id)

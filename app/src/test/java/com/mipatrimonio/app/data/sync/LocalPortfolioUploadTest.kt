@@ -120,6 +120,43 @@ class LocalPortfolioUploadTest {
         }
     }
 
+    @Test fun valorDesplazadoEditadoDeNuevo() = displaced()
+    @Test fun valorDesplazadoBorrado() = displaced(delete = true)
+    @Test fun valoresIntercambianFechas() = displaced(swap = true)
+
+    private fun displaced(delete: Boolean = false, swap: Boolean = false) = runBlocking {
+        profile()
+        cloudProduct()
+        val first = day.minusDays(2)
+        val second = day.minusDays(1)
+        seed("valoraciones", """{"id":"v1","perfil_id":"p","producto_id":"web","fecha":"$first","valor":1}""")
+        if (swap) seed("valoraciones", """{"id":"v2","perfil_id":"p","producto_id":"web","fecha":"$second","valor":2}""")
+        connect()
+        val portfolio = sync.localInvestments
+        portfolio.saveValuation("v1", "web", day, 300)
+        portfolio.saveValuation(if (swap) "v2" else null, "web", first, 400)
+        if (delete) portfolio.deleteValuation("v1")
+        else portfolio.saveValuation("v1", "web", if (swap) second else day, 500)
+        val expected = portfolio.valuations.first().associateBy { it.id }
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch(limit = 10))
+        assertTrue(sync.outbox.first().isEmpty())
+        assertEquals(expected, server.rows("valoraciones").values.filter { it.isNull("deleted_at") }
+            .map { it.toValuation() }.associateBy { it.id })
+    }
+
+    @Test fun borrarProductoActualizaSaldoAlVaciarLaCola() = runBlocking {
+        profile()
+        cloudProduct()
+        LedgerRepository(db) { 1000L }.saveAccount(Account(account, "Banco", AccountType.OTRA, "EUR", 50000, false, 1))
+        connect()
+        sync.crearCompra("web", day, 10000, BigDecimal.ONE, cuentaId = account)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(400, read("cuentas_app", account).getInt("saldo"))
+        sync.localInvestments.deleteProduct("web")
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(500, read("cuentas_app", account).getInt("saldo"))
+    }
+
     @Test fun edicionSinRedConCuenta() = offlineEdits()
     @Test fun edicionSinRedConCuentaCifrada() { encrypted(); offlineEdits() }
 
@@ -144,7 +181,7 @@ class LocalPortfolioUploadTest {
         assertSent("movimientos", """{"id":"$buy","perfil_id":"p","producto_id":"$id","fecha":"$day","tipo":"compra",
             "unidades":1,"importe":100,"comision":null,"cuenta_id":null,"origen":"movil","nota":null,"deleted_at":null}""")
         assertSent("valoraciones", """{"id":"$valuation","perfil_id":"p","producto_id":"$id","fecha":"$day",
-            "valor":123.45,"aportado":100}""")
+            "deleted_at":null,"valor":123.45,"aportado":100}""")
         portfolio.deleteProduct(id)
         listOf("productos" to id, "movimientos" to buy, "valoraciones" to valuation).forEach { (table, key) ->
             assertTrue(dao.pendingCount(table, key) > 0)
@@ -157,6 +194,22 @@ class LocalPortfolioUploadTest {
         for (table in listOf("productos", "movimientos", "valoraciones")) {
             assertFalse(server.rows(table).values.single().isNull("deleted_at"))
         }
+    }
+
+    @Test fun recuperaValorOmitidoAlLiberarLaFecha() = runBlocking {
+        profile()
+        cloudProduct()
+        connect()
+        val pending = sync.localInvestments.saveValuation(null, "web", day, 12345)
+        seed("valoraciones", """{"id":"remoto","perfil_id":"p","producto_id":"web","fecha":"$day","valor":75}""")
+        seed("valoraciones", """{"id":"otro","perfil_id":"p","producto_id":"web","fecha":"${day.minusDays(2)}","valor":80}""")
+        sync.pullTable("valoraciones")
+        assertNull(dao.cursor("valoraciones"))
+        assertNull(dao.valuation("remoto"))
+        sync.localInvestments.saveValuation(pending, "web", day.minusDays(1), 12345)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        sync.pullTable("valoraciones")
+        assertEquals(7500L, dao.valuation("remoto")?.valorMinor)
     }
 
     @Test fun edicionDeProductoYValorWeb() = webEdits()
@@ -182,7 +235,7 @@ class LocalPortfolioUploadTest {
         assertTrue(product.isNull("identificador"))
         assertFalse(server.rows("valoraciones").containsKey(fresh))
         assertSent("valoraciones", """{"id":"anterior","perfil_id":"p","producto_id":"web","fecha":"$day",
-            "valor":56.78,"aportado":null}""")
+            "deleted_at":null,"valor":56.78,"aportado":null}""")
         assertEquals("anterior", portfolio.valuations.first().single().id)
         val other = portfolio.saveValuation(null, "web", day.minusDays(1), 8900)
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
@@ -192,6 +245,19 @@ class LocalPortfolioUploadTest {
         assertEquals(listOf("PATCH", "POST"), server.writes.drop(beforeMove).map { it.method })
         assertFalse(read("valoraciones", "anterior").isNull("deleted_at"))
         assertEquals(day.toString(), read("valoraciones", other).getString("fecha"))
+    }
+
+    @Test fun ajustesBorradosBloqueanElAltaTrasConflicto() = runBlocking {
+        profile()
+        connect()
+        seed("ajustes_cartera", """{"perfil_id":"p","deleted_at":"2026-01-01T00:00:00Z","datos":{}}""")
+        sync.localInvestments.goals.saveMilestones(listOf(12345L))
+        transport = SyncTransport {
+            if (it.method == "POST" && it.pathAndQuery.endsWith("/ajustes_cartera")) SyncHttpResponse(409, "")
+            else server.handle(it)
+        }
+        assertEquals(OutboxResult.BLOCKED, sync.processNextOutbox())
+        assertEquals(1, dao.firstOutbox()?.intentos)
     }
 
     @Test fun hitosWebYEscrituraConcurrenteDeAjustes() = editGoals()
@@ -238,6 +304,24 @@ class LocalPortfolioUploadTest {
         assertEquals("[250,500.75]", data().getJSONArray("hitos").toString())
     }
 
+    @Test fun editarHitosConservaPaisesYSectores() = runBlocking {
+        profile()
+        seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","fuente":"manual","moneda":"EUR"}""")
+        seed("valoraciones", """{"id":"v","perfil_id":"p","producto_id":"web","fecha":"$day","valor":75,"aportado":70}""")
+        connect()
+        val at = "2026-01-02T10:00:00Z"
+        val json = """{"version":1,"generado":"$at","total":{"valor":75,"aportado":70,"ganancia":5,"rentabilidad":0,"realizado":0},
+            "productos":[{"id":"web","nombre":"Web","tipo":"Fondo","valor":75,"aportado":70,"ganancia":5,
+            "rentabilidad":0,"unidades":0,"peso":1,"reparto":{"regiones":[["Europa",1]],"paises":[["España",1]],"sectores":[["Salud",1]]}}]}"""
+        dao.upsertResumen(SyncResumenEntity("p", json, at, at))
+        sync.localInvestments.goals.saveMilestones(listOf(12345L))
+        val summary = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
+        assertEquals(PortfolioSource.OWN, summary.source)
+        val exposure = requireNotNull(summary.products.single { it.id == "web" }.exposure)
+        assertEquals("España", exposure.countries.single().name)
+        assertEquals("Salud", exposure.sectors.single().name)
+    }
+
     @Test fun cambiarValorRecalculaAunqueElOrdenadorTengaPreciosMasRecientes() = runBlocking {
         profile()
         cloudProduct()
@@ -254,7 +338,20 @@ class LocalPortfolioUploadTest {
         sync.localInvestments.saveValuation(null, "web", day, 12345, 10000)
         assertEquals(PortfolioSource.OWN, summary().source)
         assertEquals(12345L, summary().total.valueMinor)
-        assertEquals(1, sync.allocationCandidates().size)
+        dao.upsertResumen(SyncResumenEntity("p", json, at, "2026-01-02T11:00:00Z"))
+        assertEquals(12345L, summary().total.valueMinor)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(12345L, summary().total.valueMinor)
+        assertEquals(1, sync.localPortfolio.allocationCandidates().size)
+    }
+
+    @Test fun traspasoImportadoSinExtraNoSePuedeBorrar() = runBlocking {
+        profile()
+        cloudProduct()
+        seed("movimientos", """{"id":"m","perfil_id":"p","producto_id":"web","fecha":"$day",
+            "tipo":"traspaso","importe":10,"unidades":1,"origen":"importacion"}""")
+        connect()
+        assertFalse(requireNotNull(dao.movimiento("m")).copy(extra = null).canDeleteFromPortfolio())
     }
 
     @Test fun laVersionLiteConservaLosTraspasosYAjustesHastaQueSeDesactiva() = runBlocking {

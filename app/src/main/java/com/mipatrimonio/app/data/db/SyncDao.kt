@@ -8,6 +8,8 @@ import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import org.json.JSONObject
 
 private fun instant(value: String) = try {
     OffsetDateTime.parse(value.trim().replace(' ', 'T')).toInstant()
@@ -54,16 +56,20 @@ interface SyncDao {
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY nombre") fun observeProductos(perfilId: String): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
     @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId")
-    fun observePublished(perfilId: String): Flow<SyncResumenEntity?>
-
-    /** Una publicación anterior a la edición solo sirve de reserva si el cálculo propio falla. */
-    @Query("""
-        SELECT * FROM sync_resumen WHERE perfilId = :perfilId AND NOT EXISTS (
-            SELECT 1 FROM sync_cursor WHERE tabla = 'edicion:' || :perfilId
-            AND ultimoUpdatedAt = sync_resumen.updatedAt
-        )
-    """)
     fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_resumen JOIN sync_cursor ON ultimoUpdatedAt = updatedAt " +
+        "WHERE perfilId = :perfilId AND tabla = '" + LedgerNames.EDIT + "' || :perfilId)")
+    fun observeEditMarker(perfilId: String): Flow<Boolean>
+
+    @Query("SELECT json FROM sync_outbox WHERE tabla IN ('productos', 'valoraciones', 'ajustes_cartera')")
+    fun observePendingEdits(): Flow<List<String>>
+
+    fun observeEdited(perfilId: String): Flow<Boolean> =
+        combine(observeEditMarker(perfilId), observePendingEdits()) { marked, pending ->
+            marked || pending.any { JSONObject(it).optString("perfil_id") == perfilId }
+        }
+
     @Query("SELECT perfilId FROM sync_resumen") suspend fun summaryProfiles(): List<String>
     @Query("SELECT generadoAt, updatedAt FROM sync_resumen WHERE perfilId = :perfilId") suspend fun summaryTimes(perfilId: String): SummaryTimes?
 
