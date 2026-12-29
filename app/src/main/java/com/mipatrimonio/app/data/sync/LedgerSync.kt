@@ -10,7 +10,7 @@ import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.data.repository.SettingsRepository
-import com.mipatrimonio.app.data.repository.applyRecurringEdit
+import com.mipatrimonio.app.data.repository.retireGeneratedAndPrepareRule
 import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -157,8 +157,10 @@ internal class LedgerSync(
 
     private class OrdersUnavailable : Exception()
 
-    private fun checkOrdersTable(table: LedgerTable, response: SyncHttpResponse) {
+    private suspend fun SyncAuthClient.requestTable(table: LedgerTable, request: SyncHttpRequest): SyncHttpResponse {
+        val response = authorized(request)
         if (table == LedgerTable.ORDENES && response.status == 404) throw OrdersUnavailable()
+        return response
     }
 
     private class TableAbort(message: String) : Exception(message)
@@ -167,7 +169,8 @@ internal class LedgerSync(
     private suspend fun postWithFallback(
         client: SyncAuthClient, table: LedgerTable, batch: List<LedgerRow>, remoteError: (SyncHttpResponse) -> Exception,
     ): List<Pair<LedgerRow, String?>> {
-        val response = client.authorized(
+        val response = client.requestTable(
+            table,
             SyncHttpRequest(
                 "POST", "/rest/v1/${table.remote}?on_conflict=id", body = JSONArray(batch.map { it.json }).let {
                     if (client.isEncrypted()) CloudCipher.json(it) else it.toString()
@@ -175,7 +178,6 @@ internal class LedgerSync(
                 headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"),
             ),
         )
-        checkOrdersTable(table, response)
         return when {
             response.status in 200..299 -> batch.map { it to null }
             // Tabla sin crear o permisos: es del servicio, no de una fila. No se marca nada como rechazado.
@@ -231,8 +233,7 @@ internal class LedgerSync(
             val encrypted = client.isEncrypted()
             var last = start
             do {
-                val response = client.authorized(SyncHttpRequest("GET", pagePath(table, last)))
-                checkOrdersTable(table, response)
+                val response = client.requestTable(table, SyncHttpRequest("GET", pagePath(table, last)))
                 if (response.status !in 200..299) throw remoteError(response)
                 val rows = CloudCipher.parseJson(response.body) as JSONArray
                 db.withTransaction {
@@ -258,8 +259,7 @@ internal class LedgerSync(
         problems: MutableMap<String, String>, waitingIds: MutableSet<String>,
     ) {
         for (chunk in waitingIds.toList().chunked(WAIT_CHUNK)) {
-            val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/${table.remote}?select=*&id=in.(${chunk.joinToString(",")})"))
-            checkOrdersTable(table, response)
+            val response = client.requestTable(table, SyncHttpRequest("GET", "/rest/v1/${table.remote}?select=*&id=in.(${chunk.joinToString(",")})"))
             if (response.status !in 200..299) throw remoteError(response)
             val rows = CloudCipher.parseJson(response.body) as JSONArray
             db.withTransaction {
@@ -391,8 +391,9 @@ internal class LedgerSync(
         val kind = enumValueOf<RecurringKind>(row.getString("tipo"))
         val period = enumValueOf<RecurringPeriodUnit>(row.getString("periodo_unidad"))
         val reminder = enumValueOf<ReminderOption>(row.text("recordatorio") ?: "NO")
-        val account = ctx.account(row.getString("cuenta_id")) ?: return LedgerApply.HELD
-        val destination = row.text("cuenta_destino_id")?.let { ctx.account(it) ?: return LedgerApply.HELD }
+        val missingAccount = if (row.text("deleted_at") != null) LedgerApply.IGNORED else LedgerApply.HELD
+        val account = ctx.account(row.getString("cuenta_id")) ?: return missingAccount
+        val destination = row.text("cuenta_destino_id")?.let { ctx.account(it) ?: return missingAccount }
         val category = row.text("categoria_id")?.let { ctx.category(it) ?: return LedgerApply.HELD }
         val currency = row.getString("moneda")
         val remote = RecurringRuleEntity(
@@ -414,22 +415,26 @@ internal class LedgerSync(
             deletedAt = row.text("deleted_at")?.let(::millis),
         )
         val sameContent = local?.copy(updatedAt = remote.updatedAt, lastGeneratedEpochDay = remote.lastGeneratedEpochDay) == remote
+        val web = row.text("editado_por") == "web"
+        val now = clock()
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val date = OffsetDateTime.parse(row.getString("editado_en")).atZoneSameInstant(zone).toLocalDate()
+        val from = minOf(date, today)
+        val generatedSinceEdit = remote.lastGeneratedEpochDay?.let { it >= from.toEpochDay() } == true
         val merged = when {
-            local == null && remote.deletedAt == null -> remote
             sameContent || kind.isInvestment() -> remote.copy(
                 lastGeneratedEpochDay = listOfNotNull(local?.lastGeneratedEpochDay, remote.lastGeneratedEpochDay).maxOrNull(),
             )
-            row.text("editado_por") == "web" -> {
-                val now = clock()
-                val zone = ZoneId.systemDefault()
-                val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-                val date = OffsetDateTime.parse(row.getString("editado_en")).atZoneSameInstant(zone).toLocalDate()
-                db.applyRecurringEdit(local ?: remote, remote, minOf(date, today), today, now)
-            }
+            remote.deletedAt != null || web && (local != null || generatedSinceEdit) ->
+                db.retireGeneratedAndPrepareRule(local ?: remote, remote, from, today, now)
+            !web && local != null ->
+                db.retireGeneratedAndPrepareRule(local, remote, from, today, now, unsentOnly = true)
             else -> remote
         }
         db.recurringRuleDao().upsert(merged)
-        // Si el móvil avanzó la generación mientras llegaba la fila, esa diferencia sigue pendiente.
+        // El reenvío con autor móvil evita que otra instalación repita la edición web.
+        if (web) return LedgerApply.APPLIED
         return confirm(LedgerTable.ORDENES, ctx) { LedgerMapper.order(remote, it) }
     }
 

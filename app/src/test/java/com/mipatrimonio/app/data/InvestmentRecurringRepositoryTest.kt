@@ -21,6 +21,7 @@ import com.mipatrimonio.app.domain.model.ReminderOption
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -98,6 +99,20 @@ class InvestmentRecurringRepositoryTest {
     }
 
     @Test
+    fun `cancelar una operacion interrumpe la generacion sin avanzar la marca`() = runBlocking<Unit> {
+        repository.saveRule(rule())
+        val cancelled = CancellationException("Cancelada")
+        val generator = RecurringRepository(
+            db,
+            today = { today },
+            createInvestmentMovement = { _, _, _, _, _, _, _, _, _, _ -> throw cancelled },
+        )
+        val failure = runCatching { generator.generatePending(today) }.exceptionOrNull()
+        assertEquals(cancelled, failure)
+        assertEquals(null, repository.getRule("r")?.lastGeneratedDate)
+    }
+
+    @Test
     fun `una operacion que falla en su transaccion no deshace las demas`() = runBlocking<Unit> {
         repository.saveRule(rule().copy(startDate = today.minusDays(2), periodQuantity = 1, periodUnit = RecurringPeriodUnit.DIA))
         val saved = mutableListOf<LocalDate>()
@@ -133,7 +148,7 @@ class InvestmentRecurringRepositoryTest {
         if (upload) db.syncDao().upsertProducto(product()) else localOnly = true
         val editedAt = repository.getRule("r")?.updatedAt
         repeat(2) {
-            if (upload) repository.generateAfterSync() else repository.resumeInvestments()
+            repository.resumePending()
         }
         assertEquals(editedAt, repository.getRule("r")?.updatedAt)
         assertEquals(1, db.syncDao().allMovimientos().size)

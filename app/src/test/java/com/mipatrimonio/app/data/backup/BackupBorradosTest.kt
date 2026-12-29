@@ -61,7 +61,10 @@ class BackupBorradosTest {
         assertEquals(order, dao.getAllForBackup().single())
         assertNull(dao.getById("r"))
 
-        val old = JSONObject(bytes.toString(Charsets.UTF_8))
+        assertEquals(34, JSONObject(bytes.toString(Charsets.UTF_8)).getInt("dbVersion"))
+        val live = data.copy(recurringRules = listOf(order.copy(deletedAt = null)))
+        val old = JSONObject(json.encode(live).toString(Charsets.UTF_8))
+        assertEquals(27, old.getInt("dbVersion"))
         val tables = old.getJSONObject("tables")
         tables.getJSONArray("recurring_rule").getJSONObject(0).remove("deletedAt")
         tables.getJSONArray("category").getJSONObject(0).remove("deletedAt")

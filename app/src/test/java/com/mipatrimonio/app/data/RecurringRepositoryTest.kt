@@ -224,7 +224,7 @@ class RecurringRepositoryTest {
         transfers.upsert(tr.copy(id = trId))
         initial.forEach { dao.upsert(it) }
 
-        assertEquals(0, recurring.generateAfterSync().movementsCreated)
+        assertEquals(0, recurring.resumePending().movementsCreated)
         initial.forEach { assertEquals(it.updatedAt, dao.getById(it.id)?.updatedAt) }
         recurring.setArchived("r", true)
         recurring.saveRule(transfer.copy(amountMinor = 250))
@@ -232,8 +232,8 @@ class RecurringRepositoryTest {
         assertTrue(transfers.getAllIncludingDeleted().single().deletedAt != null)
         recurring.setArchived("r", false)
         assertEquals(today.minusDays(1), recurring.getRule("r")?.lastGeneratedDate)
-        assertEquals(2, recurring.generateAfterSync().movementsCreated)
-        assertEquals(0, recurring.generateAfterSync().movementsCreated)
+        assertEquals(2, recurring.resumePending().movementsCreated)
+        assertEquals(0, recurring.resumePending().movementsCreated)
         assertEquals(txnId, txns.getAllIncludingDeleted().single().id)
         assertEquals(trId, transfers.getAllIncludingDeleted().single().id)
         assertEquals(250L, ledger.transfers.first().single().fromAmountMinor)
@@ -246,7 +246,7 @@ class RecurringRepositoryTest {
         recurring.setArchived("r", true)
         recurring.setArchived("r", false)
         assertEquals(null, recurring.getRule("r")?.lastGeneratedDate)
-        assertEquals(2, recurring.generateAfterSync().movementsCreated)
+        assertEquals(2, recurring.resumePending().movementsCreated)
         recurring.deleteRule("r")
         assertEquals(listOf("r"), recurring.deletedRuleIds())
         val deleted = requireNotNull(db.recurringRuleDao().getByIdIncludingDeleted("r"))
@@ -261,9 +261,57 @@ class RecurringRepositoryTest {
         recurring.saveRule(rule(kind = RecurringKind.TRANSFERENCIA))
         val destination = ledger.accounts.first().single { it.id == "b" }
         ledger.saveAccount(destination.copy(archived = true))
-        assertEquals(0, recurring.generateAfterSync().movementsCreated)
+        assertEquals(0, recurring.resumePending().movementsCreated)
         assertEquals(null, recurring.getRule("r")?.lastGeneratedDate)
         ledger.saveAccount(destination)
-        assertEquals(2, recurring.generateAfterSync().movementsCreated)
+        assertEquals(2, recurring.resumePending().movementsCreated)
+    }
+
+    @Test
+    fun `relee gasto y transferencia aunque se archiven despues de listar`() = runBlocking<Unit> {
+        val today = LocalDate.of(2026, 1, 2)
+        recurring.saveRule(rule("primera"))
+        recurring.saveRule(rule("gasto").copy(createdAt = 2))
+        recurring.saveRule(rule("traspaso", RecurringKind.TRANSFERENCIA).copy(createdAt = 3))
+        db.openHelper.writableDatabase.execSQL(
+            """CREATE TRIGGER archivar_pendientes AFTER INSERT ON txn BEGIN
+                UPDATE recurring_rule SET archived = 1 WHERE id IN ('gasto', 'traspaso');
+            END""",
+        )
+        val result = recurring.generatePending(today)
+        assertEquals(1, result.rulesProcessed)
+        assertEquals(1, db.transactionDao().getAllLive().size)
+        assertTrue(db.transferDao().getAllLive().isEmpty())
+        for (id in listOf("gasto", "traspaso")) {
+            val archived = requireNotNull(recurring.getRule(id))
+            assertTrue(archived.archived)
+            assertEquals(null, archived.lastGeneratedDate)
+        }
+    }
+
+    @Test
+    fun `un periodo imposible no impide generar la siguiente orden`() = runBlocking<Unit> {
+        recurring.saveRule(rule().copy(periodUnit = RecurringPeriodUnit.ANIO, periodQuantity = Int.MAX_VALUE))
+        recurring.saveRule(rule("otra").copy(createdAt = 2))
+        val result = recurring.generatePending(LocalDate.of(2026, 1, 2))
+        assertEquals(1, result.movementsCreated)
+        assertEquals(1, result.rulesProcessed)
+        assertEquals(null, recurring.getRule("r")?.lastGeneratedDate)
+        assertEquals(LocalDate.of(2026, 1, 1), recurring.getRule("otra")?.lastGeneratedDate)
+    }
+
+    @Test
+    fun `las ediciones avanzan aunque el reloj vaya por detras`() = runBlocking<Unit> {
+        recurring.saveRule(rule())
+        val initial = requireNotNull(recurring.getRule("r")).updatedAt
+        now = 1L
+        recurring.saveRule(rule().copy(amountMinor = 200))
+        assertEquals(initial + 1, recurring.getRule("r")?.updatedAt)
+        recurring.setArchived("r", true)
+        assertEquals(initial + 2, recurring.getRule("r")?.updatedAt)
+        recurring.deleteRule("r")
+        val deleted = requireNotNull(db.recurringRuleDao().getByIdIncludingDeleted("r"))
+        assertEquals(initial + 3, deleted.updatedAt)
+        assertEquals(deleted.updatedAt, deleted.deletedAt)
     }
 }

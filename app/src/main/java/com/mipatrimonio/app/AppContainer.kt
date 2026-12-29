@@ -230,16 +230,17 @@ class AppContainer(context: Context) {
                 if (!local && lastSuccess == null) return@collect
                 try {
                     notifications.reprocessPending()
-                    if (local) recurring.resumeInvestments() else {
-                        recurring.generateAfterSync()
-                        recurringReminderScheduler.scheduleAll()
-                    }
+                    recurring.resumePending()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     // La siguiente sincronización volverá a revisar los pendientes.
                 }
             }
+        }
+        scope.launch {
+            recurring.rules.map { rules -> rules.map { it.copy(lastGeneratedDate = null) } }
+                .distinctUntilChanged().drop(1).collect { recurringReminderScheduler.scheduleAll() }
         }
         recurringReminderScheduler.createChannel()
         pendingAutomationNotifier.createChannel()

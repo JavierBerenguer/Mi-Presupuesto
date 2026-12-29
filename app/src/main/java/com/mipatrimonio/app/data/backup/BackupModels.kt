@@ -23,7 +23,8 @@ const val BACKUP_FORMAT = "mipatrimonio-backup"
 const val BACKUP_FORMAT_VERSION = 3
 internal const val INVESTMENTS_FORMAT_VERSION = 2
 internal const val GOALS_FORMAT_VERSION = 3
-const val BACKUP_DB_VERSION = 27
+internal const val LEGACY_BACKUP_DB_VERSION = 27
+const val BACKUP_DB_VERSION = 34
 
 internal val investmentTables = listOf("investment_product", "investment_movement", "investment_valuation")
 val BACKUP_TABLE_NAMES = listOf(

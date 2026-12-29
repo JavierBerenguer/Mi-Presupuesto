@@ -28,10 +28,11 @@ class BackupJson {
                 .putRows("investment_valuation", data.investmentValuations, ::valuation)
         }
         if (data.investmentGoals.isNotEmpty()) tables.putRows("investment_goals", data.investmentGoals, ::goals)
+        val dbVersion = if (data.recurringRules.any { it.deletedAt != null }) BACKUP_DB_VERSION else LEGACY_BACKUP_DB_VERSION
         val root = JSONObject()
             .put("format", BACKUP_FORMAT)
             .put("formatVersion", data.formatVersion)
-            .put("dbVersion", BACKUP_DB_VERSION)
+            .put("dbVersion", dbVersion)
             .put("createdAt", data.createdAt)
             .put("appVersion", data.appVersion)
             .put("counts", JSONObject(data.counts()))
