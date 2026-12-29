@@ -145,7 +145,7 @@ class AccountSyncRepositoryTest {
         }
 
         assertPublication(640L)
-        ledger.saveAccount(account.copy(roundUpSettledAt = 2_001L))
+        db.accountDao().upsert(requireNotNull(db.accountDao().getById(id)).copy(roundUpSettledAt = 2_001L))
         assertPublication(0L)
     }
 

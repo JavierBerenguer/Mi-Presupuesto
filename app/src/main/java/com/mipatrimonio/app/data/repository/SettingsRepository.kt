@@ -38,6 +38,8 @@ data class Settings(
     val syncEmail: String? = null,
     val syncAccountHistorySupported: Boolean = false,
     val syncAccountShareSupported: Boolean = false,
+    /** Si el móvil ya envió el redondeo de la tarjeta de sus cuentas: hasta entonces, el 0 de la nube no dice nada. */
+    val syncRoundUpShared: Boolean = false,
     /** Puerta de T-139: apagada por defecto, ni se envían ni se reciben apuntes, transferencias, categorías y presupuestos. */
     val syncLedgerEnabled: Boolean = false,
     val pricesNoticeSeen: Boolean = false,
@@ -77,6 +79,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val syncEmailKey = stringPreferencesKey("sync_email")
     private val syncAccountHistorySupportedKey = booleanPreferencesKey("sync_account_history_supported")
     private val syncAccountShareSupportedKey = booleanPreferencesKey("sync_account_share_supported")
+    private val syncRoundUpSharedKey = booleanPreferencesKey("sync_round_up_shared")
     private val syncLedgerEnabledKey = booleanPreferencesKey("sync_ledger_enabled")
 
     /** Modo oscuro activado por defecto; divisa base EUR por defecto. */
@@ -103,6 +106,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             syncEmail = p[syncEmailKey]?.takeIf(String::isNotBlank),
             syncAccountHistorySupported = p[syncAccountHistorySupportedKey] ?: false,
             syncAccountShareSupported = p[syncAccountShareSupportedKey] ?: false,
+            syncRoundUpShared = p[syncRoundUpSharedKey] ?: false,
             syncLedgerEnabled = p[syncLedgerEnabledKey] ?: false,
         )
     }
@@ -168,6 +172,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             if (it[syncProjectUrlKey].orEmpty() != normalizedUrl) {
                 it[syncAccountHistorySupportedKey] = false
                 it[syncAccountShareSupportedKey] = false
+                it[syncRoundUpSharedKey] = false
             }
             it[syncProjectUrlKey] = normalizedUrl
             it[syncPublishableKey] = publishableKey.trim()
@@ -192,6 +197,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setSyncAccountShareSupported(supported: Boolean) {
         store.edit { it[syncAccountShareSupportedKey] = supported }
+    }
+
+    suspend fun setSyncRoundUpShared(shared: Boolean) {
+        store.edit { it[syncRoundUpSharedKey] = shared }
     }
 
     suspend fun exportForBackup(): Map<String, Any?> {

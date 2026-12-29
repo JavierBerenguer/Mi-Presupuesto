@@ -10,6 +10,10 @@ import com.mipatrimonio.app.domain.notifications.NotificationStructure
 object RoundUpCalculator {
     val validMultipliers = setOf(0, 1, 2, 3, 5, 10)
 
+    /** Al activarlo se cuenta desde ahora; cambiar de valor o apagarlo no toca lo ya liquidado. */
+    fun settledAt(previous: Int, next: Int, settledAt: Long?, now: Long): Long? =
+        if (previous == 0 && next > 0) now else settledAt
+
     /** Como Trade Republic: redondea al euro siguiente y, si el importe es exacto, suma un euro entero. */
     fun estimatePayment(amountMinor: Long, multiplier: Int): Long {
         if (amountMinor <= 0L || multiplier <= 0) return 0L

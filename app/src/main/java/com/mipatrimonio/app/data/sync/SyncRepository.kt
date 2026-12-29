@@ -241,6 +241,7 @@ class SyncRepository(
         settings.setSyncLedgerEnabled(false)
         settings.setSyncAccountHistorySupported(false)
         settings.setSyncAccountShareSupported(false)
+        settings.setSyncRoundUpShared(false)
     }
 
     suspend fun uploadLocalPortfolio(): Boolean = settings.investmentModeLock.withLock {
@@ -328,7 +329,9 @@ class SyncRepository(
         try {
             val ledgerReceived = ledgerEnabled && runLedgerStep("recepción") { pullLedgerTables(client) }
             dao.dropSupersededOutbox()
-            publishAccounts()
+            publishAccounts(roundUp = true)
+            // Solo con el valor del móvil ya en la cola: si la sincronización se corta antes, no se pierde.
+            settings.settings.first().let { if (it.syncProfileId != null && !it.syncRoundUpShared) settings.setSyncRoundUpShared(true) }
             if (profiles.isNotEmpty() || local == null) publishAccountBalances()
             processOutboxBatch()
             // Primero la recepción completa del libro y solo después el envío (también cubre un móvil sin marcas).
@@ -578,9 +581,20 @@ class SyncRepository(
         if (old?.cuentaId != null || value.cuentaId != null) publishAccounts()
     }
 
-    suspend fun publishAccounts() {
+    suspend fun publishAccounts() = publishAccounts(settings.settings.first().syncRoundUpShared)
+
+    /**
+     * Cambia una cuenta y la pone en la cola a la vez: una sincronización recibe antes de enviar y desharía el cambio.
+     * Las demás cuentas esperan a esa sincronización, para no pisar lo que haya cambiado la web en ellas.
+     */
+    suspend fun editAccount(id: String, change: suspend () -> Unit) = db.withTransaction {
+        change()
+        publishAccounts(settings.settings.first().syncRoundUpShared, only = id)
+    }
+
+    private suspend fun publishAccounts(roundUp: Boolean, only: String? = null) = db.withTransaction {
         val config = settings.settings.first()
-        val profileId = config.syncProfileId ?: return
+        val profileId = config.syncProfileId ?: return@withTransaction
         val accounts = ledger.accounts.first()
         val transactions = ledger.transactions.first()
         val transfers = ledger.transfers.first()
@@ -590,7 +604,7 @@ class SyncRepository(
             accounts, transactions, ledger.roundUpRecords.first(), ledger.roundUpStructures.first(),
         )
         var enqueued = false
-        accounts.forEach { account ->
+        accounts.filter { only == null || it.id == only }.forEach { account ->
             val remoteId = accountIdToRemoteId(account.id)
             val json = JSONObject().put("id", remoteId).put("perfil_id", profileId).put("nombre", account.name)
                 .put("tipo", account.type.name.lowercase()).put("moneda", account.currency)
@@ -607,9 +621,10 @@ class SyncRepository(
                 json.put("historial", accountHistory(account, transactions, transfers, liquidityMovements, balanceRecords))
             }
             if (config.syncAccountShareSupported) json.put("parte_patrimonio", account.shareBasisPoints)
+            if (roundUp || account.roundUpMultiplier > 0) json.put("multiplicador_redondeo", account.roundUpMultiplier)
             val payload = CloudCipher.queueJson(json)
             val fingerprint = digestText(payload.replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
-            if (dao.fingerprint(account.id)?.fingerprint != fingerprint) {
+            if (only != null || dao.fingerprint(account.id)?.fingerprint != fingerprint) {
                 dao.replaceOutbox("cuentas_app", remoteId, payload, clock())
                 dao.upsertFingerprint(SyncAccountFingerprintEntity(account.id, fingerprint))
                 enqueued = true
@@ -617,7 +632,7 @@ class SyncRepository(
         }
         val currentIds = accounts.mapTo(mutableSetOf()) { it.id }
         dao.allFingerprints().filter {
-            !it.accountId.startsWith("balance:") && it.accountId !in currentIds && it.fingerprint != DELETED_FINGERPRINT
+            (only == null || it.accountId == only) && !it.accountId.startsWith("balance:") && it.accountId !in currentIds && it.fingerprint != DELETED_FINGERPRINT
         }.forEach { missing ->
             val remoteId = accountIdToRemoteId(missing.accountId)
             val json = JSONObject().put("id", remoteId).put("deleted_at", nowIso())
@@ -949,6 +964,9 @@ class SyncRepository(
         // (ADR-002, enmienda del 2026-11-02). Antes, importar Neverless lo activaba solo.
         val hasEntries = entries > 0
         val deletedAt = deleted?.let(::isoToMillis)
+        val roundUpShared = settings.settings.first().syncRoundUpShared
+        val roundUp = row.optInt("multiplicador_redondeo", -1)
+            .takeIf { it in RoundUpCalculator.validMultipliers && (it > 0 || roundUpShared) } ?: local?.roundUpMultiplier ?: 0
         db.accountDao().upsert(
             AccountEntity(
                 id = localId,
@@ -965,8 +983,10 @@ class SyncRepository(
                 liquidity = row.optBoolean("liquidez", true),
                 useInApp = if (hasEntries) true else row.optBoolean("uso_app", true),
                 remoteUpdatedAt = updated, deletedAt = if (hasHistory) null else deletedAt,
-                roundUpMultiplier = local?.roundUpMultiplier ?: 0,
-                roundUpSettledAt = local?.roundUpSettledAt,
+                roundUpMultiplier = roundUp,
+                roundUpSettledAt = RoundUpCalculator.settledAt(
+                    local?.roundUpMultiplier ?: 0, roundUp, local?.roundUpSettledAt, clock(),
+                ),
                 roundUpLastEstimatedMinor = local?.roundUpLastEstimatedMinor,
                 roundUpLastRealMinor = local?.roundUpLastRealMinor,
                 shareBasisPoints = row.takeIf { it.has("parte_patrimonio") && !it.isNull("parte_patrimonio") }

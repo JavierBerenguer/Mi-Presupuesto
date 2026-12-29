@@ -80,7 +80,7 @@ data class AccountsUiState(
 class AccountsViewModel(
     private val ledger: LedgerRepository,
     settings: SettingsRepository,
-    sync: SyncRepository? = null,
+    private val sync: SyncRepository? = null,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
     private val dependencies = MutableStateFlow<Map<String, AccountDependencies>>(emptyMap())
@@ -225,17 +225,15 @@ class AccountsViewModel(
             roundUpLastRealMinor = existing?.roundUpLastRealMinor,
             shareBasisPoints = shareBasisPoints,
         )
-        launchAction(onSaved) {
-            ledger.saveAccount(account)
-        }
+        launchAction(onSaved) { edit(account.id) { ledger.saveAccount(account) } }
     }
 
     fun setArchived(account: Account, archived: Boolean, onSaved: () -> Unit) {
-        launchAction(onSaved) { ledger.setAccountArchived(account.id, archived) }
+        launchAction(onSaved) { edit(account.id) { ledger.setAccountArchived(account.id, archived) } }
     }
 
     fun delete(account: Account, onDeleted: () -> Unit) {
-        launchAction(onDeleted) { ledger.deleteAccount(account.id) }
+        launchAction(onDeleted) { edit(account.id) { ledger.deleteAccount(account.id) } }
     }
 
     fun saveBalance(account: Account, existing: AccountBalanceRecord?, date: LocalDate, amount: String, onSaved: () -> Unit) {
@@ -254,6 +252,8 @@ class AccountsViewModel(
     fun deleteBalance(record: AccountBalanceRecord) {
         launchAction({}) { ledger.deleteAccountBalance(record.id) }
     }
+
+    private suspend fun edit(id: String, change: suspend () -> Unit) = sync?.editAccount(id, change) ?: change()
 
     private fun launchAction(onSuccess: () -> Unit, action: suspend () -> Unit) {
         viewModelScope.launch {
