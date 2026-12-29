@@ -54,6 +54,7 @@ data class InvestmentSummary(
     val irr: BigDecimal?,
     val classes: List<InvestmentClassSummary>,
     val generated: String,
+    val isOwn: Boolean,
     val localPricesAt: Instant? = null,
 )
 
@@ -314,6 +315,7 @@ internal fun PortfolioSummary.toInvestmentSummary(): InvestmentSummary {
             InvestmentClassSummary(item.name, item.valueMinor, percentage(item.valueMinor, includedValue) ?: 0)
         },
         generated = generated,
+        isOwn = isOwn,
         localPricesAt = localPricesAt,
     )
 }

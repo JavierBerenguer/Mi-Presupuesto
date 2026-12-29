@@ -71,7 +71,7 @@ class InvestmentMovementSyncRepositoryTest {
         db.syncDao().upsertProducto(SyncProductoEntity("p", "profile", "Fondo", null, "fondo", "EUR", null,
             null, yesterday.atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().toString(), "yahoo"))
         db.syncDao().upsertPrecios(listOf(SyncPrecioEntity("p", today.toString(), "6", "Fondos", downloadedAt.toString())))
-        val home = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
+        val home = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
         val gateway = SyncPortfolioGateway(sync, ReservePrices({ error("Sin red") }, MemoryTextStore()).let { reserves ->
             PriceRefreshRepository({ null }, db, PriceProviderRepository({ null }, MemoryTextStore(), reserves, localOnly = { false }), reserves)
         })
@@ -88,7 +88,7 @@ class InvestmentMovementSyncRepositoryTest {
         val json = """{"version":1,"generado":"$generated","total":{"valor":0,"aportado":0,"ganancia":0,"rentabilidad":0,"realizado":0},"productos":[]}"""
         dao.upsertResumen(SyncResumenEntity("profile", json, generated, generated))
         val id = sync.crearMovimientoInversion("compra", "p", date, 10000, BigDecimal.TEN, 100, "a", null)
-        suspend fun summary() = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
+        suspend fun summary() = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
         val first = summary()
         val liquidity = mapLiquidityMovements(sync.movimientos.first(), ledger.accounts.first()).entries.single()
         assertEquals(-100L, first.total.valueMinor + liquidity.effectMinor)
@@ -165,6 +165,7 @@ class InvestmentMovementSyncRepositoryTest {
             .put("cuenta_id", SyncRepository.accountIdToRemoteId("external"))
             .put("origen", "escritorio")
             .put("nota", JSONObject.NULL)
+            .put("total", true)
             .put("extra", JSONObject().put("neverlessId", "nl-42"))
             .put("deleted_at", JSONObject.NULL)
             .put("updated_at", "2026-01-01T00:00:00Z")
@@ -178,6 +179,7 @@ class InvestmentMovementSyncRepositoryTest {
                 request.method == "GET" -> SyncHttpResponse(200, "[]")
                 request.method == "POST" && request.pathAndQuery.startsWith("/rest/v1/movimientos?") -> {
                     val patch = JSONObject(request.body!!)
+                    assertFalse(patch.has("total"))
                     patch.keys().forEachRemaining { key -> remote.put(key, patch.get(key)) }
                     SyncHttpResponse(201, "")
                 }
@@ -196,6 +198,7 @@ class InvestmentMovementSyncRepositoryTest {
         connected.editarMovimientoInversion("remote", date, 250, BigDecimal("2"), null, "external", "editado")
         while (db.syncDao().observeOutbox().first().isNotEmpty()) connected.processNextOutbox()
 
+        assertEquals("true", db.syncDao().movimiento("remote")?.total)
         assertEquals("nl-42", remote.getJSONObject("extra").getString("neverlessId"))
         assertEquals(2.5, remote.getDouble("importe"), 0.0)
     }

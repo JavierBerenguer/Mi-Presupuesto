@@ -178,7 +178,7 @@ internal fun ProductDetailContent(
                     if (product.hasUnknownContributed) DetailRow(
                         stringResource(R.string.cartera_gain), stringResource(R.string.cartera_without_contributed),
                     )
-                    DetailRow(stringResource(if (!state.localOnly && state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
+                    DetailRow(stringResource(state.summary.irrLabel()), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
             }
             if (state.localOnly) item {

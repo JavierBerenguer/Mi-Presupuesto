@@ -4,18 +4,23 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.sync.Portfolio
+import com.mipatrimonio.app.data.sync.PortfolioSource
 import com.mipatrimonio.app.data.sync.PortfolioSummaryParser
 import com.mipatrimonio.app.data.sync.PortfolioSummaryResult
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.testutil.SettingsStoreRule
+import com.mipatrimonio.app.ui.components.WealthAmounts
+import com.mipatrimonio.app.ui.components.WealthState
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
@@ -61,6 +66,19 @@ class PortfolioViewModelTest {
         assertEquals(PortfolioStatus.NO_SUMMARY, PortfolioViewModel(noSummary, ledger, settingsRule.repository).uiState.first { !it.loading }.status)
         val ready = FakeGateway(true).apply { summary.value = PortfolioSummaryParser.parse(VALID_JSON) }
         assertEquals(PortfolioStatus.READY, PortfolioViewModel(ready, ledger, settingsRule.repository).uiState.first { !it.loading }.status)
+    }
+
+    @Test fun `con cuenta la TIR y los bloques vacíos distinguen el origen sin habilitar la edición local`() {
+        val base = (PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success).summary
+        val published = base.copy(source = PortfolioSource.PUBLISHED, localPricesAt = Instant.EPOCH)
+        val own = published.copy(source = PortfolioSource.OWN)
+        val state = WealthState(published, hidden = false, refreshing = false, failed = false, localOnly = false)
+        assertEquals(R.string.cartera_irr_desktop, published.irrLabel())
+        assertEquals(R.string.cartera_irr, own.irrLabel())
+        assertEquals(R.string.wealth_missing_block, WealthAmounts(state, "").missingText)
+        val amounts = WealthAmounts(state.copy(summary = own), "")
+        assertEquals(R.string.local_sections_empty, amounts.missingText)
+        assertFalse(amounts.localOnly)
     }
 
     @Test fun `elegir una cartera cambia lo que se ve y vuelve a todas si desaparece`() = runTest {
@@ -137,16 +155,16 @@ class PortfolioViewModelTest {
 
     @Test fun `doble pulsacion inicia un solo refresco y avisa fallos`() = runTest {
         settingsRule.repository.setSyncProfile("profile")
-        val gateway = FakeGateway(true).apply { syncGate = CompletableDeferred() }
+        val gateway = FakeGateway(true).apply { refreshGate = CompletableDeferred() }
         val viewModel = PortfolioViewModel(gateway, ledger, settingsRule.repository)
         viewModel.uiState.first { !it.loading }
         viewModel.refresh()
         viewModel.refresh()
-        assertEquals(1, gateway.syncCalls)
-        gateway.syncGate?.complete(Unit)
+        assertEquals(1, gateway.refreshCalls)
+        gateway.refreshGate?.complete(Unit)
         val state = viewModel.uiState.first { !it.syncing && it.prices.failedProducts == 2 }
         assertEquals(2, state.prices.failedProducts)
-        assertEquals(1, gateway.priceCalls)
+        assertEquals(1, gateway.refreshCalls)
     }
 
     @Test fun `seleccionar periodo actualiza la evolucion del resumen`() = runTest {
@@ -182,8 +200,7 @@ class PortfolioViewModelTest {
         assertEquals(100L, ready.shown?.total?.valueMinor)
         model.refresh()
         model.uiState.first { !it.syncing && it.prices.failedProducts == 2 }
-        assertEquals(1, gateway.priceCalls)
-        assertEquals(0, gateway.syncCalls)
+        assertEquals(1, gateway.refreshCalls)
     }
 
     @Test fun `el aviso de precios se recuerda al reabrir y al conectar`() = runTest {
@@ -201,12 +218,14 @@ class PortfolioViewModelTest {
         override val movements = MutableStateFlow<List<SyncMovimientoEntity>>(emptyList())
         override val summary = MutableStateFlow<PortfolioSummaryResult?>(null)
         var created: PurchaseValues? = null
-        var syncGate: CompletableDeferred<Unit>? = null
-        var syncCalls = 0
-        var priceCalls = 0
+        var refreshGate: CompletableDeferred<Unit>? = null
+        var refreshCalls = 0
         override suspend fun hasSession() = session
-        override suspend fun synchronize() { syncCalls++; syncGate?.await() }
-        override suspend fun refreshPrices(): PriceRefreshResult { priceCalls++; return PriceRefreshResult(2) }
+        override suspend fun refreshPortfolio(): PriceRefreshResult {
+            refreshCalls++
+            refreshGate?.await()
+            return PriceRefreshResult(2)
+        }
         override suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?) {
             created = PurchaseValues(productId, date, amountMinor, units, commissionMinor, accountId, note)
         }

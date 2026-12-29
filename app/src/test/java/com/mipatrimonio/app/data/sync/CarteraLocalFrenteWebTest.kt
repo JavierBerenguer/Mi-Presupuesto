@@ -52,7 +52,7 @@ class CarteraLocalFrenteWebTest {
             com.mipatrimonio.app.domain.calc.motor.Producto("cuenta_app:$id", id, "efectivo",
                 entidad = name.orEmpty(), cuentaApp = true, cuentaAppId = id)
         }
-        val input = LocalEngineInput(market, rows, points, emptyList(), null)
+        val input = EngineInput(market, rows, points, emptyList(), null)
         return (input.summary(LocalDate.ofInstant(time, java.time.ZoneOffset.UTC), time, EngineAccounts(accounts), warning)
             as PortfolioSummaryResult.Success).summary
     }

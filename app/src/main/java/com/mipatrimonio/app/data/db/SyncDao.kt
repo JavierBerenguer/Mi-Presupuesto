@@ -196,9 +196,23 @@ interface SyncDao {
     @Upsert suspend fun upsertHistorico(values: List<SyncHistoricoEntity>)
     @Query("DELETE FROM sync_historico") suspend fun clearHistorico()
     @Query("DELETE FROM sync_historico WHERE clave = :key") suspend fun deleteHistorico(key: String)
+    /** Todo lo descargado de unos productos: precio, cierres y la marca de su historial. */
+    @Transaction suspend fun deleteProductPrices(ids: List<String>) = ids.chunked(500).forEach { some ->
+        deletePrecios(some)
+        deleteCierres(some)
+        some.forEach { deleteHistorico("p:$it") }
+    }
     @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
     fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
     @Upsert suspend fun upsertAjustes(value: SyncAjustesEntity)
+    @Query("DELETE FROM sync_ajustes WHERE perfilId != :keep") suspend fun clearOtherGoals(keep: String)
+    @Query("SELECT marca FROM sync_intento WHERE perfilId = :perfilId") suspend fun intento(perfilId: String): String?
+    @Upsert suspend fun upsertIntento(value: SyncIntentoEntity)
+    @Query("DELETE FROM sync_intento") suspend fun clearIntentos()
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_cursor WHERE tabla = 'ajustes_cartera')")
+    fun observeGoalsReceived(): Flow<Boolean>
+    @Query("SELECT marca FROM sync_intento WHERE perfilId = :profile")
+    fun observeAttempt(profile: String): Flow<String?>
     @Query("DELETE FROM sync_ajustes WHERE perfilId = :profile") suspend fun deleteAjustes(profile: String)
     @Query("DELETE FROM sync_ajustes") suspend fun clearAjustes()
 

@@ -67,7 +67,8 @@ class LocalEngineRoomTest {
             for (m in movements) dao.upsertMovimiento(SyncMovimientoEntity(
                 m.getString("id"), LOCAL_PROFILE, m.getString("producto"), LocalDate.parse(m.getString("fecha")).toEpochDay(),
                 m.getString("tipo"), m.optString("unidades", "0"), m.minor("importe") ?: 0L, m.minor("comision"),
-                m.text("cuenta_id"), m.optString("origen"), null, null, "", m.text("destino"), m.text("unidadesDestino")))
+                m.text("cuenta_id"), m.optString("origen"), null, null, "", m.text("destino"), m.text("unidadesDestino"),
+                total = m.text("total")))
             for (v in cfg.rows("valoraciones")) dao.upsertValoracion(SyncValoracionEntity(
                 v.getString("id"), LOCAL_PROFILE, v.getString("producto"), v.getString("fecha"), v.minor("valor"), v.minor("aportado")))
             dao.upsertCierres(points("precios", ::SyncCierreEntity))
@@ -86,16 +87,7 @@ class LocalEngineRoomTest {
         val order = products.map { it.getString("id") }
         val market = local.market.copy(products = local.market.products.sortedBy { order.indexOf(it.id) })
         val input = local.copy(market = market, valuations = values).input(day, accounts) { _, _ -> error(name) }
-        // Estas dos propiedades de escritorio no tienen columna en el catálogo local.
-        val total = movements.filter { it.optBoolean("total") }.map { it.getString("id") }
-        val entry = input.copy(
-            movimientos = input.movimientos.map { it.copy(total = it.id in total) },
-            traspasosCartera = cfg.rows("traspasosCartera").map {
-                Envio(it.getString("producto"), dia(it.getString("fecha")), it.getString("desde"),
-                    it.getString("hasta"), it.getDouble("unidades"))
-            },
-        )
-        val actual = calcularResumen(entry)
+        val actual = calcularResumen(input)
         val errors = diferencias(name, unpack(case.get("resumen")), actual)
         assertTrue(errors.take(20).joinToString("\n"), errors.isEmpty())
     }

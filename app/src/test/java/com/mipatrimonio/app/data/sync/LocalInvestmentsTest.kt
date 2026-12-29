@@ -56,7 +56,7 @@ class LocalInvestmentsTest {
                 "v", "b", day.minusDays(1), 1234, 0)), emptyList(), mapOf("a" to 100L), day)
         assertEquals(2, accounts.products.size)
         assertEquals(listOf(49.51, 12.34), accounts.points.map { it.valor })
-        val input = LocalEngineInput(PortfolioMarket(emptyList(), emptyList(), emptyList()), emptyList(),
+        val input = EngineInput(PortfolioMarket(emptyList(), emptyList(), emptyList()), emptyList(),
             emptyList(), listOf(com.mipatrimonio.app.data.db.SyncSerieEntity("USDEUR=X", day.minusDays(1).toString(), "0.9")), null)
         val result = input.summary(day, java.time.Instant.EPOCH, accounts) { _, _ -> error("Sin compras") }
         val summary = (result as PortfolioSummaryResult.Success).summary
@@ -69,7 +69,7 @@ class LocalInvestmentsTest {
         assertTrue(sync.canRecordInvestments())
         val id = local.saveProduct(product = fund)
         assertEquals(id, sync.productos.first().single().id)
-        assertTrue(sync.portfolioSummary.first() is PortfolioSummaryResult.Success)
+        assertTrue(sync.currentPortfolio.first() is PortfolioSummaryResult.Success)
         val failure = runCatching { sync.signIn("", "", "", "") }.exceptionOrNull()
         assertTrue(failure is LocalInvestmentsException)
         assertTrue(failure is IllegalArgumentException)
@@ -77,7 +77,7 @@ class LocalInvestmentsTest {
         settings.repository.setSyncEmail("a@example.org")
         assertFalse(sync.canRecordInvestments())
         assertTrue(sync.productos.first().isEmpty())
-        assertNull(sync.portfolioSummary.first())
+        assertNull(sync.currentPortfolio.first())
         settings.repository.setSyncProfile("p")
         assertTrue(sync.productos.first().isEmpty())
         assertTrue(runCatching { local.deleteProduct(id) }.exceptionOrNull() is IllegalStateException)
@@ -110,12 +110,12 @@ class LocalInvestmentsTest {
     }
 
     @Test fun `sin productos vivos Inicio conserva la bienvenida y un dato invalido emite error`() = runBlocking {
-        assertNull(sync.portfolioSummary.first())
+        assertNull(sync.currentPortfolio.first())
         val id = local.saveProduct(product = fund)
         dao.upsertValoracion(SyncValoracionEntity("v", LOCAL_PROFILE, id, "fecha", 100, null))
-        assertTrue(sync.portfolioSummary.first() is PortfolioSummaryResult.Error)
+        assertTrue(sync.currentPortfolio.first() is PortfolioSummaryResult.Error)
         local.deleteProduct(id)
-        assertNull(sync.portfolioSummary.first())
+        assertNull(sync.currentPortfolio.first())
         assertEquals(0, dao.productCount())
     }
 

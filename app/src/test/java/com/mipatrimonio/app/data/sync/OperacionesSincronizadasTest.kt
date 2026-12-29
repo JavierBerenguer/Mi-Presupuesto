@@ -70,6 +70,19 @@ open class OperacionesSincronizadasTest {
 
     @After fun tearDown() = db.close()
 
+    @Test fun ajustesDelPerfilSoloSeReciben() = runBlocking {
+        val data = JSONObject("""{"hitos":[1000,2000],"otra":{"clave":"dato"}}""")
+        val row = JSONObject().put("perfil_id", "perfil").put("datos", data)
+        seed("ajustes_cartera", row)
+        sync.synchronize()
+        val saved = checkNotNull(db.syncDao().observeAjustes("perfil").first())
+        assertEquals("dato", JSONObject(saved.datosJson).getJSONObject("otra").getString("clave"))
+        seed("ajustes_cartera", row.put("deleted_at", "2026-12-22T11:00:00Z"))
+        sync.synchronize()
+        assertEquals(null, db.syncDao().observeAjustes("perfil").first())
+        assertTrue("POST ajustes_cartera" !in cloud.events)
+    }
+
     @Test fun `una compra cuenta una vez antes y despues de que el ordenador la reciba`() = runBlocking {
         val id = buy("p")
         check("sin enviar")
@@ -233,7 +246,7 @@ open class OperacionesSincronizadasTest {
         if (id == null) "movil" else "importacion", id,
     )
 
-    private suspend fun summary() = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
+    private suspend fun summary() = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
 
     /** Lo que muestra la app debe ser lo que sale de calcular desde cero sus operaciones. */
     private suspend fun check(moment: String) {

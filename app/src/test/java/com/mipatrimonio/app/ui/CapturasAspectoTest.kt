@@ -102,6 +102,7 @@ import com.mipatrimonio.app.data.sync.PortfolioExposure
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.data.sync.PortfolioIndex
 import com.mipatrimonio.app.data.sync.PortfolioProduct
+import com.mipatrimonio.app.data.sync.PortfolioSource
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioTotal
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
@@ -943,7 +944,7 @@ class CapturasAspectoTest {
             today = today,
             period = Period.ANIO,
             hideAmounts = hidden,
-            portfolioSummary = if (withInvestments) summary(loss) else null,
+            portfolioSummary = if (withInvestments) summary(loss).copy(source = if (localOnly) PortfolioSource.OWN else PortfolioSource.PUBLISHED) else null,
         )
         capture(name, dark, fontScale, Destino.Inicio, menu = menu) {
             HomeContent(state, emptyList(), automation = automation)
@@ -1036,7 +1037,7 @@ class CapturasAspectoTest {
 
     @Test fun fichaManual() = capture("Ficha_local", true, 1f, null, title = R.string.cartera_products) {
         val state = PortfolioUiState(
-            loading = false, status = PortfolioStatus.READY, localOnly = true, summary = summary(false),
+            loading = false, status = PortfolioStatus.READY, localOnly = true, summary = summary(false).copy(source = PortfolioSource.OWN),
             products = listOf(localProperty),
         )
         ProductDetailContent("p3", state, listOf(
@@ -1068,7 +1069,7 @@ class CapturasAspectoTest {
         before: () -> Unit = {},
     ) {
         val summary = if (withInvestments && localOnly) {
-            summary(loss).copy(history = null, localPricesAt = java.time.Instant.parse("2026-12-15T12:00:00Z"))
+            summary(loss).copy(source = PortfolioSource.OWN, history = null, localPricesAt = java.time.Instant.parse("2026-12-15T12:00:00Z"))
         } else if (withInvestments) {
             val whole = summary(loss).withPortfolios().copy(pendingOperations = pendingOperations)
             if (exposure) whole.withExposure(countries) else whole
