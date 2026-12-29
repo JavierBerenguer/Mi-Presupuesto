@@ -47,7 +47,7 @@ internal class RoundUpSyncTest : PortfolioSyncTest() {
         val current = ledger.accounts.first().single { it.id == account }
         val done = CompletableDeferred<Unit>()
         AccountsViewModel(ledger, settings.repository, sync).save(current, current.name, AccountType.CORRIENTE, current.currency,
-            "0", "", "", 1, true, true, multiplier, "100") { done.complete(Unit) }
+            "0", "", "", current.color, true, true, multiplier, "100") { done.complete(Unit) }
         withTimeout(30_000) { done.await() }
     }
 
