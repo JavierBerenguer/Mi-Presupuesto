@@ -35,6 +35,8 @@ import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.LoadingBox
+import com.mipatrimonio.app.ui.common.LocalOnly
+import com.mipatrimonio.app.ui.navigation.Rutas
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.navigation.SettingsDestination
@@ -56,6 +58,7 @@ fun SettingsScreen(
     }
     val versionName = remember(context) { readVersionName(context) }
     var pendingCurrency by remember { mutableStateOf<String?>(null) }
+    val localOnly = LocalOnly.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -98,6 +101,9 @@ fun SettingsScreen(
                     Text(error, color = MaterialTheme.colorScheme.error)
                 }
             }
+        }
+        if (localOnly) {
+            item { ClearInvestmentsRow(onBackup = { onNavigate(Rutas.COPIAS) }) }
         }
         item {
             SectionCard(title = stringResource(R.string.aj_about)) {

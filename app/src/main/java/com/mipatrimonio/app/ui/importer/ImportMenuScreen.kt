@@ -28,11 +28,21 @@ import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.components.SectionCard
 
 @Composable
-internal fun ImportMenuScreen(onTradeRepublic: () -> Unit, onNeverless: () -> Unit) {
+internal fun ImportMenuScreen(
+    onTradeRepublic: () -> Unit,
+    onNeverless: () -> Unit,
+    onMyInvestor: () -> Unit = {},
+    onTemplate: () -> Unit = {},
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         SectionCard {
             ImportRow(R.string.import_menu_tr, R.string.import_tr_entry_description, onTradeRepublic)
-            if (!LocalOnly.current) {
+            if (LocalOnly.current) {
+                HorizontalDivider()
+                ImportRow(R.string.inv_my, R.string.inv_my_description, onMyInvestor)
+                HorizontalDivider()
+                ImportRow(R.string.inv_template, R.string.inv_template_description, onTemplate)
+            } else {
                 HorizontalDivider()
                 ImportRow(R.string.import_menu_neverless, R.string.import_menu_neverless_description, onNeverless)
             }

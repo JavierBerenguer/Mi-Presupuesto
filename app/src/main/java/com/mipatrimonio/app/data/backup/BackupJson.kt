@@ -129,6 +129,7 @@ class BackupJson {
         "nota" to v.nota, "deletedAt" to v.deletedAt, "updatedAt" to v.updatedAt,
         "destinoId" to v.destinoId, "unidadesDestino" to v.unidadesDestino,
         "retencionMinor" to v.retencionMinor, "creadoAt" to v.creadoAt,
+        "total" to v.total, "extra" to v.extra,
     )
 
     private fun readMovement(j: JSONObject) = SyncMovimientoEntity(
@@ -136,6 +137,7 @@ class BackupJson {
         j.s("unidades"), j.integer("importeMinor"), j.optionalInteger("comisionMinor"),
         j.ns("cuentaId"), j.s("origen"), j.ns("nota"), j.ns("deletedAt"), j.s("updatedAt"),
         j.ns("destinoId"), j.ns("unidadesDestino"), j.optionalInteger("retencionMinor"), j.ns("creadoAt"),
+        j.ns("total"), j.ns("extra"),
     )
 
     private fun valuation(v: SyncValoracionEntity) = row(

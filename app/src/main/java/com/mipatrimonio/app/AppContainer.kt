@@ -10,6 +10,8 @@ import com.mipatrimonio.app.data.export.CsvExportFileStore
 import com.mipatrimonio.app.data.export.CsvExportRepository
 import com.mipatrimonio.app.data.export.CsvExportService
 import com.mipatrimonio.app.data.importer.ImportFileStore
+import com.mipatrimonio.app.data.importer.investments.LocalImport
+import com.mipatrimonio.app.data.importer.investments.LocalImportMarket
 import com.mipatrimonio.app.data.importer.TradeRepublicImportRepository
 import com.mipatrimonio.app.data.prices.PriceProviderRepository
 import com.mipatrimonio.app.data.prices.ProductSearch
@@ -110,6 +112,11 @@ class AppContainer(context: Context) {
     val prices = PriceRefreshRepository(sync::authenticatedClient, database, priceProviders, reservePrices, marketHttp,
         cloudProfile = { settings.settings.first().syncProfileId })
     val neverless = NeverlessRepository(database, settings, sync)
+    internal val investmentImport get() = LocalImport(
+        database, sync.localInvestments,
+        market = { LocalImportMarket(database.syncDao(), productSearch, priceProviders, marketHttp) },
+        completeHistory = { prices.completeHistory() },
+    )
     val cloudBackup = CloudBackupRepository(
         settings = settings,
         authFactory = ::syncClient,

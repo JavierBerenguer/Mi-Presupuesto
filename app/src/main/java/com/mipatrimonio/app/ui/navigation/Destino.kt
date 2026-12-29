@@ -77,6 +77,8 @@ object Rutas {
     const val IMPORTAR = "importar"
     const val IMPORTAR_TRADE_REPUBLIC = "importar-trade-republic"
     const val IMPORTAR_NEVERLESS = "importar-neverless"
+    const val IMPORTAR_MYINVESTOR = "importar-myinvestor"
+    const val IMPORTAR_PLANTILLA = "importar-plantilla"
     const val RECURRENTE = "orden-permanente/{id}"
     const val APUNTE = "apunte/{id}"
     const val SINCRONIZACION = "sincronizacion-rumbo"

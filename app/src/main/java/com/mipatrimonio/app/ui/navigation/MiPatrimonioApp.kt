@@ -68,6 +68,7 @@ import com.mipatrimonio.app.ui.backup.BackupScreen
 import com.mipatrimonio.app.ui.importer.TradeRepublicImportScreen
 import com.mipatrimonio.app.ui.importer.NeverlessImportScreen
 import com.mipatrimonio.app.ui.importer.ImportMenuScreen
+import com.mipatrimonio.app.ui.importer.InvestmentImportScreen
 import com.mipatrimonio.app.ui.automation.AutomationScreen
 import com.mipatrimonio.app.ui.automation.ConfigureRuleScreen
 import com.mipatrimonio.app.ui.automation.TeachStructureScreen
@@ -220,6 +221,8 @@ private fun titleFor(route: String): Int = when {
     route == Rutas.IMPORTAR -> R.string.import_menu_title
     route == Rutas.IMPORTAR_TRADE_REPUBLIC -> R.string.import_tr_nav_title
     route == Rutas.IMPORTAR_NEVERLESS -> R.string.neverless_title
+    route == Rutas.IMPORTAR_MYINVESTOR -> R.string.inv_my
+    route == Rutas.IMPORTAR_PLANTILLA -> R.string.inv_template
     route == Rutas.RECURRENTE -> R.string.recurring_edit
     route == Rutas.SINCRONIZACION -> R.string.sync_title
     route == Rutas.OBJETIVO_FONDO -> R.string.goal_fund_title
@@ -392,10 +395,18 @@ private fun AppNavHost(
             ImportMenuScreen(
                 onTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) { launchSingleTop = true } },
                 onNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) { launchSingleTop = true } },
+                onMyInvestor = { navController.navigate(Rutas.IMPORTAR_MYINVESTOR) { launchSingleTop = true } },
+                onTemplate = { navController.navigate(Rutas.IMPORTAR_PLANTILLA) { launchSingleTop = true } },
             )
         }
         composable(Rutas.IMPORTAR_TRADE_REPUBLIC) { TradeRepublicImportScreen() }
         composable(Rutas.IMPORTAR_NEVERLESS) { NeverlessImportScreen() }
+        composable(Rutas.IMPORTAR_MYINVESTOR) {
+            if (LocalOnly.current) InvestmentImportScreen(myInvestor = true)
+        }
+        composable(Rutas.IMPORTAR_PLANTILLA) {
+            if (LocalOnly.current) InvestmentImportScreen(myInvestor = false)
+        }
         composable(Rutas.RECURRENTE, idArg) { entry ->
             RecurringFormScreen(ruleId = idOf(entry), onDone = { navController.popBackStack() })
         }

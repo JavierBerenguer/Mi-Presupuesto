@@ -22,6 +22,7 @@ private val sources = mapOf(
 
 internal object LocalInvestmentRules {
     fun product(input: LocalProduct, old: SyncProductoEntity?, now: String): SyncProductoEntity {
+        require(input.tipo in types || input.tipo == old?.tipo) { "Elige de qué tipo es el producto." }
         val name = input.nombre.trim().take(200)
         val privateEquity = input.tipo == "private_equity"
         val source = if (privateEquity) "manual" else input.fuente.ifBlank { "manual" }
@@ -83,7 +84,10 @@ internal object LocalInvestmentRules {
 
     fun validateProduct(row: SyncProductoEntity) {
         require(row.nombre.isNotBlank()) { "Ponle un nombre al producto." }
-        require(row.tipo in types) { "Elige de qué tipo es el producto." }
+        // La plantilla también admite productos que se siguen solo por saldos.
+        require(row.tipo in types || row.fuente == "manual" && row.tipo in setOf("efectivo", "deuda")) {
+            "Elige de qué tipo es el producto."
+        }
         val source = row.fuente
         require(source != null && source in sources && (row.tipo != "private_equity" || source == "manual")) {
             "Elige de dónde sale el precio."

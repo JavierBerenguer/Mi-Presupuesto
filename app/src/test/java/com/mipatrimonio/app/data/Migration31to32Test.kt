@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncIntentoEntity
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_31_32
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_32_33
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -31,11 +32,12 @@ class Migration31to32Test {
             }
         }
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_31_32).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_31_32, MIGRATION_32_33).allowMainThreadQueries().build()
         try {
             val dao = db.syncDao()
             val movement = checkNotNull(dao.movimiento("m"))
             assertNull(movement.total)
+            assertNull(movement.extra)
             assertEquals(135L, movement.importeMinor)
             assertEquals(movement, dao.baseMovimientos("p").single())
             assertEquals(movement, dao.previousVersions("p").single())
