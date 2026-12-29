@@ -313,11 +313,7 @@ class SyncRepository(
             pullTable("valoraciones", client, if (local == null) emptySet() else dao.valuationIds(LOCAL_PROFILE).toSet())
         }
         pullTable("resumen_cartera", client)
-        val roundUpShared = settings.settings.first().syncRoundUpShared
-        // Las cuentas ya recibidas por una versión anterior se piden otra vez: aquella no leía su redondeo.
-        if (!roundUpShared) dao.deleteCursor("cuentas_app")
         pullTable("cuentas_app", client)
-        if (!roundUpShared) settings.setSyncRoundUpShared(true)
         dropStaleBalanceOutbox()
         pullTable("saldos_cuenta", client)
         if (local?.partial != true) pullTable("ajustes_cartera", client)
@@ -333,7 +329,9 @@ class SyncRepository(
         try {
             val ledgerReceived = ledgerEnabled && runLedgerStep("recepción") { pullLedgerTables(client) }
             dao.dropSupersededOutbox()
-            publishAccounts()
+            publishAccounts(roundUp = true)
+            // Solo con el valor del móvil ya en la cola: si la sincronización se corta antes, no se pierde.
+            settings.settings.first().let { if (it.syncProfileId != null && !it.syncRoundUpShared) settings.setSyncRoundUpShared(true) }
             if (profiles.isNotEmpty() || local == null) publishAccountBalances()
             processOutboxBatch()
             // Primero la recepción completa del libro y solo después el envío (también cubre un móvil sin marcas).
@@ -583,7 +581,9 @@ class SyncRepository(
         if (old?.cuentaId != null || value.cuentaId != null) publishAccounts()
     }
 
-    suspend fun publishAccounts() {
+    suspend fun publishAccounts() = publishAccounts(settings.settings.first().syncRoundUpShared)
+
+    private suspend fun publishAccounts(roundUp: Boolean) {
         val config = settings.settings.first()
         val profileId = config.syncProfileId ?: return
         val accounts = ledger.accounts.first()
@@ -612,7 +612,7 @@ class SyncRepository(
                 json.put("historial", accountHistory(account, transactions, transfers, liquidityMovements, balanceRecords))
             }
             if (config.syncAccountShareSupported) json.put("parte_patrimonio", account.shareBasisPoints)
-            if (config.syncRoundUpShared) json.put("multiplicador_redondeo", account.roundUpMultiplier)
+            if (roundUp) json.put("multiplicador_redondeo", account.roundUpMultiplier)
             val payload = CloudCipher.queueJson(json)
             val fingerprint = digestText(payload.replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
             if (dao.fingerprint(account.id)?.fingerprint != fingerprint) {
@@ -943,15 +943,7 @@ class SyncRepository(
         if (dao.pendingCount("cuentas_app", id) > 0) return
         val localId = remoteIdToAccountId(id, db.accountDao().getAllForBackup().map { it.id }) ?: id
         val local = db.accountDao().getById(localId)
-        val roundUp = remoteRoundUp(row, local, settings.settings.first().syncRoundUpShared)
-        val roundUpSettledAt = if (roundUp > 0 && (local?.roundUpMultiplier ?: 0) == 0) clock() else local?.roundUpSettledAt
-        if (local?.remoteUpdatedAt != null && local.remoteUpdatedAt >= updated) {
-            // Esta versión de la cuenta ya se recibió: solo puede faltar su redondeo.
-            if (local.remoteUpdatedAt == updated && roundUp != local.roundUpMultiplier) {
-                db.accountDao().upsert(local.copy(roundUpMultiplier = roundUp, roundUpSettledAt = roundUpSettledAt))
-            }
-            return
-        }
+        if (local?.remoteUpdatedAt != null && local.remoteUpdatedAt >= updated) return
         // Una fila remota borrada sin cuenta viva en el móvil no crea nada: así nacía la cuenta fantasma «null».
         if (local == null && deleted != null) return
         val name = row.presentText("nombre") ?: local?.name ?: return
@@ -963,6 +955,9 @@ class SyncRepository(
         // (ADR-002, enmienda del 2026-11-02). Antes, importar Neverless lo activaba solo.
         val hasEntries = entries > 0
         val deletedAt = deleted?.let(::isoToMillis)
+        val roundUpShared = settings.settings.first().syncRoundUpShared
+        val roundUp = row.optInt("multiplicador_redondeo", -1)
+            .takeIf { it in RoundUpCalculator.validMultipliers && (it > 0 || roundUpShared) } ?: local?.roundUpMultiplier ?: 0
         db.accountDao().upsert(
             AccountEntity(
                 id = localId,
@@ -980,7 +975,9 @@ class SyncRepository(
                 useInApp = if (hasEntries) true else row.optBoolean("uso_app", true),
                 remoteUpdatedAt = updated, deletedAt = if (hasHistory) null else deletedAt,
                 roundUpMultiplier = roundUp,
-                roundUpSettledAt = roundUpSettledAt,
+                roundUpSettledAt = RoundUpCalculator.settledAt(
+                    local?.roundUpMultiplier ?: 0, roundUp, local?.roundUpSettledAt, clock(),
+                ),
                 roundUpLastEstimatedMinor = local?.roundUpLastEstimatedMinor,
                 roundUpLastRealMinor = local?.roundUpLastRealMinor,
                 shareBasisPoints = row.takeIf { it.has("parte_patrimonio") && !it.isNull("parte_patrimonio") }
@@ -989,13 +986,6 @@ class SyncRepository(
                     ?: local?.shareBasisPoints ?: 10_000,
             ),
         )
-    }
-
-    /** El primer 0 de la nube no dice nada: es lo que guardaba antes de que el móvil enviara su redondeo. */
-    private fun remoteRoundUp(row: JSONObject, local: AccountEntity?, shared: Boolean): Int {
-        val current = local?.roundUpMultiplier ?: 0
-        val remote = runCatching { row.getInt("multiplicador_redondeo") }.getOrNull()
-        return if (remote !in RoundUpCalculator.validMultipliers || remote == 0 && !shared) current else remote ?: current
     }
 
     /**

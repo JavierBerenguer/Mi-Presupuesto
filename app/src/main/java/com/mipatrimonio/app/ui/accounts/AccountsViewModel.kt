@@ -80,7 +80,8 @@ data class AccountsUiState(
 class AccountsViewModel(
     private val ledger: LedgerRepository,
     settings: SettingsRepository,
-    sync: SyncRepository? = null,
+    /** Lo que se cambia aquí se pone en la cola al guardar: una sincronización recibe antes de enviar y lo desharía. */
+    private val sync: SyncRepository? = null,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
     private val dependencies = MutableStateFlow<Map<String, AccountDependencies>>(emptyMap())
@@ -227,15 +228,22 @@ class AccountsViewModel(
         )
         launchAction(onSaved) {
             ledger.saveAccount(account)
+            sync?.publishAccounts()
         }
     }
 
     fun setArchived(account: Account, archived: Boolean, onSaved: () -> Unit) {
-        launchAction(onSaved) { ledger.setAccountArchived(account.id, archived) }
+        launchAction(onSaved) {
+            ledger.setAccountArchived(account.id, archived)
+            sync?.publishAccounts()
+        }
     }
 
     fun delete(account: Account, onDeleted: () -> Unit) {
-        launchAction(onDeleted) { ledger.deleteAccount(account.id) }
+        launchAction(onDeleted) {
+            ledger.deleteAccount(account.id)
+            sync?.publishAccounts()
+        }
     }
 
     fun saveBalance(account: Account, existing: AccountBalanceRecord?, date: LocalDate, amount: String, onSaved: () -> Unit) {

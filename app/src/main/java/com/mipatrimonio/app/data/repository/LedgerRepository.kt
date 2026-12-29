@@ -120,12 +120,9 @@ class LedgerRepository(
                 "No se puede cambiar la divisa de una cuenta con historial"
             }
         }
-        var value = account
-        if (account.roundUpMultiplier > 0 && (existing == null || existing.roundUpMultiplier == 0)) {
-            value = value.copy(roundUpSettledAt = clock())
-        } else if (account.roundUpMultiplier == 0) {
-            value = value.copy(roundUpSettledAt = existing?.roundUpSettledAt)
-        }
+        var value = account.copy(roundUpSettledAt = RoundUpCalculator.settledAt(
+            existing?.roundUpMultiplier ?: 0, account.roundUpMultiplier, existing?.roundUpSettledAt, clock(),
+        ))
         if (existing != null && existing.useInApp != account.useInApp) {
             if (!account.useInApp) {
                 // Los movimientos de inversión no impiden quitar «Uso en app»: solo los apuntes y transferencias.
@@ -154,7 +151,7 @@ class LedgerRepository(
                 db.notificationDao().clearAccountFromAuthorizations(account.id)
                 db.notificationDao().clearAccountFromPendingProposals(account.id)
             } else {
-                value = account.copy(initialBalanceMinor = db.accountBalanceDao().latest(account.id)?.balanceMinor ?: 0L)
+                value = value.copy(initialBalanceMinor = db.accountBalanceDao().latest(account.id)?.balanceMinor ?: 0L)
             }
         }
         accountDao.upsert(value.toEntity(updatedAt = clock()))

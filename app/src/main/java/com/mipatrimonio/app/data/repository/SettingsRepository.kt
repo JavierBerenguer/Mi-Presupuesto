@@ -38,7 +38,7 @@ data class Settings(
     val syncEmail: String? = null,
     val syncAccountHistorySupported: Boolean = false,
     val syncAccountShareSupported: Boolean = false,
-    /** Si ya se recibió el redondeo de la tarjeta de cada cuenta: hasta entonces no se envía el del móvil. */
+    /** Si el móvil ya envió el redondeo de la tarjeta de sus cuentas: hasta entonces, el 0 de la nube no dice nada. */
     val syncRoundUpShared: Boolean = false,
     /** Puerta de T-139: apagada por defecto, ni se envían ni se reciben apuntes, transferencias, categorías y presupuestos. */
     val syncLedgerEnabled: Boolean = false,

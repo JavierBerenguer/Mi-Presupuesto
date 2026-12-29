@@ -1,121 +1,156 @@
 package com.mipatrimonio.app.data.sync
 
+import com.mipatrimonio.app.data.db.AccountEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
-import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.ui.accounts.AccountsViewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 
 /** El redondeo de la tarjeta se elige igual en el móvil y en la web; lo pendiente lo calcula solo el móvil. */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class RoundUpSyncTest : PortfolioSyncTest() {
     private val settled = 5L
-    private val now = 1767355200000L
+    private val editedAt = 1_798_000_000_000L
 
-    private suspend fun local(multiplier: Int, id: String = account, currency: String = "EUR") {
-        LedgerRepository(db) { settled }.saveAccount(
-            Account(id, "Tarjeta", AccountType.CORRIENTE, currency, 0, false, 1, roundUpMultiplier = multiplier),
-        )
+    @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun resetMain() = Dispatchers.resetMain()
+
+    private fun case(encrypt: Boolean, action: suspend () -> Unit) = runBlocking {
+        if (encrypt) encrypted()
+        profile()
+        action()
+    }
+
+    private suspend fun stored(multiplier: Int, currency: String = "EUR") = db.accountDao().upsert(
+        AccountEntity(account, "Tarjeta", "CORRIENTE", currency, 0, false, 0, 0, roundUpMultiplier = multiplier,
+            roundUpSettledAt = settled.takeIf { multiplier > 0 }),
+    )
+
+    /** Lo cambia como la pantalla de cuentas, sin publicar nada a mano. */
+    private suspend fun edit(multiplier: Int) {
+        val ledger = LedgerRepository(db) { editedAt }
+        val current = ledger.accounts.first().single { it.id == account }
+        val done = CompletableDeferred<Unit>()
+        AccountsViewModel(ledger, settings.repository, sync).save(current, current.name, AccountType.CORRIENTE, current.currency,
+            "0", "", "", 1, true, true, multiplier, "100") { done.complete(Unit) }
+        withTimeout(30_000) { done.await() }
     }
 
     private suspend fun row() = requireNotNull(db.accountDao().getById(account))
+    private suspend fun state() = row().roundUpMultiplier to row().roundUpSettledAt
     private fun cloud() = read("cuentas_app", account).getInt("multiplicador_redondeo")
 
-    /** Lo que hace la web: cambia la cuenta sin tocar lo que no conoce. */
-    private fun web(multiplier: Any?, name: String = "Tarjeta") {
-        seed("cuentas_app", """{"id":"$account","perfil_id":"p","nombre":"$name","tipo":"corriente","moneda":"EUR",
+    private fun web(multiplier: Any?, name: String = "Tarjeta", currency: String = "EUR") {
+        seed("cuentas_app", """{"id":"$account","perfil_id":"p","nombre":"$name","tipo":"corriente","moneda":"$currency",
             "liquidez":true,"uso_app":true,"archivada":false,"multiplicador_redondeo":$multiplier}""")
     }
 
-    private fun both(action: suspend () -> Unit) {
-        runBlocking { action() }
-        db.close()
-        db = database()
-        server = FakeSupabase().apply { checkPortfolioKeys = true }
-        runBlocking { settings.edit { clear() } }
-        encrypted()
-        runBlocking { action() }
-    }
-
-    @Test fun elCeroQueYaGuardabaLaNubeNoApagaElDelMovil() = both {
-        profile()
+    private suspend fun oldZeroKeepsPhoneValue() {
         web(0)
-        local(2)
+        stored(2)
         connect()
-        assertEquals(2, row().roundUpMultiplier)
-        assertEquals(settled, row().roundUpSettledAt)
+        assertEquals(2 to settled, state())
         assertEquals(2, cloud())
         // Desde ahí manda lo último que se cambie, también para apagarlo.
         web(0)
         sync.synchronize()
-        assertEquals(0, row().roundUpMultiplier)
-        assertEquals(settled, row().roundUpSettledAt)
+        assertEquals(0 to settled, state())
     }
 
-    @Test fun alActualizarRecibeElDeUnaCuentaQueYaTenia() = both {
-        profile()
+    @Test fun elCeroQueYaGuardabaLaNubeNoApagaElDelMovil() = case(false, ::oldZeroKeepsPhoneValue)
+    @Test fun elCeroQueYaGuardabaLaNubeNoApagaElDelMovilCifrado() = case(true, ::oldZeroKeepsPhoneValue)
+
+    private suspend fun interruptedFirstSync() {
+        web(0)
+        stored(2)
+        transport = SyncTransport { request ->
+            if (request.method == "GET" && "/saldos_cuenta?" in request.pathAndQuery) throw SyncConnectionException("Sin red")
+            server.handle(request)
+        }
+        assertTrue(runCatching { connect() }.exceptionOrNull() is SyncConnectionException)
+        transport = SyncTransport { server.handle(it) }
+        sync.synchronize()
+        assertEquals(2 to settled, state())
+        assertEquals(2, cloud())
+    }
+
+    @Test fun unCorteEnLaPrimeraSincronizacionNoLoApaga() = case(false, ::interruptedFirstSync)
+    @Test fun unCorteEnLaPrimeraSincronizacionNoLoApagaCifrado() = case(true, ::interruptedFirstSync)
+
+    private suspend fun editingOnThePhone() {
+        stored(0)
+        connect()
+        sync.synchronize()
+        edit(2)
+        sync.synchronize()
+        assertEquals(2 to editedAt, state())
+        assertEquals(2, cloud())
+        edit(0)
+        web(2, "Renombrada en la web")
+        sync.synchronize()
+        assertEquals(0 to editedAt, state())
+        assertEquals(0, cloud())
+    }
+
+    @Test fun loCambiadoEnElMovilNoSeDeshaceAlSincronizar() = case(false, ::editingOnThePhone)
+    @Test fun loCambiadoEnElMovilNoSeDeshaceAlSincronizarCifrado() = case(true, ::editingOnThePhone)
+
+    @Test fun activarloEnLaWebNoSumaPagosAnteriores() = case(true) {
+        stored(0)
+        connect()
+        web(2)
+        sync.synchronize()
+        val activated = requireNotNull(row().roundUpSettledAt)
+        assertTrue(activated > settled)
+        web(5)
+        sync.synchronize()
+        assertEquals(5 to activated, state())
+    }
+
+    @Test fun unMovilNuevoRecibeElDeLaCuenta() = case(true) {
         web(3)
         connect()
-        sync.synchronize()
-        // Como la dejaba la versión anterior: la cuenta recibida y sin leer su redondeo.
-        db.accountDao().upsert(row().copy(name = "Cambiada aquí", roundUpMultiplier = 0, roundUpSettledAt = null))
-        settings.repository.setSyncRoundUpShared(false)
-        sync.synchronize()
         assertEquals(3, row().roundUpMultiplier)
-        assertEquals("Cambiada aquí", row().name)
-        assertEquals(3, cloud())
+        assertNotNull(row().roundUpSettledAt)
     }
 
-    @Test fun activarloEnLaWebNoSumaPagosAnteriores() = both {
-        profile()
-        local(0)
-        connect()
-        web(2)
-        sync.synchronize()
-        assertEquals(listOf<Any?>(2, now), listOf(row().roundUpMultiplier, row().roundUpSettledAt))
-        web(5)
-        db.accountDao().upsert(row().copy(roundUpSettledAt = settled))
-        sync.synchronize()
-        assertEquals(listOf<Any?>(5, settled), listOf(row().roundUpMultiplier, row().roundUpSettledAt))
-    }
-
-    @Test fun unCambioSinEnviarDelMovilManda() = both {
-        profile()
-        local(1)
-        connect()
-        local(10)
-        sync.publishAccounts()
-        web(2)
-        sync.synchronize()
-        assertEquals(10, row().roundUpMultiplier)
-        assertEquals(10, cloud())
-    }
-
-    @Test fun unValorNoValidoSeIgnora() = both {
-        profile()
-        local(2)
+    @Test fun unValorNoValidoSeIgnora() = case(false) {
+        stored(2)
         connect()
         for (value in listOf(4, -1, null)) {
             web(value, "Con $value")
             sync.synchronize()
             assertEquals("Con $value", row().name)
-            assertEquals(2, row().roundUpMultiplier)
+            assertEquals(2 to settled, state())
         }
     }
 
-    @Test fun alVolverAEntrarSigueElDeLaCuenta() = both {
-        profile()
-        local(2)
+    @Test fun enOtraDivisaSeCompartePeroNoGeneraPendiente() = case(false) {
+        stored(2, "USD")
+        connect()
+        assertEquals(2, cloud())
+        assertEquals(0.0, read("cuentas_app", account).getDouble("redondeo_pendiente"), 0.0)
+    }
+
+    @Test fun alVolverAEntrarValeElActivadoEnLaCuenta() = case(false) {
+        stored(2)
         connect()
         sync.signOut()
         assertFalse(settings.repository.settings.first().syncRoundUpShared)
         web(5)
-        // Cerrar sesión retira la autorización de este móvil.
-        vault = device()
-        sync = repository(db, settings, vault)
         connect()
-        assertEquals(5, row().roundUpMultiplier)
-        assertEquals(settled, row().roundUpSettledAt)
+        assertEquals(5 to settled, state())
     }
 }
