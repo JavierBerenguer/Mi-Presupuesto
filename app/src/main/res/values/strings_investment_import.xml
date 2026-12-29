@@ -16,10 +16,12 @@
     <string name="inv_confirm">Confirmar importación</string>
     <string name="inv_success">Importación guardada</string>
     <string name="inv_restart">Revisar otros datos</string>
-    <string name="inv_dirty">Actualiza la vista previa para comprobar los traspasos antes de confirmar.</string>
+    <string name="inv_dirty">Actualiza la vista previa antes de confirmar.</string>
     <string name="inv_refresh">Actualizar vista previa</string>
     <string name="inv_issue">Fila %1$s. %2$s</string>
     <string name="inv_line">%1$s · %2$s · %3$s · %4$s</string>
+    <string name="inv_units">Unidades: %1$s</string>
+    <string name="inv_new_product">Producto nuevo: %1$s</string>
     <string name="inv_eur">%1$s €</string>
     <string name="inv_transfer">Traspaso a %1$s</string>
     <string name="inv_source">¿De qué fondo venía?</string>
@@ -35,6 +37,7 @@
     <string name="inv_backup">Hacer una copia de seguridad</string>
     <string name="inv_permanent">Se borrarán los productos, operaciones, valores, objetivos e historial de precios. Conservarás tus cuentas, apuntes, categorías y presupuestos.%1$s\n\nEsta acción no se puede deshacer.</string>
     <string name="inv_linked">\n\nOperaciones vinculadas a cuentas: %1$d. El saldo de cada cuenta se recalculará sin esas operaciones.</string>
+    <string name="inv_recurring">\n\nÓrdenes permanentes de inversión que se archivarán: %1$d.</string>
     <string name="inv_clear_confirm">Borrar mis inversiones</string>
     <string name="inv_cleared">Se han borrado tus inversiones.</string>
     <string name="inv_clear_error">No se pudieron vaciar las inversiones. Vuelve a revisar las operaciones vinculadas.</string>

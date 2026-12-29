@@ -22,8 +22,8 @@ internal class ImportCases(private val root: Registro) {
             if (id in root["sinRed"] as List<*>) throw IOException()
             return (root["buscador"] as Registro)[id].rows().firstOrNull()
         }
-        override suspend fun serie(producto: Registro, fresca: Boolean) = series[producto["codigo"]].orEmpty()
-        override suspend fun cambio(moneda: String, fresca: Boolean) = rates[moneda].orEmpty()
+        override suspend fun serie(producto: Registro) = series[producto["codigo"]].orEmpty()
+        override suspend fun cambio(moneda: String) = rates[moneda].orEmpty()
     }
 
     suspend fun compare(name: String?): List<String> = buildList {
@@ -46,17 +46,32 @@ internal class ImportCases(private val root: Registro) {
             }
             try {
                 val once = answered((root["cartera"] as Registro).portfolio())
-                addAll(diferencias("$at previa", case["previa"], plain(once.previa)))
+                addAll(diferencias("$at previa", web(case["previa"]), plain(once.previa)))
                 addAll(diferencias("$at después", case["despues"], plain(once.cartera)))
                 val twice = answered(once.cartera)
                 val repeated = case["repetida"] as Registro
-                addAll(diferencias("$at repetida", repeated["informe"], plain(twice.previa.filterKeys { it in repeated["informe"] as Registro })))
+                addAll(diferencias("$at repetida", web(repeated["informe"]), plain(twice.previa.filterKeys { it in repeated["informe"] as Registro })))
                 addAll(diferencias("$at cartera repetida", repeated["cartera"], plain(twice.cartera)))
             } catch (e: IllegalArgumentException) {
-                if (case["error"] != e.message) add("$at error web=${case["error"]} app=${e.message}")
+                if (case["error"]?.toString()?.enElMovil() != e.message) add("$at error web=${case["error"]} app=${e.message}")
             }
         }
     }
+
+    /** El informe de la web sin lo que solo usa con Neverless, y con los textos que en el móvil cambian. */
+    private fun web(value: Any?): Any? = when (value) {
+        is Map<*, *> -> (value - soloWeb).mapValues { web(it.value) }
+        is List<*> -> value.map(::web)
+        is String -> value.enElMovil()
+        else -> value
+    }
+
+    private fun String.enElMovil() = replace("No están en Mi Patrimonio", "No está en la app")
+        .replace("No está en Mi Patrimonio", "No está en la app")
+        .replace(" y vuelve a pulsar «Previsualizar»: suele bastar con intentarlo otra vez.", " e inténtalo otra vez.")
+        .replace(Regex(" Para (vender|traspasar)lo todo, pulsa «Todas»[.]"), "")
+
+    private val soloWeb = setOf("cambiados", "saldosNeverless", "saldosNeverlessDistintos", "unidadesNeverless", "totales")
 
     private fun plain(value: Any?): Any? = when (value) {
         is CarteraImportacion -> plain(mapOf("productos" to value.productos, "movimientos" to value.movimientos, "valoraciones" to value.valoraciones))

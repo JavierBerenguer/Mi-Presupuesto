@@ -84,8 +84,8 @@ internal object LocalInvestmentRules {
 
     fun validateProduct(row: SyncProductoEntity) {
         require(row.nombre.isNotBlank()) { "Ponle un nombre al producto." }
-        // La plantilla también admite productos que se siguen solo por saldos.
-        require(row.tipo in types || row.fuente == "manual" && row.tipo in setOf("efectivo", "deuda")) {
+        // La plantilla también admite cuentas que se siguen solo por saldos.
+        require(row.tipo in types || row.fuente == "manual" && row.tipo == "efectivo") {
             "Elige de qué tipo es el producto."
         }
         val source = row.fuente

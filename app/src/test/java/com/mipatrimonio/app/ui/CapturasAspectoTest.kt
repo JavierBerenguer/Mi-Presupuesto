@@ -196,7 +196,7 @@ class CapturasAspectoTest {
     @Test
     @Config(qualifiers = "w390dp-h844dp-mdpi")
     fun importarOscuro() = capture("Importar_oscuro", true, 1f, null, title = R.string.import_menu_title) {
-        ImportMenuScreen({}, {})
+        ImportMenuScreen({}, {}, {}, {})
     }
 
     @get:Rule val compose = createComposeRule()

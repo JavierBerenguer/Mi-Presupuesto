@@ -448,7 +448,8 @@ class SyncRepository(
     }
 
     suspend fun borrarMovimientoInversion(id: String) {
-        val old = editableMovement(id)
+        // Sin cuenta, un traspaso o un ajuste importado solo se puede corregir borrándolo aquí.
+        val old = dao.movimiento(id)?.takeIf { it.perfilId == LOCAL_PROFILE } ?: editableMovement(id)
         val value = old.copy(deletedAt = nowIso(), updatedAt = nowIso())
         saveMovement(value, old)
     }

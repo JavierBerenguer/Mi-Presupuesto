@@ -167,9 +167,16 @@ internal class InvestmentTable(private val excel: Boolean) {
     }
 }
 
+private fun ByteArray.startsWith(vararg bytes: Int) =
+    size >= bytes.size && bytes.indices.all { this[it] == bytes[it].toByte() }
+
 internal fun leerTabla(nombre: String, contenido: ByteArray): InvestmentRows {
     require(contenido.size <= MAX_IMPORT_BYTES) { "El archivo supera los 5 MB." }
-    val excel = nombre.substringAfterLast('.', "").lowercase() in setOf("xlsx", "xlsm")
+    require(!contenido.startsWith(0xD0, 0xCF, 0x11, 0xE0)) {
+        "Es un Excel antiguo (.xls). Guárdalo como .xlsx y vuelve a elegirlo."
+    }
+    // Algunos gestores de archivos no dan la extensión.
+    val excel = nombre.substringAfterLast('.', "").lowercase() in setOf("xlsx", "xlsm") || contenido.startsWith(0x50, 0x4B, 3, 4)
     val table = InvestmentTable(excel)
     if (excel) {
         readWorkbook(contenido, table)

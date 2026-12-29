@@ -16,8 +16,8 @@ internal data class ResultadoImportacion(val cartera: CarteraImportacion, val pr
 
 internal interface MercadoImportacion {
     suspend fun buscar(identificador: String): Registro?
-    suspend fun serie(producto: Registro, fresca: Boolean): PreciosImportacion
-    suspend fun cambio(moneda: String, fresca: Boolean): PreciosImportacion
+    suspend fun serie(producto: Registro): PreciosImportacion
+    suspend fun cambio(moneda: String): PreciosImportacion
 }
 
 internal suspend fun importarInversiones(
@@ -76,21 +76,14 @@ internal class PlanImportacion(
     val filas = mutableListOf<Registro>()
     val referencias = mutableMapOf<String, String>()
     private val cache = mutableMapOf<Pair<String, String>, String?>()
-    private val series = mutableMapOf<String, PreciosImportacion>()
-    private val frescas = mutableSetOf<String>()
 
     fun error(fila: Any?, mensaje: String) {
         errores += mapOf("fila" to fila, "mensaje" to mensaje)
     }
 
-    suspend fun serie(pid: String, fecha: String? = null): PreciosImportacion {
+    suspend fun serie(pid: String): PreciosImportacion {
         val p = productos.getValue(pid)
-        if (p["fuente"] == "manual") return emptyMap()
-        val s = series.getOrPut(pid) { mercado.serie(p, false) }
-        if (fecha != null && s.isNotEmpty() && s.keys.max() < fecha && frescas.add(pid)) {
-            series[pid] = mercado.serie(p, true)
-        }
-        return series.getValue(pid)
+        return if (p["fuente"] == "manual") emptyMap() else mercado.serie(p)
     }
 
     suspend fun resolver(fila: Any, ident: String, nombre: String, tipo: String): String? {
@@ -118,7 +111,7 @@ internal class PlanImportacion(
             val encontrado = try {
                 mercado.buscar(ident)
             } catch (_: java.io.IOException) {
-                error(fila, "No he podido consultar «$ident» en internet ahora mismo (la conexión ha fallado o Yahoo/Morningstar no han respondido). Comprueba tu conexión y vuelve a pulsar «Previsualizar»: suele bastar con intentarlo otra vez.")
+                error(fila, "No he podido consultar «$ident» en internet ahora mismo (la conexión ha fallado o Yahoo/Morningstar no han respondido). Comprueba tu conexión e inténtalo otra vez.")
                 return null
             }
             if (encontrado == null) {

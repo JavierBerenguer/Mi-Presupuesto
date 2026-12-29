@@ -129,10 +129,18 @@ internal fun InvestmentImportContent(
                 Text(stringResource(R.string.inv_confirm))
             }
         }
+        items(report.rows("productosNuevos")) { product ->
+            SectionCard(title = stringResource(R.string.inv_new_product, product["nombre"].toString())) {
+                Text(listOf("codigo", "mercado", "moneda").mapNotNull { product[it]?.toString()?.ifBlank { null } }.joinToString(" · "))
+            }
+        }
         items(report.rows("filas")) { row ->
             SectionCard(title = row["productoNombre"].toString()) {
                 Text(stringResource(R.string.inv_line, row["fecha"].toString(), row["tipo"].toString(),
                     amount(row["importe"], hide), row["estado"].toString()))
+                row["unidades"]?.toString()?.toBigDecimalOrNull()?.takeIf { it.signum() != 0 && !hide }?.let {
+                    Text(stringResource(R.string.inv_units, MoneyMath.formatQuantity(it)))
+                }
                 (row["marcas"] as? List<*>)?.forEach { Text(it.toString()) }
             }
         }

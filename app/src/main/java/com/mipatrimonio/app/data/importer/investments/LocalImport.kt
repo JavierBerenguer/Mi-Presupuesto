@@ -1,10 +1,8 @@
 package com.mipatrimonio.app.data.importer.investments
 
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.data.sync.LocalInvestments
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,7 +13,6 @@ internal class LocalImport(
     private val db: AppDatabase,
     private val local: LocalInvestments,
     private val market: () -> MercadoImportacion,
-    private val completeHistory: suspend () -> Unit,
 ) {
     private val dao = db.syncDao()
     private val lock = Mutex()
@@ -26,16 +23,17 @@ internal class LocalImport(
     private class Session(val input: Input, val rows: ImportRows, val quotes: ImportQuotes) {
         private val ids = mutableListOf<String>()
         var preview: ResultadoImportacion? = null
-        var answers: Map<String, Registro> = emptyMap()
+        private var answers: Map<String, Registro> = emptyMap()
 
-        suspend fun calculate(current: ImportRows, replies: Map<String, Registro>): ResultadoImportacion {
+        suspend fun calculate(replies: Map<String, Registro> = answers): ResultadoImportacion {
+            answers = replies
             // Los fondos nuevos de un extracto pueden ser el origen de otro.
             var index = 0
-            return importarInversiones(current.portfolio, quotes, current.accounts,
+            return importarInversiones(rows.portfolio, quotes, rows.accounts,
                 input.myInvestor, input.files, input.text, replies, nuevoId = {
                     if (index == ids.size) ids += UUID.randomUUID().toString()
                     ids[index++]
-                })
+                }).checkStorage()
         }
     }
 
@@ -46,77 +44,55 @@ internal class LocalImport(
         lock.withLock {
             val rows = local.write { db.importRows() }
             val input = Input(myInvestor, archivos, texto)
-            val previous = session
-            session = null
-            val draft = if (previous != null && previous.input == input && respuestas.isNotEmpty()) {
-                require(previous.rows == rows) { CHANGED }
-                previous
-            } else Session(input, rows, ImportQuotes(market()))
-            val result = draft.calculate(rows, respuestas).checkStorage()
-            draft.answers = respuestas
-            draft.preview = result
+            val draft = session?.takeIf { it.input == input && it.rows == rows } ?: Session(input, rows, ImportQuotes(market()))
+            // Si falla, se conserva lo ya consultado, pero no hay nada que confirmar.
+            draft.preview = null
             session = draft
+            val result = try {
+                draft.calculate(respuestas)
+            } catch (e: ImportPricesException) {
+                throw IllegalArgumentException(e.message, e)
+            }
+            draft.preview = result
             result
         }
     }
 
-    suspend fun confirm(
-        myInvestor: Boolean, archivos: List<Pair<String, ByteArray>>, texto: String?,
-        respuestas: Map<String, Registro> = emptyMap(),
-    ): ResultadoImportacion = withContext(Dispatchers.IO) {
-        val result = lock.withLock {
+    /** Guarda lo que enseñó la última vista previa. */
+    suspend fun confirm(): ResultadoImportacion = withContext(Dispatchers.IO) {
+        lock.withLock {
             val draft = requireNotNull(session) { CHANGED }
-            require(draft.input == Input(myInvestor, archivos, texto) && respuestas == draft.answers) { CHANGED }
-            val preview = requireNotNull(draft.preview)
+            val preview = requireNotNull(draft.preview) { CHANGED }
             require((preview.previa["errores"] as List<*>).isEmpty()) { "Corrige los errores antes de importar." }
-            draft.quotes.frozen = true
             local.write {
-                val current = db.importRows()
-                require(current == draft.rows) { CHANGED }
-                val checked = draft.calculate(current, respuestas)
+                require(db.importRows() == draft.rows) { CHANGED }
+                val checked = draft.quotes.withoutNetwork { draft.calculate() }
                 require(checked == preview) { CHANGED }
-                dao.persistImport(current.portfolio, checked.cartera)
+                dao.persistImport(draft.rows.portfolio, checked.cartera)
                 checked
             }.also { session = null }
         }
-        try {
-            completeHistory()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // La operación ya está confirmada. La actualización periódica reintenta el historial.
-        }
-        result
-    }
-
-    private fun ResultadoImportacion.checkStorage(): ResultadoImportacion {
-        val issues = mutableListOf<Registro>()
-        for (row in cartera.movimientos + cartera.valoraciones) {
-            if (listOf("producto", "destino").none { row.str(it).startsWith("cuenta_app:") }) continue
-            issues += mapOf("fila" to row["fecha"], "mensaje" to
-                "Usa la columna cuenta para enlazar una operación. Los saldos de cuentas se anotan en Cuentas.")
-        }
-        if (issues.isEmpty()) return this
-        val errors = previa["errores"] as List<*>
-        return copy(previa = previa + ("errores" to errors + issues.distinct()))
-    }
-
-    private suspend fun linked() = dao.movimientosOf(LOCAL_PROFILE).count { it.deletedAt == null && it.cuentaId != null }
-
-    suspend fun linkedCount(): Int = local.write { linked() }
-
-    suspend fun clear(expectedLinkedCount: Int) = local.write {
-        require(linked() == expectedLinkedCount) { "Ha cambiado el número de operaciones enlazadas. Revisa el aviso." }
-        val profiles = listOf(LOCAL_PROFILE)
-        dao.deleteProductPrices(dao.productosForBackup(LOCAL_PROFILE).map { it.id })
-        dao.deleteAttempt(LOCAL_PROFILE)
-        dao.deleteAjustes(LOCAL_PROFILE)
-        dao.deleteMovimientosOf(profiles)
-        dao.deleteValoracionesOf(profiles)
-        dao.deleteProductosOf(profiles)
     }
 
     private companion object {
         const val CHANGED = "Los datos han cambiado. Vuelve a revisar la importación."
+
+        /** Lo que la web admite y la app sin cuenta todavía no puede enseñar o guardar. */
+        fun ResultadoImportacion.checkStorage(): ResultadoImportacion {
+            val types = cartera.productos.associate { it["id"] to it["tipo"] }
+            @Suppress("UNCHECKED_CAST")
+            val issues = (previa["filas"] as List<Registro>).mapNotNull { row ->
+                val message = when {
+                    row["estado"] != "nuevo" -> null
+                    row.str("producto").startsWith("cuenta_app:") ->
+                        "«${row["productoNombre"]}» es una cuenta: su saldo se anota en Cuentas. Para enlazar una operación con ella, usa la columna cuenta."
+                    types[row["producto"]] == "deuda" -> "«${row["productoNombre"]}» es una deuda, y la app todavía no las lleva sin conectar la cuenta."
+                    else -> null
+                }
+                message?.let { mapOf("fila" to row["fila"], "mensaje" to it) }
+            }
+            if (issues.isEmpty()) return this
+            return copy(previa = previa + ("errores" to previa["errores"] as List<*> + issues))
+        }
     }
 }

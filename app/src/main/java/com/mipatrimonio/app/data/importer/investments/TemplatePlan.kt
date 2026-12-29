@@ -8,8 +8,6 @@ internal suspend fun PlanImportacion.tabla(filas: List<Pair<Int, Registro>>, cue
         listOf(f["importe"], f["unidades"], f["comision"], f["retencion"])
     })
     val porNombre = cuentas?.groupBy { sinTildes(it["nombre"]) }
-    val tipos = mutableMapOf<String, PreciosImportacion>()
-    val actualizadas = mutableSetOf<String>()
     val patas = mutableListOf<Registro>()
     for ((n, f) in filas) {
         try {
@@ -48,12 +46,7 @@ internal suspend fun PlanImportacion.tabla(filas: List<Pair<Int, Registro>>, cue
             val marcas = mutableListOf<String>()
             val divisa = f.str("moneda").uppercase().ifEmpty { "EUR" }
             if (divisa != "EUR" && (bruto != null || tipo == "ajuste")) {
-                var fx = tipos.getOrPut(divisa) { mercado.cambio(divisa, false) }.precio(fecha, 6)
-                if (fx == null && actualizadas.add(divisa)) {
-                    tipos[divisa] = mercado.cambio(divisa, true)
-                    fx = tipos.getValue(divisa).precio(fecha, 6)
-                }
-                requireNotNull(fx) { "No encuentro el cambio de $divisa a euros del ${fecha.diaMes()}." }
+                val fx = requireNotNull(mercado.cambio(divisa).precio(fecha, 6)) { "No encuentro el cambio de $divisa a euros del ${fecha.diaMes()}." }
                 importe *= fx
                 comision = comision?.times(fx)
                 retencion = retencion?.times(fx)
@@ -73,7 +66,7 @@ internal suspend fun PlanImportacion.tabla(filas: List<Pair<Int, Registro>>, cue
             }
             if ((pata || operacion) && (unidades == null || unidades.signum() == 0) &&
                 producto["fuente"] != "manual" && producto["tipo"] !in soloSaldo) {
-                val precio = requireNotNull(serie(pid, fecha).precio(fecha, 6)) {
+                val precio = requireNotNull(serie(pid).precio(fecha, 6)) {
                     "No trae unidades y no encuentro el precio de ese día para calcularlas."
                 }
                 val gasto = comision ?: BigDecimal.ZERO

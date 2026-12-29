@@ -21,11 +21,14 @@ internal suspend fun PlanImportacion.aplicar(respuestas: Map<String, Registro>):
     }
     val sustituidos = inicio.movimientos.size - movimientos.size
     val firmas = movimientos.mapTo(mutableSetOf()) { it.firma() }
+    // Lo que se anotó sin unidades (un aviso del banco) es la misma operación aunque el archivo las traiga.
+    val sinCompletar = movimientos.filter { it.num("unidades").signum() == 0 }.mapTo(mutableSetOf()) { it.firma() }
     val fechas = fondos.associateWith { it.fechas(respuestas[it.ref]) }
     val apartar = fechas.filterValues { it != null }.keys.map { it.pid }.toSet()
     for (m in pendientes.sortedWith(ordenImportacion)) {
         if (m["_traspaso"] == true && m["producto"] in apartar) continue
-        val estado = if (m.firma() in firmas) "repetido" else try {
+        val repetido = m.firma() in firmas || (m + ("unidades" to null)).firma() in sinCompletar
+        val estado = if (repetido) "repetido" else try {
             val guardado = guardar(m)
             if (m["tipo"] == "traspaso") firmas += guardado.firma()
             "nuevo"
@@ -45,22 +48,18 @@ internal suspend fun PlanImportacion.aplicar(respuestas: Map<String, Registro>):
             continue
         }
         val clave = s["producto"] to s["fecha"]
-        valores[clave] = mapOf("id" to (valores[clave]?.get("id") ?: id()), "producto" to s["producto"],
-            "fecha" to fecha, "valor" to s["importe"])
+        valores[clave] = (valores[clave] ?: mapOf("id" to id(), "producto" to s["producto"], "fecha" to fecha)) +
+            ("valor" to s["importe"])
         filas += s.fila() + mapOf("estado" to "nuevo", "marcas" to emptyList<String>())
     }
     val cartera = CarteraImportacion(productos.values.toList(), movimientos.sortedBy { it.str("fecha") },
         valores.values.sortedWith(compareBy({ it.str("producto") }, { it.str("fecha") })))
     val nuevas = filas.filter { it["estado"] == "nuevo" }
-    fun total(tipo: String) = nuevas.filter { it["tipo"] == tipo }.sumOf { it.num("importe") }.red()
     val informe = mapOf("añadidos" to nuevas.count { it["tipo"] != "saldo" },
         "repetidos" to filas.count { it["estado"] == "repetido" }, "saldos" to nuevas.count { it["tipo"] == "saldo" },
-        "sustituidos" to sustituidos, "cambiados" to 0, "saldosNeverless" to emptyList<Any>(),
-        "saldosNeverlessDistintos" to emptyList<Any>(), "unidadesNeverless" to emptyMap<String, Any>(),
+        "sustituidos" to sustituidos,
         "errores" to errores.sortedWith(compareBy({ it["fila"] is String }, { it.str("fila").padStart(6, '0') })),
-        "avisos" to avisos, "totales" to mapOf("compras" to total("compra"), "ventas" to total("venta"),
-            "dividendos" to total("dividendo"), "comisiones" to total("comision"),
-            "numCompras" to nuevas.count { it["tipo"] == "compra" }),
+        "avisos" to avisos,
         "productosNuevos" to nuevos, "traspasosMyInvestor" to traspasos,
         "filas" to filas.sortedByDescending { it.str("fecha") }.map {
             it + ("productoNombre" to productos.getValue(it.str("producto")).nombre())
@@ -122,7 +121,7 @@ internal fun PlanImportacion.guardar(m: Registro): Registro {
         if (importe.signum() <= 0) fallos += if (traspaso) "El importe traspasado tiene que ser mayor que 0." else "El importe tiene que ser mayor que 0."
         if (cotiza && tipo == "compra" && u.signum() <= 0) fallos += "Cuántas unidades compraste tiene que ser mayor que 0."
         if (tipo == "venta" && u.signum() < 0) fallos += "Cuántas unidades vendiste no puede ser menor que 0."
-        if (traspaso && cotiza && u.signum() == 0 && fallos.isEmpty()) fallos += "Faltan las unidades que salen. Para traspasarlo todo, pulsa «Todas»."
+        if (traspaso && cotiza && u.signum() == 0 && fallos.isEmpty()) fallos += "Faltan las unidades que salen."
         if (traspaso && destino?.get("fuente") != "manual" && m.num("unidadesDestino").signum() == 0 && fallos.isEmpty()) fallos += "Faltan las unidades que entran en el destino."
         if (m.num("comision").signum() > 0 && m.num("comision") >= importe) fallos += "La comisión no puede ser mayor que el importe total."
     }
@@ -133,7 +132,7 @@ internal fun PlanImportacion.guardar(m: Registro): Registro {
         if (u > hay && u - hay <= maxOf(BigDecimal("0.0001"), hay.movePointLeft(6))) u = hay
         require(u <= hay + BigDecimal("1e-9")) {
             "El ${fecha.diaMes()} solo tenías ${hay.fmt(8)} unidades de «$nombre» y estás " +
-                if (traspaso) "traspasando ${u.fmt(8)}." else "vendiendo ${u.fmt(8)}. Para venderlo todo, pulsa «Todas»."
+                if (traspaso) "traspasando ${u.fmt(8)}." else "vendiendo ${u.fmt(8)}."
         }
         if (traspaso && (u - hay).abs() <= BigDecimal("1e-9")) guardado["total"] = true
     }

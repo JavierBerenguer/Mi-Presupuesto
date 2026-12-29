@@ -574,6 +574,9 @@ interface RecurringRuleDao {
     @Query("UPDATE recurring_rule SET archived = :archived, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean, updatedAt: Long)
 
+    @Query("UPDATE recurring_rule SET archived = 1, updatedAt = :updatedAt WHERE productId IS NOT NULL AND archived = 0")
+    suspend fun archiveInvestments(updatedAt: Long)
+
     @Query("UPDATE recurring_rule SET lastGeneratedEpochDay = :epochDay, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setLastGenerated(id: String, epochDay: Long, updatedAt: Long)
 

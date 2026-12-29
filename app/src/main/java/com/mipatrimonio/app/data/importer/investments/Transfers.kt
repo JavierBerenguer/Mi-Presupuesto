@@ -22,7 +22,7 @@ internal fun PlanImportacion.traspasar(
     if (extracto.isEmpty()) {
         val vivos = lotesVivos(origen, fecha)
         val total = vivos.sumOf { it.second }
-        require(total.signum() > 0) { "En Mi Patrimonio, «$nombre» no tenía nada el ${fecha.diaMes()}. Si ya lo has reimportado o borrado, elige «No están en Mi Patrimonio»." }
+        require(total.signum() > 0) { "En Mi Patrimonio, «$nombre» no tenía nada el ${fecha.diaMes()}. Si ya lo has reimportado o borrado, elige «No está en la app»." }
         var falta = coste
         for ((u, c) in vivos) {
             if (falta <= BigDecimal("0.005")) break
@@ -50,7 +50,7 @@ internal fun PlanImportacion.traspasar(
         for (lote in faltantes) {
             val dia = lote.str("fecha")
             val vl = requireNotNull(precios.precio(dia)) {
-                "No encuentro el valor liquidativo de «$nombre» el ${dia.diaMes()}: no puedo reconstruir lo que salió de él. Elige «No está en Mi Patrimonio»."
+                "No encuentro el valor liquidativo de «$nombre» el ${dia.diaMes()}: no puedo reconstruir lo que salió de él. Elige «No está en la app»."
             }
             val u = lote.num("importe").entre(vl)
             guardar(mapOf("tipo" to "compra", "producto" to origen, "fecha" to dia, "unidades" to u,

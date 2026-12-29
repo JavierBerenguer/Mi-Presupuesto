@@ -106,6 +106,25 @@ class LocalInvestments internal constructor(
         dao.deleteProductosOf(profiles)
     }
 
+    /** Lo que cambia fuera de las inversiones al vaciarlas. */
+    data class ClearEffect(val linkedOperations: Int, val recurringOrders: Int)
+
+    suspend fun clearEffect(): ClearEffect = write { effect() }
+
+    private suspend fun effect() = ClearEffect(
+        dao.movimientosOf(LOCAL_PROFILE).count { it.deletedAt == null && it.cuentaId != null },
+        db.recurringRuleDao().getActive().count { it.productId != null },
+    )
+
+    suspend fun clear(expected: ClearEffect) = write {
+        require(effect() == expected) { "Los datos han cambiado. Revisa el aviso." }
+        dao.deleteProductPrices(dao.productosForBackup(LOCAL_PROFILE).map { it.id })
+        dao.deleteAttempt(LOCAL_PROFILE)
+        dao.deleteAjustes(LOCAL_PROFILE)
+        clearDeletedRows()
+        db.recurringRuleDao().archiveInvestments(System.currentTimeMillis())
+    }
+
     // Los avisos pueden tener ya la transacción de Room. Esperar aquí al bloqueo de modo invertiría el orden.
     internal suspend fun saveMovement(value: SyncMovimientoEntity, old: SyncMovimientoEntity?) = db.withTransaction {
         check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }

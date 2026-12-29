@@ -191,3 +191,22 @@ fun acceptedQuotes(
     }
     return accepted
 }
+
+/** Cierres del proveedor principal; sin la serie de comparación no se da por bueno ninguno. */
+internal fun mainQuotes(
+    product: MarketProduct, downloaded: Map<SeriesKey, Map<LocalDate, BigDecimal>>,
+    rates: Map<String, Map<LocalDate, BigDecimal>>,
+): ProductQuotes {
+    val series = product.series()
+    val mainValues = downloaded[series.principal].orEmpty()
+    val principal = combineSeries(series.principal.source, mainValues, series.alternatives.map { it to downloaded[it].orEmpty() })
+    val backup = series.backup?.let { downloaded[it] }.orEmpty()
+    val missingComparisonRate = series.backup != null && (
+        principal.any { (date, value) -> euroValue(normalizedQuote(date, value.price, product.currency, value.source), rates) == null } ||
+            backup.any { (date, value) -> euroValue(normalizedQuote(date, value, product.backupCurrency, PriceSource.YAHOO.id), rates) == null }
+        )
+    if ((series.backup != null && backup.isEmpty()) || missingComparisonRate) {
+        return ProductQuotes(product, emptyList(), unverified = principal.isNotEmpty())
+    }
+    return ProductQuotes(product, acceptedQuotes(principal, backup, product, rates))
+}

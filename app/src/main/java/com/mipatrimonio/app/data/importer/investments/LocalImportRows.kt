@@ -12,6 +12,8 @@ import com.mipatrimonio.app.data.sync.unpack
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import org.json.JSONObject
 
 /** Con qué traspaso se reconstruyó una compra y si su fecha es estimada: hacen falta al volver a importar. */
@@ -82,6 +84,9 @@ private fun Registro.movement(at: String) = SyncMovimientoEntity(
     extra = filterKeys { it in IMPORT_EXTRA }.ifEmpty { null }?.let { JSONObject(it).toString() },
 )
 
+/** Siempre con los mismos decimales: se ordena como texto. */
+private val createdAt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSS'Z'").withZone(ZoneOffset.UTC)
+
 internal suspend fun SyncDao.persistImport(before: CarteraImportacion, after: CarteraImportacion) {
     val now = Instant.now()
     val products = before.productos.mapTo(hashSetOf()) { it["id"] }
@@ -91,7 +96,7 @@ internal suspend fun SyncDao.persistImport(before: CarteraImportacion, after: Ca
     val removed = before.movimientos.mapTo(hashSetOf()) { it.required("id") }
     after.movimientos.forEachIndexed { index, row ->
         if (!removed.remove(row.required("id"))) {
-            upsertMovimiento(row.movement(now.plusNanos(index.toLong()).toString()))
+            upsertMovimiento(row.movement(createdAt.format(now.plusNanos(index.toLong()))))
         }
     }
     for (id in removed) deleteMovement(id)

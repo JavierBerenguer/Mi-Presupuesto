@@ -22,6 +22,7 @@ import com.mipatrimonio.app.data.importer.investments.LocalImport
 import com.mipatrimonio.app.data.importer.investments.MercadoImportacion
 import com.mipatrimonio.app.data.importer.investments.Registro
 import com.mipatrimonio.app.data.repository.LedgerRepository
+import com.mipatrimonio.app.data.sync.LocalInvestments
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.ui.common.LocalOnly
@@ -65,10 +66,10 @@ class InvestmentImportScreenTest {
                 clock = { 1767355200000L }, today = { LocalDate.of(2026, 1, 2) }, onOutboxEnqueued = { error("Envío") })
             val market = object : MercadoImportacion {
                 override suspend fun buscar(identificador: String) = error("No se busca con fecha inválida")
-                override suspend fun serie(producto: Registro, fresca: Boolean) = error("Sin serie")
-                override suspend fun cambio(moneda: String, fresca: Boolean) = error("Sin cambio")
+                override suspend fun serie(producto: Registro) = error("Sin serie")
+                override suspend fun cambio(moneda: String) = error("Sin cambio")
             }
-            val model = InvestmentImportModel(app, LocalImport(db, sync.localInvestments, { market }, {}), false)
+            val model = InvestmentImportModel(app, LocalImport(db, sync.localInvestments, { market }), false)
             val restoration = StateRestorationTester(compose)
             restoration.setContent {
                 val state by model.uiState.collectAsStateWithLifecycle()
@@ -81,7 +82,8 @@ class InvestmentImportScreenTest {
                 "fecha;nombre;tipo;importe\n31/02/2025;Fondo;compra;50"
             )
             compose.onNodeWithText("Vista previa").performClick()
-            compose.waitUntil(5_000) { model.uiState.value.preview != null }
+            compose.waitUntil(30_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); !model.uiState.value.busy }
+            assertEquals(null, model.uiState.value.message)
             compose.onNodeWithText("Confirmar importación").assertIsNotEnabled()
             restoration.emulateSavedInstanceStateRestore()
             compose.onNodeWithText("31/02/2025", substring = true).assertExists()
@@ -95,8 +97,9 @@ class InvestmentImportScreenTest {
 
     @Test fun hayQueConfirmarTrasLeerElEfectoSobreLasCuentas() {
         var confirmed = false
-        compose.setContent { ClearInvestmentsDialog(3, { confirmed = true }, {}) }
+        compose.setContent { ClearInvestmentsDialog(LocalInvestments.ClearEffect(3, 2), { confirmed = true }, {}) }
         compose.onNodeWithText("cuentas: 3", substring = true).assertExists()
+        compose.onNodeWithText("archivarán: 2", substring = true).assertExists()
         compose.onNodeWithText("saldo", substring = true).assertExists()
         assertEquals(false, confirmed)
         compose.onNodeWithText("Borrar mis inversiones").performClick()

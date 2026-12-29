@@ -31,8 +31,8 @@ import com.mipatrimonio.app.ui.components.SectionCard
 internal fun ImportMenuScreen(
     onTradeRepublic: () -> Unit,
     onNeverless: () -> Unit,
-    onMyInvestor: () -> Unit = {},
-    onTemplate: () -> Unit = {},
+    onMyInvestor: () -> Unit,
+    onTemplate: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         SectionCard {

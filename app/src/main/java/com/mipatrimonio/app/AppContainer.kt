@@ -115,7 +115,6 @@ class AppContainer(context: Context) {
     internal val investmentImport get() = LocalImport(
         database, sync.localInvestments,
         market = { LocalImportMarket(database.syncDao(), productSearch, priceProviders, marketHttp) },
-        completeHistory = { prices.completeHistory() },
     )
     val cloudBackup = CloudBackupRepository(
         settings = settings,

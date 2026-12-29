@@ -61,15 +61,15 @@ class NeverlessDocumentReader(private val resolver: ContentResolver) {
         resolver.openInputStream(uri)?.use { it.readLimited(NEVERLESS_MAX_BYTES + 1) }
             ?: throw IllegalArgumentException("No se pudo abrir el archivo seleccionado")
     }
+}
 
-    private fun InputStream.readLimited(limit: Int): ByteArray {
-        val output = ByteArrayOutputStream(minOf(limit, 8 * 1024))
-        val buffer = ByteArray(8 * 1024)
-        while (output.size() < limit) {
-            val count = read(buffer, 0, minOf(buffer.size, limit - output.size()))
-            if (count <= 0) break
-            output.write(buffer, 0, count)
-        }
-        return output.toByteArray()
+internal fun InputStream.readLimited(limit: Int): ByteArray {
+    val output = ByteArrayOutputStream(minOf(limit, 8 * 1024))
+    val buffer = ByteArray(8 * 1024)
+    while (output.size() < limit) {
+        val count = read(buffer, 0, minOf(buffer.size, limit - output.size()))
+        if (count <= 0) break
+        output.write(buffer, 0, count)
     }
+    return output.toByteArray()
 }

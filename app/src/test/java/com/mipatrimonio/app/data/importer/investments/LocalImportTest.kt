@@ -26,7 +26,6 @@ class LocalImportTest {
     private lateinit var local: LocalInvestments
     private lateinit var imports: LocalImport
     private val dao get() = db.syncDao()
-    private var completions = 0
     private var searches = 0
     private val account = AccountEntity("a", "Banco", "CORRIENTE", "EUR", 9000L, false, 1, 1)
     private val text = "fecha;nombre;tipo producto;movimiento;importe;cuenta\n" +
@@ -42,16 +41,16 @@ class LocalImportTest {
                     searches++
                     return mapOf("fuente" to "yahoo", "codigo" to identificador, "nombre" to "ETF", "tipo" to "etf")
                 }
-                override suspend fun serie(producto: Registro, fresca: Boolean) = error("No se esperaba una cotización")
-                override suspend fun cambio(moneda: String, fresca: Boolean) = error("No se esperaba una divisa")
+                override suspend fun serie(producto: Registro) = error("No se esperaba una cotización")
+                override suspend fun cambio(moneda: String) = error("No se esperaba una divisa")
             }
-        }, completeHistory = { completions++ })
+        })
     }
 
     @After fun close() = db.close()
 
     private suspend fun preview(input: String = text) = imports.preview(false, emptyList(), input)
-    private suspend fun confirm(input: String = text) = imports.confirm(false, emptyList(), input)
+    private suspend fun confirm() = imports.confirm()
 
     @Test fun revisaSinEscribirYRepetirNoDuplicaNiMueveDosVecesElSaldo() = runTest {
         db.accountDao().upsert(account)
@@ -69,13 +68,60 @@ class LocalImportTest {
         confirm()
         assertEquals(rows, dao.movimientosOf(LOCAL_PROFILE))
         assertEquals(values, dao.valoracionesForBackup(LOCAL_PROFILE))
-        assertEquals(2, completions)
     }
 
     @Test fun unDividendoConUnidadesNoSeDuplicaAlRepetir() = runTest {
         val csv = "fecha;nombre;tipo producto;movimiento;unidades;importe\n10/03/25;Piso;inmueble;dividendo;3;50"
-        repeat(2) { preview(csv); confirm(csv) }
+        repeat(2) { preview(csv); confirm() }
         assertEquals(1, dao.movimientosOf(LOCAL_PROFILE).size)
+    }
+
+    @Test fun unaCompraAnotadaSinUnidadesEsLaMismaQueTraeElArchivo() = runTest {
+        val csv = "fecha;isin;movimiento;unidades;importe\n10/03/25;ABC;compra;2;100"
+        preview(csv); confirm()
+        val bought = dao.movimientosOf(LOCAL_PROFILE).single()
+        dao.upsertMovimiento(bought.copy(unidades = "0"))
+        assertEquals(1, preview(csv).previa["repetidos"])
+        assertEquals(0, preview(csv.replace("100", "101")).previa["repetidos"])
+    }
+
+    @Test fun reimportarUnSaldoConservaLoAportado() = runTest {
+        val csv = "fecha;nombre;tipo producto;movimiento;importe\n11/03/25;Ahorro;cuenta;saldo;20"
+        preview(csv); confirm()
+        val value = dao.valoracionesForBackup(LOCAL_PROFILE).single()
+        dao.upsertValoracion(value.copy(aportadoMinor = 700))
+        preview(csv.replace(";20", ";30")); confirm()
+        assertEquals(value.copy(valorMinor = 3000, aportadoMinor = 700), dao.valoracionesForBackup(LOCAL_PROFILE).single())
+    }
+
+    /** Aún no se pueden enseñar ni corregir sin cuenta: mejor decirlo que guardarlas a 0 €. */
+    @Test fun unaDeudaOElSaldoDeUnaCuentaDeLaAppNoSeGuardan() = runTest {
+        db.accountDao().upsert(account)
+        for (row in listOf("Hipoteca;deuda;saldo;100000", "Banco;cuenta;saldo;20")) {
+            val report = preview("fecha;nombre;tipo producto;movimiento;importe\n11/03/25;$row").previa
+            assertTrue(row, (report["errores"] as List<*>).isNotEmpty())
+            assertTrue(runCatching { confirm() }.isFailure)
+        }
+    }
+
+    @Test fun trasUnFalloDeRedSePuedeVolverAIntentar() = runTest {
+        var offline = true
+        val repo = LocalImport(db, local, market = {
+            object : MercadoImportacion {
+                override suspend fun buscar(identificador: String) = mapOf("fuente" to "yahoo", "codigo" to identificador, "nombre" to "ETF", "tipo" to "etf")
+                override suspend fun serie(producto: Registro) =
+                    if (offline) throw ImportPricesException() else mapOf("2025-03-10" to 50.toBigDecimal())
+                override suspend fun cambio(moneda: String) = error("No se esperaba una divisa")
+            }
+        })
+        val csv = "fecha;isin;movimiento;importe\n10/03/25;ABC;compra;100"
+        val error = runCatching { repo.preview(false, emptyList(), csv) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException && "conexión" in error.message.orEmpty())
+        assertTrue(runCatching { repo.confirm() }.isFailure)
+        offline = false
+        assertEquals(emptyList<Any>(), repo.preview(false, emptyList(), csv).previa["errores"])
+        repo.confirm()
+        assertEquals(0, dao.movimientosOf(LOCAL_PROFILE).single().unidades.toBigDecimal().compareTo(2.toBigDecimal()))
     }
 
     /** El mismo recorrido de los casos de la web, pasando por la base de datos en cada paso. */
@@ -83,14 +129,14 @@ class LocalImportTest {
         val cases = webCases()
         val case = (cases["casos"] as List<*>).map { it as Registro }.first { it["nombre"] == "traspaso, estimada" }
         val files = (case["archivos"] as List<*>).map { (it as List<*>)[0].toString() to java.util.Base64.getDecoder().decode(it[1].toString()) }
-        val repo = LocalImport(db, local, market = { ImportCases(cases).market }, completeHistory = {})
+        val repo = LocalImport(db, local, market = { ImportCases(cases).market })
         suspend fun import(): ResultadoImportacion {
             val transfer = (repo.preview(true, files, null).previa["traspasosMyInvestor"] as List<*>).single() as Registro
             val products = dao.productosForBackup(LOCAL_PROFILE)
             val source = products.firstOrNull { it.codigo == "FB" }?.id ?: "nuevo:2"
             val answers = mapOf(transfer.str("ref") to mapOf("origen" to source, "fecha" to "estimar"))
             assertEquals(emptyList<Any>(), repo.preview(true, files, null, answers).previa["errores"])
-            return repo.confirm(true, files, null, answers)
+            return repo.confirm()
         }
         fun rows(all: List<SyncMovimientoEntity>) = all.map { listOf(it.fecha, it.tipo, it.unidades, it.unidadesDestino, it.importeMinor, it.origen, it.total) }
             .sortedBy { it.toString() }
@@ -127,7 +173,7 @@ class LocalImportTest {
     @Test fun noConsultaElProveedorDentroDeLaTransaccion() = runTest {
         val csv = "fecha;isin;movimiento;unidades;importe\n10/03/25;ABC;compra;1;100"
         preview(csv)
-        confirm(csv)
+        confirm()
         assertEquals(1, searches)
         assertEquals("ABC", dao.productosForBackup(LOCAL_PROFILE).single().codigo)
     }
@@ -144,9 +190,8 @@ class LocalImportTest {
         preview()
         settings.repository.setSyncEmail("prueba@example.org")
         assertTrue(runCatching { confirm() }.isFailure)
-        assertTrue(runCatching { imports.clear(0) }.isFailure)
+        assertTrue(runCatching { local.clear(LocalInvestments.ClearEffect(0, 0)) }.isFailure)
         assertFalse(dao.hasInvestments(LOCAL_PROFILE))
-        assertEquals(0, completions)
     }
 
     @Test fun unFalloEnElUltimoPasoRevierteProductosYMovimientos() = runTest {
@@ -158,7 +203,6 @@ class LocalImportTest {
         """.trimIndent())
         assertTrue(runCatching { confirm() }.isFailure)
         assertFalse(dao.hasInvestments(LOCAL_PROFILE))
-        assertEquals(0, completions)
         db.openHelper.writableDatabase.execSQL("DROP TRIGGER fallo")
         confirm()
         assertTrue(dao.hasInvestments(LOCAL_PROFILE))
@@ -176,10 +220,14 @@ class LocalImportTest {
         dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE, "{}", "hoy"))
         dao.upsertIntento(SyncIntentoEntity(LOCAL_PROFILE, "marca"))
         dao.upsertHistorico(listOf(SyncHistoricoEntity("p:${product.id}", "2025-03-10")))
-        assertEquals(1, imports.linkedCount())
-        assertTrue(runCatching { imports.clear(0) }.isFailure)
+        val rule = RecurringRuleEntity("r", "INVERSION", 5000, "EUR", "a", null, null, "", "", 0, 1, "MONTHS", null, "NO", null, null, false, 0, 0, productId = product.id)
+        db.recurringRuleDao().upsert(rule)
+        db.recurringRuleDao().upsert(rule.copy(id = "gasto", productId = null))
+        assertEquals(LocalInvestments.ClearEffect(1, 1), local.clearEffect())
+        assertTrue(runCatching { local.clear(LocalInvestments.ClearEffect(0, 1)) }.isFailure)
         assertTrue(dao.hasInvestments(LOCAL_PROFILE))
-        imports.clear(1)
+        local.clear(LocalInvestments.ClearEffect(1, 1))
+        assertEquals(listOf("gasto"), db.recurringRuleDao().getActive().map { it.id })
         assertFalse(dao.hasInvestments(LOCAL_PROFILE))
         assertNull(dao.observeAjustes(LOCAL_PROFILE).first())
         assertNull(dao.intento(LOCAL_PROFILE))

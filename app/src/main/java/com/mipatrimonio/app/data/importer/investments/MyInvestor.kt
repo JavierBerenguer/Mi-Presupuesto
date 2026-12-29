@@ -53,7 +53,7 @@ internal suspend fun PlanImportacion.extracto(nombre: String, datos: ByteArray) 
     val pid = resolver(nombre, isin, "", "fondo") ?: return
     val p = productos.getValue(pid)
     if (p["fuente"] == "manual") return error(nombre, "«${p.nombre()}» se valora a mano: el extracto de MyInvestor necesita un fondo con precio en internet.")
-    val precios = serie(pid, lotes.lastOrNull()?.fecha)
+    val precios = serie(pid)
     val (vl, cuadran) = precios.valorExtracto(lotes)
     val inicio = precios.keys.minOrNull()?.let { LocalDate.parse(it).minusDays(7).toString() }
     val base = mapOf("fila" to nombre, "producto" to pid, "origen" to "myinvestor", "marcas" to emptyList<String>())
@@ -93,7 +93,8 @@ internal suspend fun PlanImportacion.resolverTraspaso(f: FondoMI, r: Registro?, 
         "origenes" to productos.values.filter { it["id"] != f.pid && it["tipo"] !in soloSaldo }
             .map { mapOf("id" to it["id"], "nombre" to it.nombre()) })
     if (fechas == null || r == null) return estado
-    val origen = r.str("origen")
+    // La pantalla nombra los fondos nuevos por su referencia: su id cambia si se repite la vista previa.
+    val origen = r.str("origen").let { ref -> referencias.entries.firstOrNull { it.value == ref }?.key ?: ref }
     val precios = if (origen in productos) serie(origen) else emptyMap()
     val avisos = linkedSetOf<String>()
     try {

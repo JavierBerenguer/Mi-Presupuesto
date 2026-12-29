@@ -9,7 +9,7 @@ import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.importer.investments.LocalImport
 import com.mipatrimonio.app.data.importer.investments.MAX_IMPORT_BYTES
 import com.mipatrimonio.app.data.importer.investments.Registro
-import java.io.ByteArrayOutputStream
+import com.mipatrimonio.app.data.importer.readLimited
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +45,7 @@ internal data class InvestmentReview(
     val canConfirm: Boolean get() = preview != null && !dirty && !busy && !saved &&
         preview.rows("errores").isEmpty() && preview.rows("traspasosMyInvestor").all {
             choices[it["ref"]]?.source == "ninguno" || it["hecho"] == true
-        } && listOf("añadidos", "saldos", "sustituidos", "cambiados").any {
+        } && listOf("añadidos", "saldos", "sustituidos").any {
             (preview[it] as? Number)?.toInt()?.let { n -> n > 0 } == true
         }
 }
@@ -92,9 +92,9 @@ internal class InvestmentImportModel(
 
     fun confirm() {
         if (!state.value.canConfirm) return
-        process { old ->
-            val result = repo.confirm(myInvestor, files, old.text.takeIf { files.isEmpty() },
-                old.choices.mapValues { it.value.answer() })
+        // Si no se ha podido guardar, hay que volver a revisar: puede haber cambiado la cartera.
+        process(retry = true) {
+            val result = repo.confirm()
             files = emptyList()
             InvestmentReview(preview = result.previa, saved = true)
         }
@@ -107,7 +107,7 @@ internal class InvestmentImportModel(
         old.copy(message = app.getString(R.string.inv_saved_file))
     }
 
-    private fun process(failure: Int = R.string.inv_error, action: suspend (InvestmentReview) -> InvestmentReview) {
+    private fun process(failure: Int = R.string.inv_error, retry: Boolean = false, action: suspend (InvestmentReview) -> InvestmentReview) {
         val old = state.value
         if (old.busy) return
         state.value = old.copy(busy = true, message = null)
@@ -118,7 +118,8 @@ internal class InvestmentImportModel(
                 throw e
             } catch (e: Exception) {
                 if (old.preview == null) files = emptyList()
-                old.copy(message = (e as? IllegalArgumentException)?.message ?: app.getString(failure))
+                old.copy(message = (e as? IllegalArgumentException)?.message ?: app.getString(failure),
+                    dirty = old.dirty || retry)
             }
         }
     }
@@ -128,16 +129,8 @@ internal class InvestmentImportModel(
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: uri.lastPathSegment.orEmpty()
-        val bytes = ByteArrayOutputStream()
-        checkNotNull(resolver.openInputStream(uri)).use { input ->
-            val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val n = input.read(chunk)
-                if (n < 0) break
-                require(bytes.size() + n <= MAX_IMPORT_BYTES) { app.getString(R.string.inv_size) }
-                bytes.write(chunk, 0, n)
-            }
-        }
-        return name to bytes.toByteArray()
+        val bytes = checkNotNull(resolver.openInputStream(uri)).use { it.readLimited(MAX_IMPORT_BYTES + 1) }
+        require(bytes.size <= MAX_IMPORT_BYTES) { app.getString(R.string.inv_size) }
+        return name to bytes
     }
 }

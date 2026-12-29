@@ -342,10 +342,10 @@ private fun MovementRow(
             style = MaterialTheme.typography.bodySmall,
         )
         if (account != null && account.currency != "EUR") Text(stringResource(R.string.cartera_foreign_account_warning), color = MaterialTheme.colorScheme.error)
-        if (own) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
+        if (own || localOnly) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (own) TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
-        } else if (!localOnly) Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
+        } else Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
     }
 }
 

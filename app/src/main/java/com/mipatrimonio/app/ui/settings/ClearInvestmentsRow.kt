@@ -15,30 +15,33 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.R
-import com.mipatrimonio.app.data.importer.investments.LocalImport
+import com.mipatrimonio.app.data.sync.LocalInvestments
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.components.SectionCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-internal class ClearInvestmentsModel(private val repo: LocalImport) : ViewModel() {
-    var count by mutableStateOf<Int?>(null)
+internal class ClearInvestmentsModel(
+    private val investments: LocalInvestments, private val updateReminders: suspend () -> Unit,
+) : ViewModel() {
+    var effect by mutableStateOf<LocalInvestments.ClearEffect?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf<Int?>(null)
         private set
 
-    fun dismiss() { count = null }
+    fun dismiss() { effect = null }
 
-    fun review() = runAction { count = repo.linkedCount() }
+    fun review() = runAction { effect = investments.clearEffect() }
 
     fun confirm() {
-        val expected = count ?: return
+        val expected = effect ?: return
         dismiss()
         runAction {
-            repo.clear(expected)
+            investments.clear(expected)
+            updateReminders()
             message = R.string.inv_cleared
         }
     }
@@ -64,7 +67,9 @@ internal class ClearInvestmentsModel(private val repo: LocalImport) : ViewModel(
 @Composable
 internal fun ClearInvestmentsRow(
     onBackup: () -> Unit,
-    model: ClearInvestmentsModel = appViewModel { ClearInvestmentsModel(it.investmentImport) },
+    model: ClearInvestmentsModel = appViewModel {
+        ClearInvestmentsModel(it.sync.localInvestments, it.recurringReminderScheduler::scheduleAll)
+    },
 ) {
     SectionCard(title = stringResource(R.string.inv_clear)) {
         Text(stringResource(R.string.inv_before))
@@ -77,15 +82,16 @@ internal fun ClearInvestmentsRow(
         }
         model.message?.let { Text(stringResource(it)) }
     }
-    model.count?.let { ClearInvestmentsDialog(it, model::confirm, model::dismiss) }
+    model.effect?.let { ClearInvestmentsDialog(it, model::confirm, model::dismiss) }
 }
 
 @Composable
-internal fun ClearInvestmentsDialog(count: Int, confirm: () -> Unit, dismiss: () -> Unit) {
-    val linked = if (count > 0) stringResource(R.string.inv_linked, count) else ""
+internal fun ClearInvestmentsDialog(effect: LocalInvestments.ClearEffect, confirm: () -> Unit, dismiss: () -> Unit) {
+    val linked = if (effect.linkedOperations > 0) stringResource(R.string.inv_linked, effect.linkedOperations) else ""
+    val recurring = if (effect.recurringOrders > 0) stringResource(R.string.inv_recurring, effect.recurringOrders) else ""
     ConfirmDialog(
         title = stringResource(R.string.inv_clear),
-        text = stringResource(R.string.inv_permanent, linked),
+        text = stringResource(R.string.inv_permanent, linked + recurring),
         confirmLabel = stringResource(R.string.inv_clear_confirm),
         onConfirm = confirm,
         onDismiss = dismiss,
