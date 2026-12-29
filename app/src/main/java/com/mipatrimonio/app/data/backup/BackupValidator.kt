@@ -36,6 +36,7 @@ object BackupValidator {
         val categories = data.categories.mapTo(hashSetOf()) { it.id }
         val budgets = data.budgets.mapTo(hashSetOf()) { it.id }
         val transactions = data.transactions.mapTo(hashSetOf()) { it.id }
+        val transfers = data.transfers.mapTo(hashSetOf()) { it.id }
         val transactionsById = data.transactions.associateBy { it.id }
         val groupParentIds = data.transactions.mapNotNullTo(hashSetOf()) { it.groupParentId }
         val structures = data.notificationStructures.mapTo(hashSetOf()) { it.id }
@@ -84,11 +85,16 @@ object BackupValidator {
         data.notificationRules.forEach { row ->
             reference("notification_rule.structureId", row.structureId, structures)
             row.categoryId?.let { reference("notification_rule.categoryId", it, categories) }
+            row.transferAccountId?.let { reference("notification_rule.transferAccountId", it, accounts) }
         }
         data.notificationRecords.forEach { row ->
             row.structureId?.let { reference("notification_record.structureId", it, structures) }
             row.ruleId?.let { reference("notification_record.ruleId", it, rules) }
             row.transactionId?.let { reference("notification_record.transactionId", it, transactions) }
+            row.transferId?.let { reference("notification_record.transferId", it, transfers) }
+            if (listOfNotNull(row.transactionId, row.transferId, row.syncMovementId).size > 1) {
+                throw BackupException.InvalidData("Una notificación está vinculada a varios movimientos")
+            }
         }
     }
 

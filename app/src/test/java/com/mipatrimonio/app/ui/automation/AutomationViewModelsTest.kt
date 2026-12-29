@@ -22,6 +22,7 @@ import com.mipatrimonio.app.domain.notifications.NotificationTemplate
 import com.mipatrimonio.app.domain.notifications.ProposalKind
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.notifications.TemplateSegment
+import com.mipatrimonio.app.domain.notifications.TransferAccountProblem
 import com.mipatrimonio.app.testutil.awaitValue
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.time.ZoneId
@@ -75,7 +76,7 @@ class AutomationViewModelsTest {
         notifications.setAuthorized("app.unlinked", true, null)
         val newest = (notifications.ingest(BankNotification("app.unlinked", "", "Formato tres 3 EUR", 3_000)) as
             com.mipatrimonio.app.domain.notifications.NotificationOutcome.Registrada).recordId
-        val viewModel = PendingAutomationViewModel(notifications, settingsRule.repository) {}
+        val viewModel = PendingAutomationViewModel(notifications, settingsRule.repository, ledger) {}
 
         val initial = viewModel.uiState.first { !it.isLoading && it.count == 3 }
         assertEquals(newest, initial.records.first().id)
@@ -92,7 +93,7 @@ class AutomationViewModelsTest {
         val seed = ingest("Pago 10 EUR en Uno", 1_000)
         notifications.createStructureFromRecord(seed, "Pago", 0..3, 15..17, NotificationDirection.GASTO)
         val general = ingest("Pago 20 EUR en Dos", 500_000)
-        val viewModel = PendingAutomationViewModel(notifications, settingsRule.repository) {}
+        val viewModel = PendingAutomationViewModel(notifications, settingsRule.repository, ledger) {}
 
         val initial = viewModel.uiState.first { !it.isLoading && it.newMerchantCount == 1 }
         assertEquals(general, initial.newMerchants.single().recordId)
@@ -171,6 +172,45 @@ class AutomationViewModelsTest {
     @Test fun `destino alterna campos de apunte y producto`() {
         assertEquals(AutomationVisibleFields(entryFields = true, productField = false), automationVisibleFields(NotificationTarget.APUNTE))
         assertEquals(AutomationVisibleFields(entryFields = false, productField = true), automationVisibleFields(NotificationTarget.COMPRA))
+        assertEquals(AutomationVisibleFields(entryFields = true, productField = false), automationVisibleFields(NotificationTarget.TRANSFERENCIA))
+    }
+
+    @Test fun `transferencia propone recibida y al volver recupera el sentido`() {
+        val transfer = NotificationTarget.TRANSFERENCIA
+        val sign = DirectionChoice(NotificationDirection.SEGUN_SIGNO)
+        val proposed = sign.forTarget(transfer)
+        assertEquals(NotificationDirection.INGRESO, proposed.value)
+        assertEquals(sign, proposed.forTarget(NotificationTarget.APUNTE))
+        for (chosen in listOf(NotificationDirection.INGRESO, NotificationDirection.GASTO).map { DirectionChoice(it) }) {
+            assertEquals(chosen, chosen.forTarget(transfer).forTarget(NotificationTarget.APUNTE))
+        }
+    }
+
+    @Test fun `cuenta no valida explica el motivo y al corregir la regla conserva sus valores`() = runTest {
+        authorize()
+        ledger.saveAccount(Account("ahorro", "Ahorro", AccountType.AHORRO, "EUR", 0, false, 1))
+        val seed = ingest("Bizum 10 EUR de Ana", 1_000)
+        val structure = notifications.createStructureFromRecord(
+            seed, "Bizum", 0..4, 16..18, NotificationDirection.INGRESO,
+            ruleValues = NotificationRuleValues(title = "Mi ahorro", transferAccountId = "account"),
+            target = NotificationTarget.TRANSFERENCIA,
+        )
+        val pending = PendingAutomationViewModel(notifications, settingsRule.repository, ledger) {}
+        val state = pending.uiState.first { !it.isLoading && it.transferProblems.isNotEmpty() }
+        assertEquals(mapOf(seed to TransferAccountProblem.SAME), state.transferProblems)
+
+        val viewModel = ConfigureRuleViewModel(seed, notifications, ledger)
+        val initial = viewModel.uiState.first { !it.isLoading && it.values.transferAccountId != null }
+        assertEquals("Mi ahorro", initial.values.title)
+        assertEquals("Cuenta", initial.account?.name)
+        viewModel.setValues(initial.values.copy(transferAccountId = "ahorro"))
+        viewModel.save()
+
+        val transfer = ledger.transfers.awaitValue { it.isNotEmpty() }.single()
+        assertEquals("ahorro" to "account", transfer.fromAccountId to transfer.toAccountId)
+        assertEquals("Mi ahorro", transfer.description)
+        assertEquals(1, notifications.rules(structure.id).first().size)
+        pending.uiState.first { !it.isLoading && it.count == 0 && it.transferProblems.isEmpty() }
     }
 
     @Test fun `compra local permite elegir el producto en cuanto se crea sin iniciar sesion`() = runTest {

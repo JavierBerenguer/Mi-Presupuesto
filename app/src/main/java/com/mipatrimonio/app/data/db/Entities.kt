@@ -263,8 +263,9 @@ data class NotificationStructureEntity(
     foreignKeys = [
         ForeignKey(NotificationStructureEntity::class, ["id"], ["structureId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(CategoryEntity::class, ["id"], ["categoryId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(AccountEntity::class, ["id"], ["transferAccountId"], onDelete = ForeignKey.SET_NULL),
     ],
-    indices = [Index(value = ["structureId", "variableKey"], unique = true), Index("categoryId")],
+    indices = [Index(value = ["structureId", "variableKey"], unique = true), Index("categoryId"), Index("transferAccountId")],
 )
 data class NotificationRuleEntity(
     @PrimaryKey val id: String,
@@ -278,6 +279,7 @@ data class NotificationRuleEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val productId: String? = null,
+    val transferAccountId: String? = null,
 )
 
 @Entity(
@@ -286,8 +288,12 @@ data class NotificationRuleEntity(
         ForeignKey(NotificationStructureEntity::class, ["id"], ["structureId"], onDelete = ForeignKey.SET_NULL),
         ForeignKey(NotificationRuleEntity::class, ["id"], ["ruleId"], onDelete = ForeignKey.SET_NULL),
         ForeignKey(TransactionEntity::class, ["id"], ["transactionId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(TransferEntity::class, ["id"], ["transferId"], onDelete = ForeignKey.SET_NULL),
     ],
-    indices = [Index("status"), Index("packageName"), Index("postedAt"), Index("transactionId"), Index("structureId"), Index("ruleId")],
+    indices = [
+        Index("status"), Index("packageName"), Index("postedAt"), Index("transactionId"),
+        Index("structureId"), Index("ruleId"), Index("transferId"),
+    ],
 )
 data class NotificationRecordEntity(
     @PrimaryKey val id: String,
@@ -303,6 +309,7 @@ data class NotificationRecordEntity(
     val transactionId: String?,
     val createdAt: Long,
     val syncMovementId: String? = null,
+    val transferId: String? = null,
 )
 
 @Entity(

@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_33_34
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_34_35
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,7 +32,7 @@ class Migration33to34Test {
             )
         }
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_33_34).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_33_34, MIGRATION_34_35).allowMainThreadQueries().build()
         try {
             val dao = db.recurringRuleDao()
             val rule = dao.getActive().single()

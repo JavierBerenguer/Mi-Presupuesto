@@ -20,7 +20,7 @@
     <string name="notif_auto_confirm_off">Desactivado</string>
     <string name="notif_auto_confirm_safe">Solo confianza alta o media</string>
     <string name="notif_auto_confirm_all">Todas, incluida confianza baja</string>
-    <string name="notif_auto_confirm_warning">Una notificación no garantiza que la operación sea definitiva. Los apuntes se crean automáticamente y puedes editarlos o borrarlos en Apuntes. Las transferencias nunca se registran automáticamente.</string>
+    <string name="notif_auto_confirm_warning">Una notificación no garantiza que la operación sea definitiva. Los apuntes se crean automáticamente y puedes editarlos o borrarlos en Apuntes. Solo se crean transferencias en las estructuras de tipo Transferencia, con los nombres a los que pongas una cuenta tuya.</string>
     <string name="notif_multi_account">Multicuenta</string>
     <string name="notif_multi_account_explanation">Las notificaciones que contengan el texto clave van a su cuenta; el resto, a la cuenta de la app.</string>
     <string name="notif_add_account_mapping">Añadir cuenta</string>

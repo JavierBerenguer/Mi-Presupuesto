@@ -120,7 +120,9 @@ class EntryFormViewModel(
         val categories: List<Category>,
         val transactions: List<Transaction>,
         val transfers: List<Transfer>,
-    )
+    ) {
+        fun contains(id: String) = transactions.any { it.id == id } || transfers.any { it.id == id }
+    }
 
     private val sourceData: StateFlow<SourceData?> = combine(
         ledger.accounts,
@@ -153,10 +155,11 @@ class EntryFormViewModel(
             } else {
                 null
             }
-            originalTransaction?.let { transaction ->
-                val notificationRepository = notifications
+            notifications?.let { notificationRepository ->
                 runCatching {
-                    notificationRepository?.recordForTransaction(transaction.id)?.let { record ->
+                    val linked = originalTransaction?.let { notificationRepository.recordForTransaction(it.id) }
+                        ?: originalTransfer?.let { notificationRepository.recordForTransfer(it.id) }
+                    linked?.let { record ->
                         val structure = notificationRepository.structures.first().find { it.id == record.structureId }
                         val rule = structure?.let { value -> notificationRepository.rules(value.id).first().find { it.id == record.ruleId } }
                         val usesStructureDefaults = record.status == com.mipatrimonio.app.domain.notifications.NotificationRecordStatus.AUTOMATIZADA &&
@@ -180,6 +183,11 @@ class EntryFormViewModel(
             values.value = initial
             initialValues.value = initial
             initialized.value = true
+            if (entryId != null && data.contains(entryId)) {
+                // Al poner cuenta a su regla, el apunte pasa a ser una transferencia: este formulario ya no edita nada.
+                sourceData.filterNotNull().first { !it.contains(entryId) }
+                savedChannel.send(EntrySavedEvent.CLOSE)
+            }
         }
     }
 
@@ -204,8 +212,7 @@ class EntryFormViewModel(
         EntryFormUiState(
             isLoading = data == null || currentValues == null || !isInitialized,
             isEditing = entryId != null,
-            notFound = isInitialized && entryId != null &&
-                originalTransaction == null && originalTransfer == null,
+            notFound = isInitialized && entryId != null && data != null && !data.contains(entryId),
             accounts = data?.accounts.orEmpty(),
             categories = data?.categories.orEmpty(),
             frequentCategories = if (data == null || currentValues == null) {

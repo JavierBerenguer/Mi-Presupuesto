@@ -25,6 +25,12 @@ import com.mipatrimonio.app.domain.notifications.acceptsProductType
 import com.mipatrimonio.app.domain.notifications.isInvestment
 import com.mipatrimonio.app.domain.notifications.kindFor
 import com.mipatrimonio.app.domain.notifications.ProposalKind
+import com.mipatrimonio.app.domain.notifications.AuthorizationRule
+import com.mipatrimonio.app.domain.notifications.NotificationAccountMapping
+import com.mipatrimonio.app.domain.notifications.TransferAccountProblem
+import com.mipatrimonio.app.domain.notifications.acceptsNotification
+import com.mipatrimonio.app.domain.notifications.selectAccount
+import com.mipatrimonio.app.domain.notifications.transferAccountProblem
 import java.time.Instant
 import java.time.ZoneId
 import java.time.LocalDate
@@ -68,6 +74,7 @@ data class PendingAutomationUiState(
     val newMerchants: List<MerchantUsingStructureDefaults> = emptyList(),
     val alertsEnabled: Boolean = true,
     val errorMessage: String? = null,
+    val transferProblems: Map<String, TransferAccountProblem> = emptyMap(),
 ) {
     val count: Int get() = records.size
     val newMerchantCount: Int get() = newMerchants.size
@@ -76,16 +83,36 @@ data class PendingAutomationUiState(
 class PendingAutomationViewModel(
     private val notifications: NotificationRepository,
     private val settings: SettingsRepository,
+    ledger: LedgerRepository,
     private val cancelAlert: () -> Unit,
 ) : ViewModel() {
     private val error = MutableStateFlow<String?>(null)
     init {
         cancelAlert()
     }
+    private val pending = combine(
+        pendingRecords(notifications), accountSources(notifications, ledger),
+    ) { records, sources ->
+        val problems = mutableMapOf<String, TransferAccountProblem>()
+        val linked = records.filter { it.status == NotificationRecordStatus.PENDIENTE_CUENTA && it.ruleId != null }
+        linked.groupBy { it.structureId }.forEach { (structureId, rows) ->
+            if (structureId != null) {
+                val rules = notifications.rules(structureId).first().associateBy { it.id }
+                for (record in rows) {
+                    val id = rules[record.ruleId]?.transferAccountId ?: continue
+                    // Si falla la propia cuenta de la notificación, el aviso es el de siempre.
+                    val own = sources.selected(record)?.takeIf { it.acceptsNotification(record.currency) } ?: continue
+                    transferAccountProblem(sources.accounts.find { it.id == id }, own.id, record.currency)
+                        ?.let { problems[record.id] = it }
+                }
+            }
+        }
+        records to problems
+    }
     val uiState: StateFlow<PendingAutomationUiState> = combine(
-        pendingRecords(notifications), notifications.merchantsUsingStructureDefaults, settings.settings, error,
+        pending, notifications.merchantsUsingStructureDefaults, settings.settings, error,
         notifications.structures,
-    ) { records, merchants, currentSettings, message, structures ->
+    ) { (records, problems), merchants, currentSettings, message, structures ->
         PendingAutomationUiState(
             false,
             records.sortedByDescending(NotificationRecord::postedAt),
@@ -93,10 +120,13 @@ class PendingAutomationViewModel(
             merchants,
             currentSettings.pendingAutomationAlertsEnabled,
             message,
+            problems,
         )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PendingAutomationUiState())
 
+    /** Al entrar o volver a la pantalla: puede haberse corregido la cuenta que dejaba algo pendiente. */
+    fun reprocess() = runOperation { notifications.reprocessPending() }
     fun discard(id: String) = runOperation { notifications.discardRecord(id) }
     fun alwaysUseStructureDefaults(recordId: String) = runOperation {
         notifications.createRuleForRecord(recordId, NotificationRuleValues())
@@ -139,9 +169,38 @@ internal fun chosenAmountRange(amounts: List<IntRange>, amountStart: Int?): IntR
 enum class PurchaseAvailability { AVAILABLE, NO_SESSION, NO_PRODUCTS, PRODUCT_REQUIRED }
 data class AutomationVisibleFields(val entryFields: Boolean, val productField: Boolean)
 
+/** [proposed]: el sentido lo ha puesto la app al elegir Transferencia, porque el banco no escribe «+»; al salir, se deshace. */
+data class DirectionChoice(val value: NotificationDirection, val proposed: Boolean = false) {
+    fun forTarget(target: NotificationTarget): DirectionChoice = when {
+        target == NotificationTarget.TRANSFERENCIA && value == NotificationDirection.SEGUN_SIGNO && !proposed ->
+            DirectionChoice(NotificationDirection.INGRESO, proposed = true)
+        target != NotificationTarget.TRANSFERENCIA && proposed -> DirectionChoice(NotificationDirection.SEGUN_SIGNO)
+        else -> this
+    }
+}
+
+private data class AccountSources(
+    val accounts: List<Account>,
+    val authorizations: List<AuthorizationRule>,
+    val mappings: List<NotificationAccountMapping>,
+) {
+    fun authorization(record: NotificationRecord?) = authorizations.find { it.packageName == record?.packageName }
+
+    fun selected(record: NotificationRecord?): Account? {
+        val auth = authorization(record) ?: return null
+        val selection = selectAccount(record?.text.orEmpty(), auth.accountId, auth.multiAccount,
+            mappings.filter { it.packageName == auth.packageName })
+        return accounts.find { it.id == selection.accountId }
+    }
+}
+
+private fun accountSources(repository: NotificationRepository, ledger: LedgerRepository) = combine(
+    ledger.accounts, repository.authorizationRules, repository.accountMappings,
+) { accounts, authorizations, mappings -> AccountSources(accounts, authorizations, mappings) }
+
 internal fun automationVisibleFields(target: NotificationTarget): AutomationVisibleFields =
     AutomationVisibleFields(
-        entryFields = target == NotificationTarget.APUNTE,
+        entryFields = !target.isInvestment,
         productField = target.isInvestment,
     )
 
@@ -152,7 +211,7 @@ internal fun purchaseAvailability(
     productId: String?,
     reinvestsDividend: Boolean = false,
 ): PurchaseAvailability = when {
-    target == NotificationTarget.APUNTE -> PurchaseAvailability.AVAILABLE
+    !target.isInvestment -> PurchaseAvailability.AVAILABLE
     !hasSession -> PurchaseAvailability.NO_SESSION
     selectableInvestmentProducts(products, target, reinvestsDividend).isEmpty() -> PurchaseAvailability.NO_PRODUCTS
     productId == null || selectableInvestmentProducts(products, target, reinvestsDividend).none { it.id == productId } -> PurchaseAvailability.PRODUCT_REQUIRED
@@ -174,7 +233,7 @@ data class TeachEditor(
     /** Inicio del importe elegido cuando la notificación trae varios; nulo = el primero. */
     val amountStart: Int? = null,
     val name: String = "",
-    val direction: NotificationDirection = NotificationDirection.SEGUN_SIGNO,
+    val direction: DirectionChoice = DirectionChoice(NotificationDirection.SEGUN_SIGNO),
     val defaults: NotificationDefaults = NotificationDefaults(),
     val ruleValues: NotificationRuleValues = NotificationRuleValues(),
     val target: NotificationTarget = NotificationTarget.APUNTE,
@@ -198,6 +257,8 @@ data class TeachStructureUiState(
     val savedAdditionalCount: Int? = null,
     val products: List<SyncProductoEntity> = emptyList(),
     val hasSyncSession: Boolean = false,
+    val accounts: List<Account> = emptyList(),
+    val multiAccount: Boolean = false,
 ) {
     val amountRange: IntRange? get() = chosenAmountRange(amounts, editor.amountStart)
     val hasSeveralAmounts: Boolean get() = amounts.size > 1
@@ -207,7 +268,7 @@ data class TeachStructureUiState(
         editor.target, hasSyncSession, products, editor.ruleValues.productId ?: editor.defaults.defaultProductId,
         editor.reinvestsDividend,
     )
-    private val hasRequiredProduct: Boolean get() = editor.target == NotificationTarget.APUNTE ||
+    private val hasRequiredProduct: Boolean get() = !editor.target.isInvestment ||
         selectableInvestmentProducts(products, editor.target, editor.reinvestsDividend)
             .any { it.id == (editor.ruleValues.productId ?: editor.defaults.defaultProductId) }
     val canSave: Boolean get() = !isLoading && validationError == null && preview != null &&
@@ -228,16 +289,15 @@ class TeachStructureViewModel(
     private val hasSyncSession = MutableStateFlow(false)
 
     private data class Sources(
-        val record: NotificationRecord?, val accounts: List<Account>, val categories: List<Category>,
-        val structures: List<NotificationStructure>, val linkedAccountId: String?,
+        val record: NotificationRecord?, val accounts: AccountSources, val categories: List<Category>,
+        val structures: List<NotificationStructure>,
     )
 
     private val sources = combine(
-        editableRecords(notifications), ledger.accounts, ledger.categories, notifications.structures,
-        notifications.authorizationRules,
-    ) { records, accounts, categories, structures, authorizations ->
+        editableRecords(notifications), accountSources(notifications, ledger), ledger.categories, notifications.structures,
+    ) { records, accounts, categories, structures ->
         val record = records.find { it.id == recordId }
-        Sources(record, accounts, categories, structures, authorizations.find { it.packageName == record?.packageName }?.accountId)
+        Sources(record, accounts, categories, structures)
     }
     private val sourcesWithProducts = combine(sources, sync?.productos ?: flowOf(emptyList())) { source, products ->
         source to selectableInvestmentProducts(products, NotificationTarget.DIVIDENDO)
@@ -261,7 +321,9 @@ class TeachStructureViewModel(
             amounts = source.record?.text?.let { text -> NotificationAmountRecognizer.findAll(text).map { it.range } }.orEmpty(),
             editor = edit,
             preview = currentPreview,
-            account = source.accounts.find { it.id == source.linkedAccountId },
+            account = source.accounts.selected(source.record),
+            accounts = source.accounts.accounts,
+            multiAccount = source.accounts.authorization(source.record)?.multiAccount == true,
             categories = source.categories,
             suggestedNames = source.structures.map(NotificationStructure::name).distinct().sorted(),
             validationError = validateSelection(key, variable, edit.name),
@@ -298,10 +360,13 @@ class TeachStructureViewModel(
         preview.value = null
     }
     fun setName(value: String) { editor.update { it.copy(name = value) }; refreshPreview(editor.value) }
-    fun setDirection(value: NotificationDirection) { editor.update { it.copy(direction = value) }; refreshPreview(editor.value) }
+    fun setDirection(value: NotificationDirection) { editor.update { it.copy(direction = DirectionChoice(value)) }; refreshPreview(editor.value) }
     fun setDefaults(value: NotificationDefaults) { editor.update { it.copy(defaults = value) }; refreshPreview(editor.value) }
     fun setRuleValues(value: NotificationRuleValues) { editor.update { it.copy(ruleValues = value) }; refreshPreview(editor.value) }
-    fun setTarget(value: NotificationTarget) { editor.update { it.copy(target = value) }; refreshPreview(editor.value) }
+    fun setTarget(value: NotificationTarget) {
+        editor.update { if (it.target == value) it else it.copy(target = value, direction = it.direction.forTarget(value)) }
+        refreshPreview(editor.value)
+    }
     fun setGeneratesRoundUp(value: Boolean) { editor.update { it.copy(generatesRoundUp = value) } }
     fun setIsRoundUpInvestment(value: Boolean) { editor.update { it.copy(isRoundUpInvestment = value) } }
     fun setReinvestsDividend(value: Boolean) { editor.update { it.copy(reinvestsDividend = value) } }
@@ -314,7 +379,7 @@ class TeachStructureViewModel(
         viewModelScope.launch {
             val result = runCatching {
                 val before = notifications.records(NotificationRecordStatus.AUTOMATIZADA).first().size
-                notifications.createStructureFromRecord(recordId, state.editor.name, key, variable, state.editor.direction,
+                notifications.createStructureFromRecord(recordId, state.editor.name, key, variable, state.editor.direction.value,
                     state.editor.defaults, state.editor.ruleValues, state.editor.target,
                     state.editor.generatesRoundUp, state.editor.isRoundUpInvestment,
                     state.editor.reinvestsDividend, state.amountRange)
@@ -333,7 +398,7 @@ class TeachStructureViewModel(
         if (validateSelection(key, variable, edit.name) != null) { preview.value = null; return }
         viewModelScope.launch {
             val amount = chosenAmountRange(state.amounts, edit.amountStart)
-            runCatching { notifications.previewFromRecord(recordId, key, variable, edit.direction, edit.defaults, edit.ruleValues, edit.target, amount) }
+            runCatching { notifications.previewFromRecord(recordId, key, variable, edit.direction.value, edit.defaults, edit.ruleValues, edit.target, amount) }
                 .onSuccess { preview.value = it; error.value = null }
                 .onFailure { preview.value = null; error.value = it.message }
         }
@@ -360,7 +425,11 @@ data class ConfigureRuleUiState(
     val savedAdditionalCount: Int? = null,
     val products: List<SyncProductoEntity> = emptyList(),
     val hasSyncSession: Boolean = false,
+    val accounts: List<Account> = emptyList(),
 ) {
+    /** Se ha guardado la cuenta, pero el apunte de partida se editó o no encaja y sigue siendo un apunte. */
+    val entryNotConverted: Boolean get() = savedAdditionalCount != null && record?.transactionId != null &&
+        structure?.target == NotificationTarget.TRANSFERENCIA && values.transferAccountId != null
     val purchaseAvailability: PurchaseAvailability get() = purchaseAvailability(
         structure?.target ?: NotificationTarget.APUNTE,
         hasSyncSession,
@@ -383,22 +452,24 @@ class ConfigureRuleViewModel(
     ledger: LedgerRepository,
     private val sync: SyncRepository? = null,
 ) : ViewModel() {
-    private val values = MutableStateFlow(NotificationRuleValues())
+    private val values = MutableStateFlow<NotificationRuleValues?>(null)
     private val error = MutableStateFlow<String?>(null)
     private val savedCount = MutableStateFlow<Int?>(null)
     private val hasSyncSession = MutableStateFlow(false)
     private data class Sources(
         val records: List<NotificationRecord>,
         val structures: List<NotificationStructure>,
-        val authorizations: List<com.mipatrimonio.app.domain.notifications.AuthorizationRule>,
-        val accounts: List<Account>,
+        val accounts: AccountSources,
         val categories: List<Category>,
+        val initialValues: NotificationRuleValues,
     )
     private val sources = combine(
-        editableRecords(notifications), notifications.structures, notifications.authorizationRules,
-        ledger.accounts, ledger.categories,
-    ) { records, structures, authorizations, accounts, categories ->
-        Sources(records, structures, authorizations, accounts, categories)
+        editableRecords(notifications), notifications.structures, accountSources(notifications, ledger), ledger.categories,
+    ) { records, structures, accounts, categories ->
+        val record = records.find { it.id == recordId }
+        val rule = record?.structureId?.takeIf { record.ruleId != null && record.status == NotificationRecordStatus.PENDIENTE_CUENTA }
+            ?.let { notifications.rules(it).first().find { rule -> rule.id == record.ruleId } }
+        Sources(records, structures, accounts, categories, rule?.editableValues() ?: NotificationRuleValues())
     }
     private val sourcesWithProducts = combine(sources, sync?.productos ?: flowOf(emptyList())) { source, products ->
         source to products
@@ -409,7 +480,8 @@ class ConfigureRuleViewModel(
     private val valuesWithSession = combine(values, hasSyncSession) { current, session -> current to session }
     val uiState: StateFlow<ConfigureRuleUiState> = combine(
         sourcesWithProducts, valuesWithSession, error, savedCount,
-    ) { (source, rawProducts), (current, session), message, count ->
+    ) { (source, rawProducts), (edited, session), message, count ->
+        val current = edited ?: source.initialValues
         val products = selectableInvestmentProducts(rawProducts, NotificationTarget.DIVIDENDO)
         val record = source.records.find { it.id == recordId }
         val structure = source.structures.find { it.id == record?.structureId }
@@ -426,9 +498,8 @@ class ConfigureRuleViewModel(
             current.categoryId ?: structure.defaultCategoryId,
             structure.target, current.productId ?: structure.defaultProductId,
         ) else null
-        val accountId = source.authorizations.find { it.packageName == record?.packageName }?.accountId
-        ConfigureRuleUiState(record == null, record, structure, current, result, source.accounts.find { it.id == accountId },
-            source.categories, message, count, products, session)
+        ConfigureRuleUiState(record == null, record, structure, current, result, source.accounts.selected(record),
+            source.categories, message, count, products, session, source.accounts.accounts)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConfigureRuleUiState())
 
     fun setValues(value: NotificationRuleValues) { values.value = value }
@@ -436,13 +507,16 @@ class ConfigureRuleViewModel(
         viewModelScope.launch {
             runCatching {
                 val before = notifications.records(NotificationRecordStatus.AUTOMATIZADA).first().size
-                notifications.createRuleForRecord(recordId, values.value)
+                notifications.createRuleForRecord(recordId, values.value ?: uiState.value.values)
                 val after = notifications.records(NotificationRecordStatus.AUTOMATIZADA).first().size
                 (after - before - 1).coerceAtLeast(0)
             }.onSuccess { savedCount.value = it; error.value = null }.onFailure { error.value = it.message }
         }
     }
 }
+
+internal fun NotificationRule.editableValues() =
+    NotificationRuleValues(title, detail, categoryId, productId, transferAccountId)
 
 data class StructureGroup(val packageName: String, val structures: List<ManagedStructure>)
 data class ManagedStructure(val structure: NotificationStructure, val rules: List<NotificationRule>)
@@ -452,6 +526,7 @@ data class StructuresUiState(
     val categories: List<Category> = emptyList(),
     val errorMessage: String? = null,
     val products: List<SyncProductoEntity> = emptyList(),
+    val accounts: List<Account> = emptyList(),
 )
 
 class StructuresViewModel(
@@ -467,10 +542,10 @@ class StructuresViewModel(
         }
     }
     val uiState: StateFlow<StructuresUiState> = combine(
-        managed, ledger.categories, sync?.productos ?: flowOf(emptyList()), error,
-    ) { values, categories, products, message ->
+        managed, ledger.categories, sync?.productos ?: flowOf(emptyList()), error, ledger.accounts,
+    ) { values, categories, products, message, accounts ->
         StructuresUiState(false, values.groupBy { it.structure.packageName }.map { StructureGroup(it.key, it.value) },
-            categories, message, selectableInvestmentProducts(products, NotificationTarget.DIVIDENDO))
+            categories, message, selectableInvestmentProducts(products, NotificationTarget.DIVIDENDO), accounts)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StructuresUiState())
 
     fun saveStructure(value: NotificationStructure) = operate { notifications.saveStructure(value) }
