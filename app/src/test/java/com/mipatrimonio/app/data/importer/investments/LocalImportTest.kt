@@ -96,6 +96,22 @@ class LocalImportTest {
         assertEquals(listOf(1, 1), listOf(twice["completados"], twice["añadidos"]))
     }
 
+    /** El extracto calcula las unidades con el precio de ese día, que puede publicarse o corregirse después. */
+    @Test fun unaCompraDelMovilNoSeDuplicaSiCambianLasUnidadesCalculadas() = runTest {
+        val csv = "fecha;isin;movimiento;unidades;importe\n10/03/25;ABC;compra;2;100"
+        preview(csv); confirm()
+        val bought = dao.movimientosOf(LOCAL_PROFILE).single().copy(origen = "notificacion", unidades = "2.01")
+        dao.upsertMovimiento(bought)
+        assertEquals(1, preview(csv).previa["repetidos"])
+        assertEquals(1, preview(csv.replace(";2;", ";3;")).previa["añadidos"])
+        // Dos compras parecidas y solo una anotada: la otra es nueva.
+        val twice = preview("$csv\n10/03/25;ABC;compra;2.02;100").previa
+        assertEquals(listOf(1, 1), listOf(twice["repetidos"], twice["añadidos"]))
+        // De una compra importada no se supone nada.
+        dao.upsertMovimiento(bought.copy(origen = "importado"))
+        assertEquals(1, preview(csv).previa["añadidos"])
+    }
+
     @Test fun reimportarUnSaldoConservaLoAportado() = runTest {
         val csv = "fecha;nombre;tipo producto;movimiento;importe\n11/03/25;Ahorro;cuenta;saldo;20"
         preview(csv); confirm()

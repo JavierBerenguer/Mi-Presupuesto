@@ -21,11 +21,12 @@ internal suspend fun PlanImportacion.aplicar(respuestas: Map<String, Registro>):
     }
     val sustituidos = inicio.movimientos.size - movimientos.size
     val firmas = movimientos.mapTo(mutableSetOf()) { it.firma() }
+    val anotadas = movimientos.filter { it["tipo"] == "compra" }.mapTo(mutableSetOf()) { it["id"] }
     val fechas = fondos.associateWith { it.fechas(respuestas[it.ref]) }
     val apartar = fechas.filterValues { it != null }.keys.map { it.pid }.toSet()
     for (m in pendientes.sortedWith(ordenImportacion)) {
         if (m["_traspaso"] == true && m["producto"] in apartar) continue
-        val estado = if (m.firma() in firmas) "repetido" else if (completar(m)) "completado" else try {
+        val estado = emparejar(m, anotadas) ?: if (m.firma() in firmas) "repetido" else try {
             val guardado = guardar(m)
             if (m["tipo"] == "traspaso") firmas += guardado.firma()
             "nuevo"
@@ -64,14 +65,31 @@ internal suspend fun PlanImportacion.aplicar(respuestas: Map<String, Registro>):
     return ResultadoImportacion(cartera, informe)
 }
 
-/** Una compra que se anotó sin unidades (un aviso del banco) es la misma aunque el archivo las traiga: las recibe. */
-private fun PlanImportacion.completar(m: Registro): Boolean {
-    if (m["tipo"] != "compra" || m.num("unidades").signum() <= 0) return false
-    val buscada = (m + ("unidades" to null)).firma()
-    val i = movimientos.indexOfFirst { it.firma() == buscada }
-    if (i < 0) return false
-    movimientos[i] += ("unidades" to m.num("unidades").red(8))
-    return true
+/** Las del móvil: el archivo puede calcular sus unidades con otro precio al volver a importarlo. */
+private val anotadasAMano = setOf("movil", "notificacion")
+private val margenUnidades = BigDecimal("0.02")
+
+/**
+ * Una compra que ya estaba anotada es la misma aunque sus unidades no coincidan: si no las tenía (un aviso del banco),
+ * recibe las del archivo. Cada una de [anotadas] se empareja una sola vez.
+ */
+private fun PlanImportacion.emparejar(m: Registro, anotadas: MutableSet<Any?>): String? {
+    if (m["tipo"] != "compra") return null
+    val sinUnidades = m + ("unidades" to null)
+    val iguales = movimientos.indices.filter {
+        movimientos[it]["id"] in anotadas && (movimientos[it] + ("unidades" to null)).firma() == sinUnidades.firma()
+    }
+    val unidades = m.num("unidades")
+    fun distancia(i: Int) = (movimientos[i].num("unidades") - unidades).abs()
+    val i = iguales.filter { i ->
+        val guardadas = movimientos[i].num("unidades")
+        guardadas.signum() == 0 || movimientos[i].firma() == m.firma() ||
+            movimientos[i]["origen"] in anotadasAMano && distancia(i) <= guardadas * margenUnidades
+    }.minByOrNull(::distancia) ?: return null
+    anotadas -= movimientos[i]["id"]
+    if (movimientos[i].num("unidades").signum() != 0 || unidades.signum() <= 0) return "repetido"
+    movimientos[i] += ("unidades" to unidades.red(8))
+    return "completado"
 }
 
 internal fun Registro.fila() = listOf("fila", "fecha", "producto", "tipo", "unidades", "importe", "marcas")

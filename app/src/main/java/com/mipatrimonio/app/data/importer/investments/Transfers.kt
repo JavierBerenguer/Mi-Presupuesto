@@ -22,6 +22,9 @@ internal fun PlanImportacion.traspasar(
     if (extracto.isEmpty()) {
         val vivos = lotesVivos(origen, fecha)
         val total = vivos.sumOf { it.second }
+        require(total.signum() > 0 || movimientos.none { it["producto"] == origen && it["tipo"] == "compra" && it.num("unidades").signum() == 0 }) {
+            "«$nombre» tiene compras sin unidades: complétalas antes en su ficha."
+        }
         require(total.signum() > 0) { "En Mi Patrimonio, «$nombre» no tenía nada el ${fecha.diaMes()}. Si ya lo has reimportado o borrado, elige «No está en la app»." }
         var falta = coste
         for ((u, c) in vivos) {
