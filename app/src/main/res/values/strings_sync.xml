@@ -24,9 +24,14 @@
     <string name="sync_upload_title">¿Subir las inversiones del móvil?</string>
     <string name="sync_upload_body">Las inversiones pasarán a tu cuenta y dejarás de verlas al cerrar sesión. Si ya tienes objetivos en la cuenta, conservarás esos objetivos en lugar de los del móvil.</string>
     <string name="sync_upload_account_changed">Tu cuenta ya tiene productos. No se ha subido nada. Las inversiones del móvil siguen guardadas aquí.</string>
-    <string name="sync_upload_reference">Hay identificadores repetidos o falta una cuenta o un producto vinculado. Se ha detenido la sincronización para conservar las inversiones del móvil.</string>
-    <string name="sync_upload_pending">La subida de inversiones sigue pendiente. Los datos están guardados en este móvil. Pulsa «Sincronizar ahora» para reintentar la subida antes de cerrar sesión.</string>
-    <string name="sync_upload_sign_in">Este móvil tiene inversiones pendientes de subir. Inicia sesión con la misma cuenta para terminar la subida.</string>
+    <string name="sync_upload_reference">Falta una cuenta o un producto vinculado. Tus inversiones siguen guardadas en este móvil.</string>
+    <string name="sync_upload_accounts">Aún quedan cuentas o saldos por sincronizar. Sincroniza antes de volver a subir las inversiones.</string>
+    <string name="sync_upload_pending">No se ha podido terminar la subida. Tus inversiones siguen guardadas en este móvil; vuelve a pulsar «Subir a la cuenta».</string>
+    <string name="sync_local_partial">Parte de las inversiones de este móvil ya está en tu cuenta. Termina de subirlas para verlas, o cierra sesión para seguir solo con las del móvil.</string>
+    <plurals name="sync_local_collisions">
+        <item quantity="one">%1$d operación de tu cuenta coincide con otra guardada en este móvil y no se muestra. Para verla, cierra sesión y vacía las inversiones del móvil.</item>
+        <item quantity="other">%1$d operaciones de tu cuenta coinciden con otras guardadas en este móvil y no se muestran. Para verlas, cierra sesión y vacía las inversiones del móvil.</item>
+    </plurals>
     <string name="sync_sign_out">Cerrar sesión</string>
     <string name="sync_sign_out_confirm_title">¿Cerrar la sesión?</string>
     <string name="sync_sign_out_confirm_body">Se borrarán los datos sincronizados de este dispositivo. Tus datos en la nube no se eliminarán.</string>

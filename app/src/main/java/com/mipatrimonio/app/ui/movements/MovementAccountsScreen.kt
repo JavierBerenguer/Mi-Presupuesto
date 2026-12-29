@@ -83,7 +83,7 @@ class MovementAccountsViewModel(
         ledger.transactions,
         ledger.transfers,
     ) { accounts, transactions, transfers -> LedgerData(accounts, transactions, transfers) }
-    private val remoteMovements = sync?.movimientos ?: flowOf(emptyList())
+    private val remoteMovements = sync?.accountMovements ?: flowOf(emptyList())
 
     val uiState: StateFlow<MovementAccountsUiState> = combine(
         ledgerData,

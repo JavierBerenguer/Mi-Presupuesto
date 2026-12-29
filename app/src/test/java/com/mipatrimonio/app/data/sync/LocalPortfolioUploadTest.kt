@@ -3,20 +3,24 @@ package com.mipatrimonio.app.data.sync
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncHistoricoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
+import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.Base64
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -51,8 +55,12 @@ class LocalPortfolioUploadTest {
             .put("key", Base64.getEncoder().encodeToString(cipher.key)).toString())
     }
 
+    private var transport = SyncTransport { server.handle(it) }
+
     private fun repository(database: AppDatabase, store: SettingsStoreRule, storage: FakeVault): SyncRepository =
-        SyncRepository(database, store.repository, LedgerRepository(database), { _, _ -> server.client(storage) },
+        SyncRepository(database, store.repository, LedgerRepository(database), { _, _ ->
+            server.client(storage) { transport.execute(it) }
+        },
             clock = { 1767355200000L }, today = { day })
 
     @Before fun setup() {
@@ -121,12 +129,16 @@ class LocalPortfolioUploadTest {
         assertEquals("p:$id", dao.historico().single().clave)
     }
 
-    @Test fun vuelveAComprobarLaCuentaAntesDeMoverNada() = runBlocking {
+    @Test fun productoNuevoEntreLaSincronizacionYElEnvio() = runBlocking {
         profile()
         val id = sync.localInvestments.saveProduct(product = fund)
         connect()
         assertTrue(requireNotNull(sync.localPortfolioOffer.first()).canUpload)
-        cloudProduct()
+        transport = SyncTransport { request ->
+            server.handle(request).also {
+                if (request.pathAndQuery.startsWith("/rest/v1/ajustes_cartera?")) cloudProduct()
+            }
+        }
         assertFalse(sync.uploadLocalPortfolio())
         assertEquals(LOCAL_PROFILE, dao.producto(id)?.perfilId)
         assertTrue(server.writes.isEmpty())
@@ -139,7 +151,6 @@ class LocalPortfolioUploadTest {
         sync.localInvestments.goals.saveMilestones(listOf(12300L))
         connect()
         assertTrue(sync.uploadLocalPortfolio())
-        assertFalse("POST ajustes_cartera" in server.events)
         assertEquals(200, read("ajustes_cartera", "p").getJSONObject("datos").getJSONArray("hitos").getInt(0))
     }
 
@@ -154,42 +165,46 @@ class LocalPortfolioUploadTest {
         assertTrue(server.writes.isEmpty())
     }
 
-    @Test fun unaClaveRepetidaAlDescargarNoSobrescribeElProductoDelMovil() = runBlocking {
+    @Test fun dividendoRepetidoNoDetieneCuentasNiApuntes() = runBlocking {
         profile()
-        val id = sync.localInvestments.saveProduct(product = fund)
-        val original = dao.producto(id)
-        seed("productos", """{"id":"$id","perfil_id":"p","nombre":"Web","tipo":"fondo"}""")
-        assertTrue(runCatching { connect() }.isFailure)
-        assertNull(sync.localPortfolioOffer.first())
-        assertEquals(original, dao.producto(id))
-        assertTrue(server.writes.isEmpty())
-    }
-
-    @Test fun destinoAusenteRevierteProductosMovimientosYCola() = runBlocking {
-        profile()
+        cloudProduct()
         val id = sync.localInvestments.saveProduct(product = fund)
         val op = sync.crearCompra(id, day, 100, BigDecimal.ONE)
-        dao.upsertMovimiento(requireNotNull(dao.movimiento(op)).copy(tipo = "traspaso", destinoId = "ausente"))
+        dao.upsertMovimiento(requireNotNull(dao.movimiento(op)).copy(tipo = "dividendo", unidades = "0"))
+        seed("movimientos", """{"id":"$op","perfil_id":"p","producto_id":"web","tipo":"dividendo",
+            "fecha":"$day","unidades":0,"importe":2,"origen":"importacion"}""")
+        seed("cuentas_app", """{"id":"$account","perfil_id":"p","nombre":"Banco"}""")
+        val entry = "22222222-2222-2222-2222-222222222222"
+        seed("apuntes", """{"id":"$entry","tipo":"GASTO","importe":5,"moneda":"EUR","fecha":"$day",
+            "cuenta_id":"$account","descripcion":"Pan","origen":"MANUAL","editado_en":"2026-01-02T00:00:00Z"}""")
+        settings.repository.setSyncLedgerEnabled(true)
         connect()
-        assertTrue(runCatching { sync.uploadLocalPortfolio() }.isFailure)
-        assertEquals(LOCAL_PROFILE, dao.producto(id)?.perfilId)
+        assertEquals(1, sync.localPortfolioOffer.first()?.collisions)
+        assertNull(dao.cursor("movimientos"))
         assertEquals(LOCAL_PROFILE, dao.movimiento(op)?.perfilId)
-        assertTrue(sync.outbox.first().isEmpty())
-        assertTrue(server.writes.isEmpty())
+        assertEquals("Banco", db.accountDao().getById(account)?.name)
+        assertEquals(500L, db.transactionDao().getById(entry)?.amountMinor)
         sync.signOut()
-        assertEquals(id, sync.productos.first().single().id)
+        sync.localInvestments.clear(sync.localInvestments.clearEffect())
+        server.events.clear()
+        connect()
+        assertEquals(1, server.events.count { it == "GET productos" })
+        assertEquals(200L, sync.movimientos.first().single().importeMinor)
     }
 
-    @Test fun cuentaAusenteNoDejaUnaColaImposibleDeEnviar() = runBlocking {
-        profile()
+    @Test fun referenciasAusentesImpidenInclusoCrearElPerfil() = runBlocking {
         val id = sync.localInvestments.saveProduct(product = fund)
         val op = sync.crearCompra(id, day, 100, BigDecimal.ONE)
-        dao.upsertMovimiento(requireNotNull(dao.movimiento(op)).copy(cuentaId = account))
+        val row = requireNotNull(dao.movimiento(op))
         connect()
-        assertTrue(runCatching { sync.uploadLocalPortfolio() }.exceptionOrNull() is PortfolioReferenceException)
-        assertEquals(LOCAL_PROFILE, dao.producto(id)?.perfilId)
-        assertNull(dao.cursor(PORTFOLIO_UPLOAD_CURSOR))
-        assertTrue(sync.outbox.first().isEmpty())
+        for (invalid in listOf(row.copy(tipo = "traspaso"), row.copy(tipo = "traspaso", destinoId = "ausente"),
+            row.copy(cuentaId = account), row.copy(productoId = "ausente"))) {
+            dao.upsertMovimiento(invalid)
+            assertTrue(runCatching { sync.uploadLocalPortfolio() }.exceptionOrNull() is PortfolioReferenceException)
+            assertEquals(invalid, dao.movimiento(op))
+            assertTrue(sync.outbox.first().isEmpty())
+            assertTrue(server.writes.isEmpty())
+        }
     }
 
     @Test fun subidaConPerfil() { profile(); roundTrip() }
@@ -221,10 +236,18 @@ class LocalPortfolioUploadTest {
         dao.upsertMovimiento(base.copy(id = "adjust", fecha = day.minusDays(1).toEpochDay(), tipo = "ajuste", total = "true"))
         val valuation = local.saveValuation(null, id, day, 12000, 8000)
         local.goals.saveMilestones(listOf(12300L))
+        val ledger = LedgerRepository(db)
+        val accounts = ledger.accounts.first()
+        val before = BalanceCalculator.balance(accounts.single(), emptyList(), emptyList(), day,
+            mapLiquidityMovements(sync.accountMovements.first(), accounts).entries, ledger.accountBalances.first())
+        assertEquals(40000L, before)
+        fun published() = MoneyMath.toMinor(read("cuentas_app", account).getString("saldo").toBigDecimal(), "EUR")
         connect()
         assertEquals(2, requireNotNull(sync.localPortfolioOffer.first()).count)
         assertTrue(server.rows("productos").isEmpty())
+        if (server.rows("perfiles").isNotEmpty()) assertEquals(before, published())
         assertTrue(sync.uploadLocalPortfolio())
+        assertEquals(before, published())
         assertTrue(sync.outbox.first().isEmpty())
         val profile = server.rows("perfiles").keys.single()
         assertEquals("Principal", read("perfiles", profile).getString("nombre"))
@@ -276,54 +299,152 @@ class LocalPortfolioUploadTest {
     @Test fun reinicioTrasCadaEnvioCifrado() { encrypted(); restarts() }
 
     private fun restarts() = runBlocking {
-        saveAccount()
-        val id = sync.localInvestments.saveProduct(product = fund)
-        val buy = sync.crearCompra(id, day, 100, BigDecimal.ONE, cuentaId = account)
-        val valuation = sync.localInvestments.saveValuation(null, id, day, 130, 100)
-        sync.localInvestments.goals.saveMilestones(listOf(12300L))
+        val local = sync.localInvestments
+        val id = local.saveProduct(product = fund)
+        val buy = sync.crearCompra(id, day.minusDays(1), 100, BigDecimal.ONE)
+        val row = requireNotNull(dao.movimiento(buy))
+        repeat(200) { dao.upsertMovimiento(row.copy(id = "op-$it", fecha = day.toEpochDay())) }
+        val valuation = local.saveValuation(null, id, day, 130, 100)
+        dao.upsertPrecios(listOf(SyncPrecioEntity(id, day.toString(), "1", "Fondos", "2026-01-02T00:00:00Z")))
+        local.goals.saveMilestones(listOf(12300L))
+        val backup = BackupRepository(db, settings.repository, "test", clock = { 1L })
+        val original = backup.export()
         connect()
-        val tables = listOf("perfiles", "cuentas_app", "saldos_cuenta", "productos", "movimientos", "valoraciones", "ajustes_cartera")
-        for (table in tables) {
-            server.disconnectOnTable = table
-            val error = runCatching {
-                if (dao.hasInvestments(LOCAL_PROFILE)) sync.uploadLocalPortfolio() else sync.synchronize()
-            }.exceptionOrNull()
-            assertTrue("$table: $error", error == null || error is SyncConnectionException || error is LocalUploadPendingException)
-            assertNull(table, server.disconnectOnTable)
-            if (table in listOf("perfiles", "cuentas_app", "saldos_cuenta")) {
-                assertTrue(dao.hasInvestments(LOCAL_PROFILE))
-            } else {
-                assertTrue(dao.outboxFor(table).isNotEmpty())
-                assertTrue(runCatching { sync.signOut() }.exceptionOrNull() is LocalUploadPendingException)
+        val batches = listOf("perfiles", "productos", "movimientos", "movimientos", "valoraciones", "ajustes_cartera")
+        for (index in batches.indices) {
+            var movementBatch = 0
+            transport = SyncTransport { request ->
+                val response = server.handle(request)
+                if (request.method == "POST" && request.pathAndQuery.startsWith("/rest/v1/${batches[index]}?")) {
+                    if (index != 3 || ++movementBatch == 2) throw SyncConnectionException("Respuesta perdida")
+                }
+                response
             }
+            val error = runCatching { sync.uploadLocalPortfolio() }.exceptionOrNull()
+            assertTrue("Lote $index: $error", error is SyncConnectionException)
+            assertEquals(original, backup.export().copy(settings = original.settings))
+            assertTrue(sync.outbox.first().isEmpty())
+            if (index == 2) {
+                assertEquals(200, server.rows("movimientos").size)
+                seed("movimientos", read("movimientos", buy).put("nota", "Edición web")
+                    .put("editado_en", "2026-01-02T13:00:00Z").toString())
+            }
+            sync.signOut()
             settings.reopen()
+            vault = device()
             sync = repository(db, settings, vault)
+            connect()
+            if (index > 0) assertTrue(requireNotNull(sync.localPortfolioOffer.first()).partial)
         }
+        server.writes.clear()
+        transport = SyncTransport { request ->
+            if (request.method == "GET" && server.writes.isNotEmpty()) throw SyncConnectionException("Sin recepción")
+            server.handle(request)
+        }
+        assertTrue(sync.uploadLocalPortfolio())
+        assertFalse(dao.hasInvestments(LOCAL_PROFILE))
+        transport = SyncTransport { server.handle(it) }
         sync.synchronize()
-        assertTrue(sync.outbox.first().isEmpty())
-        val profile = server.rows("perfiles").keys.single()
-        assertEquals(account, server.rows("cuentas_app").keys.single())
-        assertEquals("balance", server.rows("saldos_cuenta").keys.single())
+        val sent = server.writes.filter { it.pathAndQuery.startsWith("/rest/v1/movimientos?") }
+        val rows = sent.map { JSONArray(it.body.orEmpty()) }
+        assertEquals(listOf(200, 1), rows.map { it.length() })
+        assertEquals(listOf(buy) + (0 until 200).map { "op-$it" }.sorted(),
+            rows.flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it).getString("id") } })
         assertEquals(id, server.rows("productos").keys.single())
-        assertEquals(buy, server.rows("movimientos").keys.single())
+        assertEquals(201, sync.movimientos.first().size)
+        assertEquals(id, dao.allPrecios().single().productoId)
+        assertEquals("Edición web", read("movimientos", buy).getString("nota"))
         assertEquals(valuation, server.rows("valoraciones").keys.single())
+        val profile = java.util.UUID.nameUUIDFromBytes("mipatrimonio:principal:${server.userId}".toByteArray()).toString()
+        assertEquals(profile, server.rows("perfiles").keys.single())
         assertEquals(profile, server.rows("ajustes_cartera").keys.single())
     }
 
-    @Test fun rechazoDeProductoNoPierdeLasOperacionesNiAdelantaDependencias() = runBlocking {
+    @Test fun loEditadoEntreDosIntentosLlegaALaCuenta() = editedBetweenAttempts()
+    @Test fun loEditadoEntreDosIntentosLlegaCifrado() { encrypted(); editedBetweenAttempts() }
+
+    private fun editedBetweenAttempts() = runBlocking {
+        val local = sync.localInvestments
+        val id = local.saveProduct(product = fund)
+        val buy = sync.crearCompra(id, day, 10000, BigDecimal.ONE)
+        val first = requireNotNull(dao.movimiento(buy))
+        // Llegaron en este orden, contrario al de sus ids.
+        dao.upsertMovimiento(first.copy(id = "z", creadoAt = "2026-01-01T10:00:00.000000001Z"))
+        dao.upsertMovimiento(first.copy(id = "a", creadoAt = "2026-01-01T10:00:00.000000002Z"))
+        val valuation = local.saveValuation(null, id, day, 130, 100)
+        connect()
+        transport = SyncTransport { request ->
+            val response = server.handle(request)
+            if (request.method == "POST" && "/valoraciones?" in request.pathAndQuery) throw SyncConnectionException("Respuesta perdida")
+            response
+        }
+        assertTrue(runCatching { sync.uploadLocalPortfolio() }.isFailure)
+        transport = SyncTransport { server.handle(it) }
+        sync.signOut()
+        dao.upsertProducto(requireNotNull(dao.producto(id)).copy(nombre = "Corregido", updatedAt = "2026-01-02T14:00:00Z"))
+        dao.upsertMovimiento(first.copy(importeMinor = 15000, updatedAt = "2026-01-02T14:00:00Z"))
+        sync.localInvestments.deleteValuation(valuation)
+        sync.localInvestments.saveValuation(null, id, day, 140, 100)
+        vault = device()
+        sync = repository(db, settings, vault)
+        connect()
+        assertTrue(sync.uploadLocalPortfolio())
+        assertFalse(dao.hasInvestments(LOCAL_PROFILE))
+        assertEquals("Corregido", sync.productos.first().single().nombre)
+        val rows = sync.movimientos.first().associateBy { it.id }
+        assertEquals(15000L, rows.getValue(buy).importeMinor)
+        assertEquals(listOf("z", "a", buy), rows.values.sortedWith(movementOrder).map { it.id })
+        assertEquals(valuation, server.rows("valoraciones").keys.single())
+    }
+
+    @Test fun rechazoPersistentePermiteCopiaYCerrarSesion() = rejection()
+    @Test fun rechazoPersistenteConCifrado() { encrypted(); rejection() }
+
+    private fun rejection() = runBlocking {
         profile()
         val id = sync.localInvestments.saveProduct(product = fund)
         val buy = sync.crearCompra(id, day, 100, BigDecimal.ONE)
         connect()
-        server.rejectedIds += id
-        assertTrue(runCatching { sync.uploadLocalPortfolio() }.exceptionOrNull() is LocalUploadPendingException)
-        assertFalse("POST movimientos" in server.events)
-        assertNotNull(dao.movimiento(buy))
-        assertTrue(dao.outboxFor("productos").single().ultimoError.orEmpty().contains("400"))
-        assertTrue(runCatching { sync.signOut() }.exceptionOrNull() is LocalUploadPendingException)
+        server.rejectedIds += buy
+        repeat(2) {
+            val error = runCatching { sync.uploadLocalPortfolio() }.exceptionOrNull()
+            assertEquals(IllegalStateException::class.java, error?.javaClass)
+            val backup = BackupRepository(db, settings.repository, "test").export()
+            assertEquals(id, backup.investmentProducts.single().id)
+            assertEquals(buy, backup.investmentMovements.single().id)
+            sync.signOut()
+            vault = device()
+            sync = repository(db, settings, vault)
+            connect()
+        }
         server.rejectedIds.clear()
-        sync.synchronize()
+        assertTrue(sync.uploadLocalPortfolio())
         assertEquals(buy, server.rows("movimientos").keys.single())
+    }
+
+    @Test fun saldoRechazadoImpideEnviarLaCartera() = runBlocking {
+        profile()
+        saveAccount()
+        val id = sync.localInvestments.saveProduct(product = fund)
+        sync.crearCompra(id, day, 100, BigDecimal.ONE, cuentaId = account)
+        server.rejectedIds += "balance"
+        connect()
+        assertTrue(runCatching { sync.uploadLocalPortfolio() }.exceptionOrNull() is PortfolioAccountsPendingException)
+        assertTrue(server.rows("productos").isEmpty())
+        assertEquals(LOCAL_PROFILE, dao.producto(id)?.perfilId)
+    }
+
+    @Test fun elEfectivoCuentaLasOperacionesDelMovilAunqueSeVeaLaCuenta() = runBlocking {
+        profile()
+        cloudProduct()
+        LedgerRepository(db) { 1000L }.saveAccount(Account(account, "Banco", AccountType.OTRA, "EUR", 50000, false, 1))
+        val id = sync.localInvestments.saveProduct(product = fund)
+        sync.crearCompra(id, day, 10000, BigDecimal.ONE, cuentaId = account)
+        connect()
+        assertEquals("web", sync.productos.first().single().id)
+        val summary = (sync.currentPortfolio.first { it != null } as PortfolioSummaryResult.Success).summary
+        assertEquals(40000L, summary.detail?.netWorthMinor)
+        assertEquals(400, read("cuentas_app", account).getInt("saldo"))
     }
 
     @Test fun movilSinAutorizarNoOfreceNiMueveProductos() = runBlocking {

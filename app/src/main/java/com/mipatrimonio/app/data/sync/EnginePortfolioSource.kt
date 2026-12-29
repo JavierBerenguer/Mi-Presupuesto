@@ -35,12 +35,13 @@ class EnginePortfolioSource internal constructor(
 
     private fun calculation(profile: String): Flow<Calculation> {
         val roundUps = combine(ledger.roundUpRecords, ledger.roundUpStructures) { records, structures -> records to structures }
-        val balances = combine(ledger.accountBalances, roundUps) { balances, rounding -> balances to rounding }
+        // Los saldos cuentan también lo guardado solo en el móvil, aunque se esté viendo la cuenta.
+        val balances = combine(ledger.accountBalances, roundUps, db.syncDao().accountMovements(profile, LOCAL_PROFILE), ::Triple)
         return combine(investments.engineInput(productTypes, profile), ledger.accounts, ledger.transactions, ledger.transfers, balances) {
-                input, accounts, transactions, transfers, (records, rounding) ->
+                input, accounts, transactions, transfers, (records, rounding, rows) ->
             Calculation(input) { date ->
                 val pending = RoundUpCalculator.pendingByAccount(accounts, transactions, rounding.first, rounding.second)
-                engineAccounts(accounts, transactions, transfers, records, input.rows, pending, date)
+                engineAccounts(accounts, transactions, transfers, records, rows, pending, date)
             }
         }
     }

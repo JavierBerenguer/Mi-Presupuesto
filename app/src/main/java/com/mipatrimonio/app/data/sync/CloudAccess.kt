@@ -222,7 +222,7 @@ internal class CloudAccess(
         if (table !in CloudCipher.columns) return request
         val path = encryptedPath(table, request.pathAndQuery)
         val body = request.body ?: return request.copy(pathAndQuery = path)
-        val queue = (outboxId != null || table in setOf("movimientos", "cuentas_app", "saldos_cuenta")) && body.trimStart().startsWith("{")
+        val queue = table in setOf("movimientos", "cuentas_app", "saldos_cuenta") && body.trimStart().startsWith("{")
         if (!queue) return request.copy(pathAndQuery = path, body = transformRows(body) { codec.encrypt(table, it) })
 
         // Una cuenta puede adelantarse a un saldo o movimiento pendiente de reintento.

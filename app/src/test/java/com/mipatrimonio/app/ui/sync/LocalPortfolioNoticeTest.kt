@@ -2,18 +2,20 @@ package com.mipatrimonio.app.ui.sync
 
 import com.mipatrimonio.app.data.sync.DevicePrompt
 import com.mipatrimonio.app.data.sync.DeviceStep
-import com.mipatrimonio.app.data.sync.LocalPortfolio
+import com.mipatrimonio.app.data.sync.LocalPortfolioOffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LocalPortfolioNoticeTest {
     private val ready = SyncUiState(loading = false, connected = true, lastSyncAt = 123L)
-    private val offer = LocalPortfolio(count = 2, canUpload = true)
+    private val offer = LocalPortfolioOffer(count = 2, canUpload = true)
 
-    @Test fun onlyOffersUploadForAnEmptyAccount() {
+    @Test fun showsEmptyPartialAndSeparatePortfolios() {
         assertEquals(offer, ready.withLocalPortfolio(offer).localPortfolio)
-        val saved = LocalPortfolio(count = 1, canUpload = false)
+        val partial = offer.copy(partial = true)
+        assertEquals(partial, ready.withLocalPortfolio(partial).localPortfolio)
+        val saved = LocalPortfolioOffer(count = 1, canUpload = false, collisions = 1)
         assertEquals(saved, ready.withLocalPortfolio(saved).localPortfolio)
     }
 
@@ -28,6 +30,6 @@ class LocalPortfolioNoticeTest {
             ready.copy(error = "Error"),
         ).forEach { assertNull(it.withLocalPortfolio(offer).localPortfolio) }
         assertNull(ready.withLocalPortfolio(null).localPortfolio)
-        assertNull(ready.withLocalPortfolio(LocalPortfolio(0, true)).localPortfolio)
+        assertNull(ready.withLocalPortfolio(LocalPortfolioOffer(0, true)).localPortfolio)
     }
 }

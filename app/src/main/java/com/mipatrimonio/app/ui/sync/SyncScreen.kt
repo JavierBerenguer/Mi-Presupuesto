@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.LedgerPhase
-import com.mipatrimonio.app.data.sync.LocalPortfolio
+import com.mipatrimonio.app.data.sync.LocalPortfolioOffer
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.data.sync.DevicePrompt
@@ -123,11 +123,15 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
 }
 
 @Composable
-private fun LocalPortfolioCard(portfolio: LocalPortfolio, onUpload: () -> Unit) {
+private fun LocalPortfolioCard(portfolio: LocalPortfolioOffer, onUpload: () -> Unit) {
     val message = if (portfolio.canUpload) R.plurals.sync_local_available else R.plurals.sync_local_saved
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(pluralStringResource(message, portfolio.count, portfolio.count))
+            if (portfolio.partial) Text(stringResource(R.string.sync_local_partial))
+            else Text(pluralStringResource(message, portfolio.count, portfolio.count))
+            if (portfolio.collisions > 0) {
+                Text(pluralStringResource(R.plurals.sync_local_collisions, portfolio.collisions, portfolio.collisions))
+            }
             if (portfolio.canUpload) {
                 var confirm by remember(portfolio.count) { mutableStateOf(false) }
                 val action = stringResource(R.string.sync_upload)

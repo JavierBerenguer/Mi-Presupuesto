@@ -69,6 +69,7 @@ class MovementsViewModel(
         val visibleAccountIds: Set<String>,
         val roundUpRecords: List<com.mipatrimonio.app.domain.notifications.NotificationRecord>,
         val roundUpStructures: List<com.mipatrimonio.app.domain.notifications.NotificationStructure>,
+        val liquidity: List<com.mipatrimonio.app.domain.calc.LiquidityMovement>,
     )
 
     private data class LedgerData(
@@ -92,13 +93,14 @@ class MovementsViewModel(
         LedgerData(accounts, categories, transactions, transfers)
     }
 
-    private val syncMovements = sync?.movimientos ?: flowOf(emptyList())
+    private val accountMovements = sync?.accountMovements ?: flowOf(emptyList())
     private val syncProducts = sync?.productos ?: flowOf(emptyList())
 
     private val roundUpData = combine(ledger.roundUpRecords, ledger.roundUpStructures) { records, structures -> records to structures }
     private val baseSourceData = combine(
-        ledgerData, settings.settings, syncMovements, syncProducts,
-    ) { ledgerData, currentSettings, remoteMovements, remoteProducts ->
+        ledgerData, settings.settings, accountMovements, syncProducts,
+    ) { ledgerData, currentSettings, accountMovements, remoteProducts ->
+        val remoteMovements = accountMovements.filter { it.perfilId == currentSettings.investmentProfile }
         val existingTransactionIds = ledgerData.transactions.mapTo(hashSetOf(), Transaction::id)
         val investmentCategories = ledgerData.categories.mapNotNull { category ->
             category.investmentKind?.let { it to category.id }
@@ -129,6 +131,7 @@ class MovementsViewModel(
             visibleAccountIds = currentSettings.movementsVisibleAccountIds,
             roundUpRecords = emptyList(),
             roundUpStructures = emptyList(),
+            liquidity = mapLiquidityMovements(accountMovements, ledgerData.accounts).entries,
         )
     }
     private val sourceData = combine(baseSourceData, roundUpData) { data, roundUp ->
@@ -170,9 +173,7 @@ class MovementsViewModel(
             selectedMonth = month,
             baseCurrency = data.baseCurrency,
             today = currentDate,
-            liquidityMovements = data.items.filterIsInstance<MovementItem.Liquidity>().map {
-                com.mipatrimonio.app.domain.calc.LiquidityMovement(it.movement.id, it.localAccountId, it.date, it.effectMinor)
-            },
+            liquidityMovements = data.liquidity,
         )
         MovementsUiState(
             isLoading = false,

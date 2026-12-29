@@ -5,14 +5,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncAjustesEntity
-import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
-import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
-import com.mipatrimonio.app.data.sync.PORTFOLIO_UPLOAD_CURSOR
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -121,22 +118,6 @@ class InvestmentBackupTest {
         service.restore(decoded)
         assertEquals(goals, dao.observeAjustes(LOCAL_PROFILE).first())
         assertEquals(listOf(purchase), dao.allMovimientos())
-    }
-
-    @Test fun restoringAnOlderCopyCannotDiscardAnInterruptedUpload() = runTest {
-        val dao = db.syncDao()
-        settings.repository.setSyncEmail("test@example.org")
-        settings.repository.setSyncProfile("cloud")
-        val pending = SyncCursorEntity(PORTFOLIO_UPLOAD_CURSOR, "cloud")
-        dao.upsertCursor(pending)
-        dao.upsertProducto(product.copy(perfilId = "cloud"))
-        dao.upsertOutbox(SyncOutboxEntity(tabla = "productos", filaId = product.id, json = "{}", creadoAt = 1L))
-
-        val error = runCatching { repository.restore(BackupData(1, "test", emptyMap())) }.exceptionOrNull()
-        assertTrue(error is BackupException.InvalidData)
-        assertEquals(pending, dao.cursor(PORTFOLIO_UPLOAD_CURSOR))
-        assertEquals(product.id, dao.firstOutbox()?.filaId)
-        assertEquals("cloud", dao.producto(product.id)?.perfilId)
     }
 
     @Test fun goalsRoundTripUseVersionThreeAndOlderCopiesRestoreTheDefaults() = runTest {

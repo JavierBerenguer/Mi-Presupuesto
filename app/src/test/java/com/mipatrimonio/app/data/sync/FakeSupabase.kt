@@ -13,7 +13,8 @@ import java.util.Base64
  *   `and=(or(updated_at.gt.X,and(updated_at.eq.X,id.gt.Y)))` con `order`;
  * - el disparador `resolver_conflicto` (editado_en nulo o futuro → ahora; más antiguo → fila descartada; igual con
  *   contenido distinto → ahora) y `tocar_updated_at`, que sube `updated_at` aunque el reenvío sea idéntico;
- * - la clave natural única de `presupuesto_categorias` (409 si otro id repite presupuesto + categoría).
+ * - la clave natural única de `presupuesto_categorias` (409 si otro id repite presupuesto + categoría) y la de los
+ *   valores vivos (409 si otro id repite producto + fecha).
  */
 internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026-12-22T12:00:00Z"), val userId: String = "user-1") {
     val tables = mutableMapOf<String, MutableMap<String, JSONObject>>()
@@ -23,7 +24,6 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
     var stateUnavailable = false
     var stateChecks = 0
     var disconnectAfterWrite = false
-    var disconnectOnTable: String? = null
     var checkPortfolioKeys = false
     var deviceDigest: String? = null
     private var requestedId: String? = null
@@ -175,6 +175,9 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
             if (cutAtPost == posts.size) { cutAtPost = null; posts.removeAt(posts.lastIndex); throw SyncConnectionException("corte") }
         }
         val objects = (0 until incoming.length()).map { incoming.getJSONObject(it) }
+        if (objects.map { it.keys().asSequence().toSet() }.distinct().size > 1) {
+            return SyncHttpResponse(400, """{"message":"Todas las filas deben tener las mismas claves"}""")
+        }
         if (checkPortfolioKeys) for (row in objects) {
             for ((field, parent) in mapOf("perfil_id" to "perfiles", "cuenta_id" to "cuentas_app",
                 "producto_id" to "productos", "destino_id" to "productos")) {
@@ -191,10 +194,16 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
         if (table == "presupuesto_categorias" && objects.any { naturalKeyClash(it) }) {
             return SyncHttpResponse(409, """{"message":"duplicate key value violates unique constraint"}""")
         }
+        if (table == "valoraciones" && objects.any { row ->
+                key(table, row) !in rows(table) && rows(table).values.any {
+                    it.isNull("deleted_at") && it.getString("producto_id") == row.getString("producto_id") &&
+                        it.getString("fecha") == row.getString("fecha")
+                }
+            }) return SyncHttpResponse(409, """{"message":"duplicate key value violates unique constraint"}""")
         val at = nextStamp()
-        objects.forEach { upsert(table, it, at) }
-        if (disconnectAfterWrite || disconnectOnTable == table) {
-            disconnectOnTable = null
+        val ignore = "resolution=ignore-duplicates" in request.headers["Prefer"].orEmpty()
+        objects.forEach { if (!ignore || key(table, it) !in rows(table)) upsert(table, it, at) }
+        if (disconnectAfterWrite) {
             disconnectAfterWrite = false
             throw SyncConnectionException("Respuesta perdida")
         }

@@ -20,7 +20,6 @@ internal suspend fun SyncDao.receiveProduct(value: SyncProductoEntity) {
 
 internal suspend fun SyncDao.receiveGoals(row: JSONObject) {
     val profile = row.getString("perfil_id")
-    require(profile != LOCAL_PROFILE)
     if (!row.isNull("deleted_at")) {
         deleteAjustes(profile)
         return

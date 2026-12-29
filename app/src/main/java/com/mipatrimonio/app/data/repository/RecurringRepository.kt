@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.db.toDomain
 import com.mipatrimonio.app.data.db.toEntity
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.InvestmentMovementType
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.domain.calc.RecurringGenerator
 import com.mipatrimonio.app.domain.model.RecurringKind
 import com.mipatrimonio.app.domain.model.RecurringRule
@@ -47,6 +48,7 @@ class RecurringRepository(
         throw IllegalStateException("La creación de operaciones de inversión no está configurada")
     },
     private val notifyInvestmentFailure: (RecurringRule, LocalDate, String) -> Unit = { _, _, _ -> },
+    private val localOnly: suspend () -> Boolean = { false },
 ) {
     private val ruleDao = db.recurringRuleDao()
     private val generationMutex = Mutex()
@@ -168,10 +170,19 @@ class RecurringRepository(
         created
     }
 
-    private suspend fun generateInvestment(rule: RecurringRule, limitInclusive: LocalDate): Int {
-        if (rule.productId != null && db.syncDao().producto(rule.productId) == null && db.syncDao().productCount() == 0) {
-            return 0
+    internal suspend fun resumeInvestments() = generationMutex.withLock {
+        val date = today()
+        ruleDao.getActive().forEach { row ->
+            val rule = row.toDomain()
+            if (rule.kind.isInvestment()) generateInvestment(rule, date, resume = true)
         }
+    }
+
+    private suspend fun generateInvestment(rule: RecurringRule, limitInclusive: LocalDate, resume: Boolean = false): Int {
+        val product = rule.productId?.let { db.syncDao().producto(it) }
+        if (resume && product == null) return 0
+        if (product?.perfilId == LOCAL_PROFILE && !localOnly()) return 0
+        if (rule.productId != null && product == null && db.syncDao().productCount() == 0) return 0
         var created = 0
         RecurringGenerator.pendingDates(rule, limitInclusive).forEach { date ->
             val id = investmentGeneratedId(rule.id, date)

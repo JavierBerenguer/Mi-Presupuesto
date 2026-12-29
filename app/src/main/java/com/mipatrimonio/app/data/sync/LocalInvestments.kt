@@ -106,6 +106,8 @@ class LocalInvestments internal constructor(
         dao.deleteMovimientosOf(profiles)
         dao.deleteValoracionesOf(profiles)
         dao.deleteProductosOf(profiles)
+        dao.deleteAttempt(LOCAL_PROFILE)
+        dao.deleteAjustes(LOCAL_PROFILE)
     }
 
     /** Lo que cambia fuera de las inversiones al vaciarlas. */
@@ -120,9 +122,7 @@ class LocalInvestments internal constructor(
 
     suspend fun clear(expected: ClearEffect) = write {
         require(effect() == expected) { "Los datos han cambiado. Revisa el aviso." }
-        dao.removeProductHistory(dao.productosForBackup(LOCAL_PROFILE).map { it.id })
-        dao.deleteAttempt(LOCAL_PROFILE)
-        dao.deleteAjustes(LOCAL_PROFILE)
+        dao.forceDeleteProductPrices(dao.productosForBackup(LOCAL_PROFILE).map { it.id })
         deleteAllRows()
         db.recurringRuleDao().archiveInvestments(System.currentTimeMillis())
     }
@@ -152,7 +152,7 @@ class LocalInvestments internal constructor(
         val old = id?.let { this.product(it) }
         val row = LocalInvestmentRules.product(product, old, now())
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
-            dao.removeProductHistory(listOf(old.id))
+            dao.forceDeleteProductPrices(listOf(old.id))
         }
         dao.upsertProducto(row)
         row.id
@@ -163,7 +163,7 @@ class LocalInvestments internal constructor(
         dao.upsertProducto(product(id).copy(deletedAt = at, updatedAt = at))
         dao.markProductMovementsDeleted(LOCAL_PROFILE, id, at)
         dao.deleteProductValuations(LOCAL_PROFILE, id)
-        dao.removeProductHistory(listOf(id))
+        dao.forceDeleteProductPrices(listOf(id))
     }
 
     suspend fun saveValuation(
