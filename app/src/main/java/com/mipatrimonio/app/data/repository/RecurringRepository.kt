@@ -25,6 +25,7 @@ import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +59,10 @@ class RecurringRepository(
     private val generationMutex = Mutex()
 
     val rules: Flow<List<RecurringRule>> = ruleDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+
+    /** Cambia solo con lo que afecta a los avisos: ni la marca ni la hora de cada sincronización. */
+    internal val reminderRules: Flow<List<RecurringRule>> =
+        rules.map { all -> all.map { it.copy(lastGeneratedDate = null, updatedAt = 0) } }.distinctUntilChanged()
 
     suspend fun getRule(id: String): RecurringRule? = ruleDao.getById(id)?.toDomain()
 
@@ -243,17 +248,21 @@ class RecurringRepository(
 
     private fun validateCommon(rule: RecurringRule) {
         require(rule.amountMinor > 0) { "El importe debe ser mayor que cero" }
-        require(rule.periodQuantity > 0) { "El periodo debe ser mayor que cero" }
+        require(rule.periodQuantity in 1..MAX_PERIOD_QUANTITY) { "El periodo debe estar entre 1 y $MAX_PERIOD_QUANTITY" }
         require(rule.endDate == null || !rule.endDate.isBefore(rule.startDate)) {
             "La fecha de expiración no puede ser anterior a la fecha de inicio"
         }
-        require(rule.reminder != ReminderOption.PERSONALIZADO || (rule.reminderCustomDays ?: -1) >= 0) {
-            "Los días de recordatorio no pueden ser negativos"
+        require(rule.reminder != ReminderOption.PERSONALIZADO || (rule.reminderCustomDays ?: -1) in 0..MAX_REMINDER_DAYS) {
+            "Los días de recordatorio deben estar entre 0 y $MAX_REMINDER_DAYS"
         }
     }
 
     companion object {
         const val GENERATION_HORIZON_DAYS = 31L
+
+        // Los mismos topes que en la web.
+        const val MAX_PERIOD_QUANTITY = 999
+        const val MAX_REMINDER_DAYS = 365
 
         fun generationLimit(today: LocalDate): LocalDate = today.plusDays(GENERATION_HORIZON_DAYS)
 
@@ -278,9 +287,8 @@ private fun RecurringKind.toInvestmentType(): InvestmentMovementType = when (thi
 private fun RecurringKind.toWireName(): String = toInvestmentType().wireName
 
 /**
- * Retira los generados desde la edición y devuelve la orden sin guardarla, con la marca en la víspera si ya existía.
- * Las reactivaciones y las inversiones conservan la marca. Ante un cambio de otro móvil solo se retira lo no
- * enviado y se usa la menor fecha entre la marca remota y la víspera del primer movimiento retirado.
+ * Aplica una edición, un archivado o un borrado: retira lo generado desde [from] y devuelve la orden, sin guardarla,
+ * con la marca en la víspera. Las reactivaciones y las inversiones no retiran nada y conservan la marca.
  */
 internal suspend fun AppDatabase.retireGeneratedAndPrepareRule(
     previous: RecurringRuleEntity,
@@ -288,21 +296,33 @@ internal suspend fun AppDatabase.retireGeneratedAndPrepareRule(
     from: LocalDate,
     today: LocalDate,
     now: Long,
-    unsentOnly: Boolean = false,
 ): RecurringRuleEntity {
     val mark = previous.lastGeneratedEpochDay
     val reactivated = previous.archived && !edited.archived && edited.deletedAt == null
-    if (RecurringKind.valueOf(previous.kind).isInvestment() || reactivated && !unsentOnly) {
+    if (reactivated || RecurringKind.valueOf(previous.kind).isInvestment()) {
         return edited.copy(lastGeneratedEpochDay = mark)
     }
+    retireGenerated(previous.id, from, lastGeneratedDay(today, mark, edited.lastGeneratedEpochDay), now)
+    return edited.copy(lastGeneratedEpochDay = mark?.let { from.toEpochDay() - 1 })
+}
 
-    val prefix = RecurringRepository.generatedPrefix(previous.id) + "%"
-    val horizon = RecurringRepository.generationLimit(today).toEpochDay()
+/** Hasta dónde puede haber generado cualquier móvil. */
+internal fun lastGeneratedDay(today: LocalDate, vararg marks: Long?): Long =
+    maxOf(RecurringRepository.generationLimit(today).toEpochDay(), marks.filterNotNull().maxOrNull() ?: Long.MIN_VALUE)
+
+/**
+ * Marca como borrados los movimientos que generó la orden desde [from], con cualquiera de sus dos ids, y devuelve
+ * el día del primero. Con [unsentOnly] respeta los que ya se enviaron a la nube.
+ */
+internal suspend fun AppDatabase.retireGenerated(
+    ruleId: String, from: LocalDate, until: Long, now: Long, unsentOnly: Boolean = false,
+): Long? {
+    val prefix = RecurringRepository.generatedPrefix(ruleId) + "%"
     val start = from.toEpochDay()
-    val end = maxOf(mark ?: horizon, edited.lastGeneratedEpochDay ?: horizon, horizon)
-    var firstRemoved: Long? = null
-    (start..end).asSequence().chunked(500).forEach { batch ->
-        val ids = batch.map { RecurringRepository.generatedId(previous.id, LocalDate.ofEpochDay(it)) }
+    var first: Long? = null
+    // En otro móvil solo queda el UUID del movimiento, sin el prefijo de la orden.
+    (start..until).asSequence().chunked(500).forEach { batch ->
+        val ids = batch.map { RecurringRepository.generatedId(ruleId, LocalDate.ofEpochDay(it)) }
         val firstTxn = transactionDao().markRecurringFutureDeleted(
             prefix, start, now, ids.map { LedgerIds.remote(LedgerTable.APUNTES, it) },
             LedgerTable.APUNTES.markPrefix.takeIf { unsentOnly },
@@ -312,12 +332,7 @@ internal suspend fun AppDatabase.retireGeneratedAndPrepareRule(
             LedgerTable.TRANSFERENCIAS.markPrefix.takeIf { unsentOnly },
         )
         transfers.chunked(500).forEach { rows -> transferDao().markRows(rows.map { it.id }, now) }
-        firstRemoved = listOfNotNull(firstRemoved, firstTxn, transfers.minOfOrNull { it.epochDay }).minOrNull()
+        first = listOfNotNull(first, firstTxn, transfers.minOfOrNull { it.epochDay }).minOrNull()
     }
-    val nextMark = if (unsentOnly) {
-        edited.lastGeneratedEpochDay?.let { minOf(it, firstRemoved?.minus(1) ?: it) }
-    } else {
-        mark?.let { start - 1 }
-    }
-    return edited.copy(lastGeneratedEpochDay = nextMark)
+    return first
 }

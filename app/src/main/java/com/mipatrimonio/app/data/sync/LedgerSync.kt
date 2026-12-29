@@ -10,6 +10,8 @@ import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.repository.lastGeneratedDay
+import com.mipatrimonio.app.data.repository.retireGenerated
 import com.mipatrimonio.app.data.repository.retireGeneratedAndPrepareRule
 import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.InvestmentKind
@@ -391,9 +393,13 @@ internal class LedgerSync(
         val kind = enumValueOf<RecurringKind>(row.getString("tipo"))
         val period = enumValueOf<RecurringPeriodUnit>(row.getString("periodo_unidad"))
         val reminder = enumValueOf<ReminderOption>(row.text("recordatorio") ?: "NO")
-        val missingAccount = if (row.text("deleted_at") != null) LedgerApply.IGNORED else LedgerApply.HELD
-        val account = ctx.account(row.getString("cuenta_id")) ?: return missingAccount
-        val destination = row.text("cuenta_destino_id")?.let { ctx.account(it) ?: return missingAccount }
+        val deleted = row.text("deleted_at") != null
+        // El móvil no guarda cuentas borradas que no conocía: una orden borrada se queda con las que ya tenía.
+        val missingAccount = if (deleted) LedgerApply.IGNORED else LedgerApply.HELD
+        val account = ctx.account(row.getString("cuenta_id")) ?: local?.accountId?.takeIf { deleted } ?: return missingAccount
+        val destination = row.text("cuenta_destino_id")?.let {
+            ctx.account(it) ?: if (deleted && local != null) local.destinationAccountId else return missingAccount
+        }
         val category = row.text("categoria_id")?.let { ctx.category(it) ?: return LedgerApply.HELD }
         val currency = row.getString("moneda")
         val remote = RecurringRuleEntity(
@@ -428,8 +434,12 @@ internal class LedgerSync(
             )
             remote.deletedAt != null || web && (local != null || generatedSinceEdit) ->
                 db.retireGeneratedAndPrepareRule(local ?: remote, remote, from, today, now)
-            !web && local != null ->
-                db.retireGeneratedAndPrepareRule(local, remote, from, today, now, unsentOnly = true)
+            local != null -> {
+                // Lo cambió otro móvil, que ya retiró lo suyo: aquí sobra lo generado con la versión anterior.
+                val until = lastGeneratedDay(today, local.lastGeneratedEpochDay, remote.lastGeneratedEpochDay)
+                val first = db.retireGenerated(local.id, from, until, now, unsentOnly = true)
+                remote.copy(lastGeneratedEpochDay = remote.lastGeneratedEpochDay?.let { minOf(it, first?.minus(1) ?: it) })
+            }
             else -> remote
         }
         db.recurringRuleDao().upsert(merged)

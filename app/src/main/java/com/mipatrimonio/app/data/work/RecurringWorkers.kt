@@ -25,14 +25,12 @@ import com.mipatrimonio.app.MiPatrimonioApplication
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.repository.RecurringRepository
 import com.mipatrimonio.app.domain.calc.RecurringGenerator
-import com.mipatrimonio.app.domain.model.RecurringPeriodUnit
 import com.mipatrimonio.app.domain.model.RecurringRule
 import com.mipatrimonio.app.domain.model.ReminderOption
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -89,41 +87,6 @@ class RecurringReminderWorker(context: Context, parameters: WorkerParameters) :
     }
 }
 
-internal inline fun <T> Iterable<T>.forEachReminder(action: (T) -> Unit) {
-    for (item in this) {
-        try {
-            action(item)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            continue
-        }
-    }
-}
-
-internal fun reminderOccurrences(rule: RecurringRule, today: LocalDate): List<LocalDate> {
-    if (rule.archived || rule.periodQuantity <= 0) return emptyList()
-    val reminder = RecurringGenerator.reminderDate(today, rule.reminder, rule.reminderCustomDays)
-        ?: return emptyList()
-    val first = today.plusDays(ChronoUnit.DAYS.between(reminder, today))
-    val horizon = if (rule.reminder == ReminderOption.PERSONALIZADO) first.plusDays(62) else today.plusDays(64)
-    val last = minOf(horizon, rule.endDate ?: LocalDate.MAX)
-    if (last < first || last < rule.startDate) return emptyList()
-    val unit = when (rule.periodUnit) {
-        RecurringPeriodUnit.DIA -> ChronoUnit.DAYS
-        RecurringPeriodUnit.MES -> ChronoUnit.MONTHS
-        RecurringPeriodUnit.ANIO -> ChronoUnit.YEARS
-    }
-    // Saltamos los periodos sin aviso y conservamos el día original al pasar por febrero.
-    val period = rule.periodQuantity.toLong()
-    val startIndex = unit.between(rule.startDate, first).coerceAtLeast(0) / period
-    return generateSequence(startIndex) { it + 1 }
-        .map { rule.startDate.plus(it * period, unit) }
-        .takeWhile { it <= last }
-        .filter { it >= first }
-        .toList()
-}
-
 class RecurringReminderScheduler(
     private val context: Context,
     private val repository: RecurringRepository,
@@ -143,8 +106,16 @@ class RecurringReminderScheduler(
     }
 
     suspend fun scheduleAll() {
-        repository.deletedRuleIds().forEachReminder(::cancel)
-        repository.rules.first().forEachReminder { schedule(it) }
+        repository.deletedRuleIds().forEach(::cancel)
+        repository.rules.first().forEach { rule ->
+            try {
+                schedule(rule)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Una orden con un calendario imposible no deja sin avisos a las demás.
+            }
+        }
     }
 
     fun cancel(ruleId: String) {
@@ -156,7 +127,17 @@ class RecurringReminderScheduler(
         if (rule.archived || rule.reminder == ReminderOption.NO) return
         val current = now()
         val today = current.toLocalDate()
-        reminderOccurrences(rule, today).forEach { occurrence ->
+        val reminderLead = if (rule.reminder == ReminderOption.PERSONALIZADO) {
+            rule.reminderCustomDays?.coerceIn(0, RecurringRepository.MAX_REMINDER_DAYS) ?: 0
+        } else {
+            2
+        }
+        val horizon = today.plusDays(62L + reminderLead)
+        val occurrences = RecurringGenerator.pendingDates(
+            rule.copy(lastGeneratedDate = today.minusDays(1), archived = false),
+            horizon,
+        )
+        occurrences.forEach { occurrence ->
             val reminderDate = RecurringGenerator.reminderDate(
                 occurrence,
                 rule.reminder,

@@ -239,8 +239,7 @@ class AppContainer(context: Context) {
             }
         }
         scope.launch {
-            recurring.rules.map { rules -> rules.map { it.copy(lastGeneratedDate = null) } }
-                .distinctUntilChanged().drop(1).collect { recurringReminderScheduler.scheduleAll() }
+            recurring.reminderRules.drop(1).collect { recurringReminderScheduler.scheduleAll() }
         }
         recurringReminderScheduler.createChannel()
         pendingAutomationNotifier.createChannel()

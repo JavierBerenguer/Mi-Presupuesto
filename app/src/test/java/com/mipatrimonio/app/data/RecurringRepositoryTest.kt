@@ -291,13 +291,38 @@ class RecurringRepositoryTest {
 
     @Test
     fun `un periodo imposible no impide generar la siguiente orden`() = runBlocking<Unit> {
-        recurring.saveRule(rule().copy(periodUnit = RecurringPeriodUnit.ANIO, periodQuantity = Int.MAX_VALUE))
+        // Puede quedar de una versión anterior: al guardar ya no se admite.
+        recurring.saveRule(rule())
+        db.recurringRuleDao().upsert(requireNotNull(db.recurringRuleDao().getById("r"))
+            .copy(periodUnit = "ANIO", periodQuantity = Int.MAX_VALUE))
         recurring.saveRule(rule("otra").copy(createdAt = 2))
         val result = recurring.generatePending(LocalDate.of(2026, 1, 2))
         assertEquals(1, result.movementsCreated)
         assertEquals(1, result.rulesProcessed)
         assertEquals(null, recurring.getRule("r")?.lastGeneratedDate)
         assertEquals(LocalDate.of(2026, 1, 1), recurring.getRule("otra")?.lastGeneratedDate)
+    }
+
+    @Test
+    fun `el periodo y los dias de aviso tienen los topes de la web`() = runBlocking<Unit> {
+        val custom = rule().copy(reminder = ReminderOption.PERSONALIZADO)
+        recurring.saveRule(custom.copy(periodQuantity = 999, reminderCustomDays = 365))
+        listOf(rule().copy(periodQuantity = 0), rule().copy(periodQuantity = 1000),
+            custom.copy(reminderCustomDays = -1), custom.copy(reminderCustomDays = 366)).forEach {
+            assertTrue(runCatching { recurring.saveRule(it) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        assertEquals(999, recurring.getRule("r")?.periodQuantity)
+    }
+
+    @Test
+    fun `los avisos no se reprograman por la marca ni por la hora de la nube`() = runBlocking<Unit> {
+        recurring.saveRule(rule())
+        val before = recurring.reminderRules.first()
+        val dao = db.recurringRuleDao()
+        dao.upsert(requireNotNull(dao.getById("r")).copy(updatedAt = 9_999, lastGeneratedEpochDay = 9_999))
+        assertEquals(before, recurring.reminderRules.first())
+        recurring.saveRule(rule().copy(reminder = ReminderOption.EXACTO))
+        assertTrue(before != recurring.reminderRules.first())
     }
 
     @Test

@@ -61,8 +61,8 @@
     <string name="recurring_error_units">Indica un número de unidades válido.</string>
     <string name="recurring_error_commission">La comisión debe ser un importe válido.</string>
     <string name="recurring_error_withholding">La retención debe ser un importe válido y no negativo.</string>
-    <string name="recurring_error_period">El periodo debe ser un entero mayor que cero.</string>
-    <string name="recurring_error_custom_reminder">Los días de recordatorio no pueden ser negativos.</string>
+    <string name="recurring_error_period">El periodo debe ser un número entero entre 1 y 999.</string>
+    <string name="recurring_error_custom_reminder">Los días de recordatorio deben estar entre 0 y 365.</string>
     <string name="recurring_error_end_date">La fecha de expiración no puede ser anterior a la fecha de inicio.</string>
     <string name="recurring_error_save">No se pudo guardar la orden permanente.</string>
 </resources>

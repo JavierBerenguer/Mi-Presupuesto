@@ -370,6 +370,19 @@ class OrderSyncTest {
         assertTrue(db.recurringRuleDao().getAllForBackup().isEmpty())
     }
 
+    @Test fun `una orden borrada en la web con una cuenta desconocida se borra tambien aqui`() = runBlocking {
+        val recurring = RecurringRepository(db, { now }, { today })
+        val original = dailyOrder().copy(kind = "TRANSFERENCIA", destinationAccountId = accountB)
+        receiveOrder(original)
+        assertEquals(4, recurring.resumePending().movementsCreated)
+        receiveOrder(original.copy(accountId = nameUuid("ausente"), destinationAccountId = nameUuid("otra ausente"),
+            updatedAt = edit, deletedAt = edit))
+        val deleted = requireNotNull(db.recurringRuleDao().getByIdIncludingDeleted(original.id))
+        assertEquals(edit, deleted.deletedAt)
+        assertEquals(accountA to accountB, deleted.accountId to deleted.destinationAccountId)
+        assertEquals(cutoff.minusDays(1).toEpochDay(), db.transferDao().getAllLive().single().epochDay)
+    }
+
     @Test fun `synchronize con 404 solo en ordenes envia el resto del libro`() = runBlocking {
         val order = dailyOrder()
         db.recurringRuleDao().upsert(order)
