@@ -1,17 +1,33 @@
 package com.mipatrimonio.app.ui.portfolio
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,14 +35,35 @@ import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
-import com.mipatrimonio.app.data.sync.*
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules as Rules
+import com.mipatrimonio.app.data.sync.PortfolioEditor
+import com.mipatrimonio.app.data.sync.PortfolioMarket
+import com.mipatrimonio.app.data.sync.PortfolioMove
+import com.mipatrimonio.app.data.sync.canDeleteFromPortfolio
+import com.mipatrimonio.app.data.sync.label
+import com.mipatrimonio.app.data.sync.market
+import com.mipatrimonio.app.data.sync.priceAt
+import com.mipatrimonio.app.domain.calc.motor.clave
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.ui.common.*
+import com.mipatrimonio.app.ui.common.AmountField
+import com.mipatrimonio.app.ui.common.ConfirmDialog
+import com.mipatrimonio.app.ui.common.DateField
+import com.mipatrimonio.app.ui.common.DropdownField
+import com.mipatrimonio.app.ui.common.FormError
+import com.mipatrimonio.app.ui.common.LoadingBox
+import com.mipatrimonio.app.ui.common.SwitchRow
+import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.common.formatDate
+import com.mipatrimonio.app.ui.common.unreadableNumber
 import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
+import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -58,9 +95,7 @@ internal fun PortfolioActions(
         if (product == null || Rules.canAdjust(product)) {
             ActionButton(R.string.port_adjust) { select(PortfolioAction.ADJUST) }
         }
-        if (product != null && product.market && rows.none {
-                it.tipo == "traspaso" && (it.productoId == product.id || it.destinoId == product.id)
-            }) {
+        if (product != null && Rules.canMove(product, rows)) {
             ActionButton(R.string.port_move) { select(PortfolioAction.MOVE) }
         }
     }
@@ -68,20 +103,19 @@ internal fun PortfolioActions(
 
 @Composable
 internal fun NewOperation(
-    product: SyncProductoEntity?, rows: List<SyncMovimientoEntity>, onDismiss: () -> Unit,
+    onDismiss: () -> Unit,
+    ordinaryDialog: @Composable (() -> Unit) -> Unit = { dismiss ->
+        InvestmentMovementDialog(requireAccount = false, onDismiss = dismiss)
+    },
     onAction: (PortfolioAction) -> Unit,
 ) {
     var ordinary by rememberSaveable { mutableStateOf(false) }
-    BackHandler(onBack = onDismiss)
     FormColumn {
-        Text(stringResource(R.string.port_new), style = MaterialTheme.typography.headlineSmall)
         ActionButton(R.string.port_ordinary) { ordinary = true }
-        PortfolioActions(product, rows, onAction)
+        PortfolioActions(null, emptyList(), onAction)
         ActionButton(R.string.common_cancel, onDismiss)
     }
-    if (ordinary) InvestmentMovementDialog(
-        initialProductId = product?.id, requireAccount = false, onDismiss = onDismiss,
-    )
+    if (ordinary) ordinaryDialog(onDismiss)
 }
 
 @Composable
@@ -93,25 +127,35 @@ private fun FormColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 internal class PortfolioOperationViewModel(private val editor: PortfolioEditor) : ViewModel() {
+    private val _saved = MutableStateFlow(false)
+    val saved = _saved.asStateFlow()
+    private var opened: SyncMovimientoEntity? = null
+
+    fun original(id: String, rows: List<SyncMovimientoEntity>): SyncMovimientoEntity? =
+        opened ?: rows.find { it.id == id }?.also { opened = it }
+
     val data = editor.operationData.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     fun today() = editor.today()
-    suspend fun moves(productId: String, date: LocalDate) = editor.goals.moves(productId, date)
+    fun moves(productId: String, date: LocalDate) = editor.accountMoves.observe(productId, date)
+        .map { Result.success(it) }
+        .catch { cause ->
+            if (cause is CancellationException) throw cause
+            emit(Result.failure(cause))
+        }
 
     var saving by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
         private set
 
-    fun reset() { error = null }
-
-    fun save(done: () -> Unit, operation: suspend PortfolioEditor.() -> Unit) {
-        if (saving) return
+    fun save(operation: suspend PortfolioEditor.() -> Unit) {
+        if (saving || saved.value) return
         saving = true
-        reset()
+        error = null
         viewModelScope.launch {
             try {
                 editor.operation()
-                done()
+                _saved.value = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -129,46 +173,42 @@ internal fun OperationScreen(
     vm: PortfolioOperationViewModel = appViewModel { PortfolioOperationViewModel(it.sync.portfolioEditor) },
     close: () -> Unit,
 ) {
-    BackHandler { if (!vm.saving) close() }
-    LaunchedEffect(Unit) { vm.reset() }
+    val saved by vm.saved.collectAsStateWithLifecycle()
+    LaunchedEffect(saved) { if (saved) close() }
     val data by vm.data.collectAsStateWithLifecycle()
     val (market, rows) = data ?: run {
         LoadingBox()
         return
     }
-    val original = rows.find { it.id == editingId && it.action() == action }
+    val original = editingId?.let { vm.original(it, rows) }?.takeIf { it.action() == action }
     FormColumn {
-        Text(stringResource(if (original != null && action == PortfolioAction.TRANSFER)
-            R.string.port_edit else action.title), style = MaterialTheme.typography.headlineSmall)
-        if (editingId != null && original == null) {
-            Text(stringResource(R.string.port_missing), color = MaterialTheme.colorScheme.error)
-        } else if (action == PortfolioAction.MOVE) {
-            val product = market.products.find { it.id == productId }
-            if (product != null) MoveFields(product, vm, close)
-            else Text(stringResource(R.string.cartera_product_not_found))
-        } else {
-            MovementFields(action, productId, original, market, rows, vm, close)
+        when {
+            editingId != null && original == null -> FormError(stringResource(R.string.port_missing))
+            action == PortfolioAction.MOVE -> {
+                val product = market.products.find { it.id == productId }
+                if (product != null) MoveFields(product, vm)
+                else FormError(stringResource(R.string.cartera_product_not_found))
+            }
+            action == PortfolioAction.TRANSFER -> TransferFields(productId, original, market, rows, vm)
+            else -> AdjustFields(productId, original, market, rows, vm)
         }
-        vm.error?.let {
-            Text(it.ifEmpty { stringResource(R.string.port_error) }, color = MaterialTheme.colorScheme.error)
-        }
+        vm.error?.let { FormError(it.ifEmpty { stringResource(R.string.port_error) }) }
         if (!vm.saving) ActionButton(R.string.common_cancel, close)
     }
 }
 
 @Composable
-internal fun MovementFields(
-    action: PortfolioAction, productId: String?, original: SyncMovimientoEntity?,
-    market: PortfolioMarket, rows: List<SyncMovimientoEntity>, vm: PortfolioOperationViewModel, close: () -> Unit,
+internal fun TransferFields(
+    productId: String?, original: SyncMovimientoEntity?,
+    market: PortfolioMarket, rows: List<SyncMovimientoEntity>, vm: PortfolioOperationViewModel,
 ) {
-    val transfer = action == PortfolioAction.TRANSFER
-    val products = market.products.filter { if (transfer) Rules.canTransfer(it) else Rules.canAdjust(it) }
-    if (products.size < if (transfer) 2 else 1) {
-        Text(stringResource(if (transfer) R.string.port_need_two else R.string.port_need_price))
+    val products = market.products.filter(Rules::canTransfer)
+    if (products.size < 2) {
+        Text(stringResource(R.string.port_need_two))
         return
     }
     var source by rememberSaveable { mutableStateOf(original?.productoId ?: productId ?: products.first().id) }
-    var target by rememberSaveable { mutableStateOf(original?.destinoId ?: products.first { it.id != source || !transfer }.id) }
+    var target by rememberSaveable { mutableStateOf(original?.destinoId ?: products.first { it.id != source }.id) }
     var date by rememberSaveable { mutableStateOf(original?.let { LocalDate.ofEpochDay(it.fecha) } ?: vm.today()) }
     var units by rememberSaveable { mutableStateOf(original?.unidades.orEmpty()) }
     var incoming by rememberSaveable { mutableStateOf(original?.unidadesDestino) }
@@ -177,67 +217,100 @@ internal fun MovementFields(
     var note by rememberSaveable { mutableStateOf(original?.nota.orEmpty()) }
     val product = products.find { it.id == source }
     val destination = products.find { it.id == target }
-    fun name(p: SyncProductoEntity) = p.corto?.takeIf { it.isNotBlank() } ?: p.nombre
-    DropdownField(stringResource(if (transfer) R.string.port_from else R.string.port_product),
-        products, product, { name(it) }, { if (it != null) source = it.id })
-    if (transfer) DropdownField(stringResource(R.string.port_to), products, destination,
-        { name(it) }, { if (it != null) target = it.id })
+    DropdownField(stringResource(R.string.port_from), products, product,
+        { it.label }, { if (it != null) source = it.id })
+    DropdownField(stringResource(R.string.port_to), products, destination,
+        { it.label }, { if (it != null) target = it.id })
     DateField(stringResource(R.string.cartera_date), date, { date = it })
-    if (product == null || transfer && destination == null) {
-        Text(stringResource(R.string.cartera_product_not_found))
+    if (product == null || destination == null) {
+        FormError(stringResource(R.string.cartera_product_not_found))
         return
     }
-    val available = remember(rows, source, date, original) { Rules.unitsAt(source, date, rows, original?.id) }
-    val outgoing = MoneyMath.parse(units)
+    val outgoing = MoneyMath.parse(units).takeIf { product.market }
     if (product.market) {
-        AmountField(stringResource(if (transfer) R.string.port_out else R.string.port_bank), units, { units = it })
-        if (transfer) ActionButton(R.string.port_all) { units = MoneyMath.toInput(available) }
-    } else {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(total, role = Role.Checkbox) { total = it },
-            verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(total, null)
-            Text(stringResource(R.string.port_total))
+        AmountField(stringResource(R.string.port_out), units, { units = it }, isError = unreadableNumber(units))
+        ActionButton(R.string.cartera_all) {
+            units = MoneyMath.toInput(Rules.unitsAt(source, date, rows, original?.id))
         }
+    } else {
+        SwitchRow(stringResource(R.string.port_total), total) { total = it }
     }
-    val price = remember(market, source, date) { if (transfer && product.market) market.priceAt(source, date) else null }
-    val otherPrice = remember(market, target, date) { if (transfer && destination?.market == true) market.priceAt(target, date) else null }
+    val price = remember(market, source, date) { if (product.market) market.priceAt(source, date) else null }
+    val otherPrice = remember(market, target, date) { if (destination.market) market.priceAt(target, date) else null }
     val value = amount ?: Rules.suggestedAmount(outgoing, price)?.toPlainString().orEmpty()
     val received = incoming ?: Rules.suggestedUnits(MoneyMath.parse(value), otherPrice)?.toPlainString().orEmpty()
-    if (transfer && destination != null) {
-        AmountField(stringResource(R.string.port_amount), value, { amount = it }, suffix = stringResource(R.string.port_euro))
-        if (destination.market) AmountField(stringResource(R.string.port_in), received, { incoming = it })
-        if (Rules.hasImportedLots(target, rows)) {
-            Text(stringResource(R.string.port_lots, name(destination)), color = MaterialTheme.colorScheme.error)
-        }
-    } else {
-        Text(stringResource(R.string.port_calculated, MoneyMath.formatNumber(available, 0, 6)))
-        if (outgoing != null && outgoing.signum() >= 0) {
-            val delta = outgoing - available
-            Text(stringResource(R.string.port_difference, (if (delta.signum() >= 0) "+" else "−") +
-                MoneyMath.formatNumber(delta.abs(), 0, 6)))
-        }
+    AmountField(stringResource(R.string.port_amount), value, { amount = it },
+        suffix = stringResource(R.string.port_euro), isError = unreadableNumber(value))
+    if (destination.market) {
+        AmountField(stringResource(R.string.port_in), received, { incoming = it }, isError = unreadableNumber(received))
     }
-    OutlinedTextField(note, { note = it.take(200) }, Modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.cartera_note)) })
-    SaveButton(vm.saving, if (original != null) R.string.common_save else if (transfer) R.string.port_save else R.string.port_match) {
-        vm.save(close) {
-            if (transfer) saveTransfer(source, target, date,
-                MoneyMath.parse(value)?.let { MoneyMath.toMinor(it, "EUR") } ?: 0L,
-                outgoing, MoneyMath.parse(received), total, note, original?.id)
-            else saveAdjustment(source, date, outgoing, note, original?.id)
+    if (Rules.hasImportedLots(target, rows)) FormError(stringResource(R.string.port_lots, destination.label))
+    NoteField(note) { note = it }
+    val invalid = unreadableNumber(value) || (product.market && unreadableNumber(units)) ||
+        (destination.market && unreadableNumber(received))
+    SaveButton(vm.saving || invalid, if (original != null) R.string.common_save else R.string.port_save) {
+        vm.save {
+            saveTransfer(source, target, date, MoneyMath.parse(value)?.let { MoneyMath.toMinor(it, "EUR") } ?: 0L,
+                outgoing, MoneyMath.parse(received).takeIf { destination.market }, total, note, original)
         }
     }
 }
 
 @Composable
-private fun SaveButton(saving: Boolean, label: Int, click: () -> Unit) {
-    Button(onClick = click, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+internal fun AdjustFields(
+    productId: String?, original: SyncMovimientoEntity?,
+    market: PortfolioMarket, rows: List<SyncMovimientoEntity>, vm: PortfolioOperationViewModel,
+) {
+    val products = market.products.filter(Rules::canAdjust)
+    if (products.isEmpty()) {
+        Text(stringResource(R.string.port_need_price))
+        return
+    }
+    var source by rememberSaveable { mutableStateOf(original?.productoId ?: productId ?: products.first().id) }
+    var date by rememberSaveable { mutableStateOf(original?.let { LocalDate.ofEpochDay(it.fecha) } ?: vm.today()) }
+    var units by rememberSaveable { mutableStateOf(original?.unidades.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf(Rules.adjustmentNote(original?.nota)) }
+    val product = products.find { it.id == source }
+    DropdownField(stringResource(R.string.cartera_product), products, product,
+        { it.label }, { if (it != null) source = it.id })
+    DateField(stringResource(R.string.cartera_date), date, { date = it })
+    if (product == null) {
+        FormError(stringResource(R.string.cartera_product_not_found))
+        return
+    }
+    val available = remember(rows, source, date, original) {
+        val replaced = original ?: Rules.lastAdjustment(source, date, rows)
+        Rules.unitsAt(source, date, rows, replaced?.id)
+    }
+    AmountField(stringResource(R.string.port_bank), units, { units = it }, isError = unreadableNumber(units))
+    Text(stringResource(R.string.port_calculated, MoneyMath.formatNumber(available, 0, 6)))
+    val actual = MoneyMath.parse(units)
+    if (actual != null && actual.signum() >= 0) {
+        val delta = actual - available
+        Text(stringResource(R.string.port_difference, (if (delta.signum() >= 0) "+" else "−") +
+            MoneyMath.formatNumber(delta.abs(), 0, 6)))
+    }
+    NoteField(note) { note = it }
+    SaveButton(vm.saving || unreadableNumber(units), if (original != null) R.string.common_save else R.string.port_match) {
+        vm.save { saveAdjustment(source, date, actual, note, original) }
+    }
+}
+
+@Composable
+private fun NoteField(note: String, set: (String) -> Unit) {
+    OutlinedTextField(note, { set(it.take(200)) }, Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.cartera_note)) })
+}
+
+@Composable
+private fun SaveButton(disabled: Boolean, label: Int, click: () -> Unit) {
+    Button(onClick = click, enabled = !disabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(stringResource(label))
     }
 }
 
 @Composable
-private fun MoveFields(product: SyncProductoEntity, vm: PortfolioOperationViewModel, close: () -> Unit) {
+internal fun MoveFields(product: SyncProductoEntity, vm: PortfolioOperationViewModel) {
     var date by rememberSaveable { mutableStateOf(vm.today()) }
     var units by rememberSaveable { mutableStateOf("") }
     var from by rememberSaveable { mutableStateOf("") }
@@ -245,25 +318,24 @@ private fun MoveFields(product: SyncProductoEntity, vm: PortfolioOperationViewMo
     var deleting by remember { mutableStateOf<PortfolioMove?>(null) }
     Text(product.nombre)
     DateField(stringResource(R.string.cartera_date), date, { date = it })
-    val result by produceState<Result<PortfolioMoves>?>(null, date, product.id) {
-        value = null
-        value = runCatching { vm.moves(product.id, date) }
+    val result by key(product.id, date) {
+        remember(vm) { vm.moves(product.id, date) }.collectAsStateWithLifecycle(initialValue = null)
     }
     val data = result?.getOrNull()
     if (data == null) {
-        if (result == null) LoadingBox() else Text(stringResource(R.string.port_error))
+        if (result == null) LoadingBox() else FormError(stringResource(R.string.port_error))
         return
     }
-    val accounts = data.accounts.distinctBy { it.name.lowercase() }
+    val accounts = data.accounts.distinctBy { it.name.clave() }
     val source = accounts.find { it.id == from }
     if (data.allowed && accounts.size >= 2) {
-        DropdownField(stringResource(R.string.port_de), accounts, source, { it.name }, { from = it?.id.orEmpty() })
-        DropdownField(stringResource(R.string.port_a), accounts, accounts.find { it.id == to },
+        DropdownField(stringResource(R.string.port_move_from), accounts, source, { it.name }, { from = it?.id.orEmpty() })
+        DropdownField(stringResource(R.string.port_move_to), accounts, accounts.find { it.id == to },
             { it.name }, { to = it?.id.orEmpty() })
-        AmountField(stringResource(R.string.port_units), units, { units = it })
-        if (source != null) ActionButton(R.string.port_all) { units = MoneyMath.toInput(source.units) }
-        SaveButton(vm.saving, R.string.port_save) {
-            vm.save(close) { goals.move(product.id, date, MoneyMath.parse(units) ?: java.math.BigDecimal.ZERO, from, to) }
+        AmountField(stringResource(R.string.cartera_units), units, { units = it }, isError = unreadableNumber(units))
+        if (source != null) ActionButton(R.string.cartera_all) { units = MoneyMath.toInput(source.units) }
+        SaveButton(vm.saving || unreadableNumber(units), R.string.port_save) {
+            vm.save { accountMoves.move(product.id, date, MoneyMath.parse(units) ?: BigDecimal.ZERO, from, to) }
         }
     } else Text(stringResource(if (data.allowed) R.string.port_accounts else R.string.port_unavailable))
     if (data.rows.isNotEmpty()) Text(stringResource(R.string.port_history), style = MaterialTheme.typography.titleMedium)
@@ -272,12 +344,16 @@ private fun MoveFields(product: SyncProductoEntity, vm: PortfolioOperationViewMo
         HorizontalDivider()
         Text(formatDate(row.date))
         Text(stringResource(R.string.ops_transfer_products, data.names[row.from] ?: missing, data.names[row.to] ?: missing))
-        Text(stringResource(R.string.port_quantity, MoneyMath.formatNumber(row.units, 0, 10)))
-        ActionButton(R.string.common_delete) { deleting = row }
+        Text(stringResource(R.string.cartera_units_value, MoneyMath.formatNumber(row.units, 0, 10)))
+        val description = stringResource(R.string.port_delete_on, formatDate(row.date))
+        OutlinedButton(onClick = { deleting = row },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = description }) {
+            Text(stringResource(R.string.common_delete))
+        }
     }
     deleting?.let { row ->
         ConfirmDialog(title = stringResource(R.string.port_delete), text = formatDate(row.date),
-            onConfirm = { deleting = null; vm.save(close) { goals.deleteMove(row.id) } },
+            onConfirm = { deleting = null; vm.save { accountMoves.deleteMove(row.id) } },
             onDismiss = { deleting = null })
     }
 }

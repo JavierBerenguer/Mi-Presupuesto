@@ -2,7 +2,7 @@ package com.mipatrimonio.app.domain.calc.motor
 
 internal fun nombreBroker(entidad: String) = entidad.trim().split(Regex("[\\s\\p{Z}]+")).joinToString(" ")
 private fun Producto.broker() = nombreBroker(entidad)
-private fun String.clave() = uppercase().lowercase()
+internal fun String.clave() = uppercase().lowercase()
 private fun Movimiento.conUnidades() = tipo != "dividendo" && tipo != "comision"
 
 private class Division(val p: Posicion, val ops: MutableList<Movimiento>, cuentas: Map<String, String>) {

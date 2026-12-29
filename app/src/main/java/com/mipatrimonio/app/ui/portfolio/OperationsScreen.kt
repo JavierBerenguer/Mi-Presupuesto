@@ -28,8 +28,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
-import com.mipatrimonio.app.data.db.SyncMovimientoEntity
-import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.data.sync.PortfolioContribution
 import com.mipatrimonio.app.data.sync.PortfolioContributions
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -61,32 +59,15 @@ import java.time.YearMonth
 internal fun OperationsScreen(
     onConnect: () -> Unit,
     onOpenInvestment: (String) -> Unit,
+    onNew: () -> Unit,
+    onEdit: (PortfolioAction, String, String) -> Unit,
     viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
     operationsViewModel: OperationsViewModel = appViewModel { c -> OperationsViewModel(c.sync, c.ledger) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val operations by operationsViewModel.operations.collectAsStateWithLifecycle()
-    val editable = PortfolioEditable.current
-    var adding by rememberSaveable { mutableStateOf(false) }
-    var action by rememberSaveable { mutableStateOf<PortfolioAction?>(null) }
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    if (editable && action != null) {
-        OperationScreen(requireNotNull(action), null, editing) {
-            editing = null
-            action = null
-        }
-        return
-    }
-    if (editable && adding) {
-        NewOperation(null, emptyList(), onDismiss = { adding = false }) {
-            adding = false
-            action = it
-        }
-        return
-    }
     OperationsContent(state, operations, onConnect, viewModel::refresh, onOpenInvestment,
-        onNew = if (editable) ({ adding = true }) else null,
-        onEdit = { editing = it.id; action = it.action() },
+        onNew = onNew, onEdit = onEdit,
     )
 }
 
@@ -98,7 +79,7 @@ internal fun OperationsContent(
     onRefresh: () -> Unit,
     onOpenInvestment: (String) -> Unit,
     onNew: (() -> Unit)? = null,
-    onEdit: ((SyncMovimientoEntity) -> Unit)? = null,
+    onEdit: ((PortfolioAction, String, String) -> Unit)? = null,
 ) {
     if (state == null || operations == null) { LoadingBox(); return }
     var showContributions by rememberSaveable { mutableStateOf(false) }
@@ -113,7 +94,7 @@ internal fun OperationsContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { DesktopDataHeader(R.string.ops_title, summary.takeIf { showContributions }) }
-            if (onNew != null && !showContributions) item {
+            if (state.canEditPortfolio && onNew != null && !showContributions) item {
                 ActionButton(R.string.port_new, onNew)
             }
             if (state.failed) item {
@@ -130,7 +111,7 @@ internal fun OperationsContent(
                     onSelected = { showContributions = it == 1 },
                 )
             }
-            if (!showContributions) register(register, amounts, onOpenInvestment, if (onNew != null) onEdit else null)
+            if (!showContributions) register(register, amounts, onOpenInvestment, if (state.canEditPortfolio) onEdit else null)
             else if (summary?.detail == null) item { MissingWealthBlock(amounts) }
             else contributions(contributions, summary.detail.names, amounts)
         }
@@ -169,7 +150,7 @@ private fun rememberRegister(operations: List<InvestmentOperation>): RegisterFil
     )
 }
 
-private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmounts, onOpenInvestment: (String) -> Unit, onEdit: ((SyncMovimientoEntity) -> Unit)?) {
+private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmounts, onOpenInvestment: (String) -> Unit, onEdit: ((PortfolioAction, String, String) -> Unit)?) {
     if (register.operations.isEmpty()) {
         item { SectionCard { Text(stringResource(R.string.ops_empty)) } }
         return
@@ -190,7 +171,9 @@ private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmo
                 operations.forEachIndexed { index, operation ->
                     if (index > 0) RowDivider()
                     OperationRow(operation, amounts) {
-                        if (onEdit != null && operation.movement.action() != null) onEdit(operation.movement)
+                        val row = operation.movement
+                        val action = row.action()
+                        if (onEdit != null && action != null) onEdit(action, row.productoId, row.id)
                         else onOpenInvestment(operation.target)
                     }
                 }

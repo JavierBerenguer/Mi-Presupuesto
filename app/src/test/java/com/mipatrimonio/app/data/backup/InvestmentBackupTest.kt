@@ -120,6 +120,24 @@ class InvestmentBackupTest {
         assertEquals(listOf(purchase), dao.allMovimientos())
     }
 
+    @Test fun rechazaEnviosAlteradosAntesDeSustituirLaCartera() = runTest {
+        val row = """{"id":"e","producto":"p","fecha":"2024-01-03","desde":"a","hasta":"b","unidades":1.5}"""
+        fun copyWith(moves: String) = data.copy(investmentGoals = listOf(
+            SyncAjustesEntity(LOCAL_PROFILE, """{"traspasosCartera":$moves}""", time),
+        ))
+        val valid = copyWith("[$row]")
+        repository.restore(json.decode(json.encode(valid)))
+        val malformed = listOf("{}", "[null]", "[{}]", "[$row,42]",
+            "[${row.replace("2024-01-03", "03/01/2024")}]", "[${row.replace("2024-01-03", "2024-02-30")}]") +
+            listOf("0", "-1", "true", "null", "\"1.5\"").map { "[${row.replace("1.5", it)}]" } +
+            listOf("id", "producto", "desde", "hasta").map { "[${JSONObject(row).put(it, 1)}]" }
+        for (moves in malformed) {
+            val error = runCatching { repository.restore(copyWith(moves)) }.exceptionOrNull()
+            assertTrue(moves, error is BackupException.InvalidData)
+        }
+        assertEquals(valid.investmentGoals.single(), db.syncDao().goalsFor(LOCAL_PROFILE))
+    }
+
     @Test fun goalsRoundTripUseVersionThreeAndOlderCopiesRestoreTheDefaults() = runTest {
         val dao = db.syncDao()
         val goals = SyncAjustesEntity(LOCAL_PROFILE, """{"hitos":[5000.00],"colchon":{"modo":"importe","importe":900.00},"otro":1}""", time)

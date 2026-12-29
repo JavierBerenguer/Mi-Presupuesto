@@ -63,12 +63,13 @@ import java.time.LocalDate
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun ProductDetailScreen(
+internal fun ProductDetailScreen(
     productId: String,
     onEditProduct: () -> Unit = {},
     onDeleted: () -> Unit = {},
     openValuation: Boolean = false,
     openMovement: Boolean = false,
+    onOperation: (PortfolioAction, String?) -> Unit,
     viewModel: PortfolioViewModel = appViewModel { c ->
         PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, c.settings, notifications = c.notifications)
     },
@@ -99,7 +100,7 @@ fun ProductDetailScreen(
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = state.syncing, onRefresh = viewModel::refresh) {
         ProductDetailContent(
             productId, state, valuations, onEditProduct, vm::deleteProduct, vm::edit, vm::delete,
-            { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving,
+            { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving, onOperation,
         )
     }
     val error = editor.error ?: editor.errorRes?.let { stringResource(it) }
@@ -129,27 +130,13 @@ internal fun ProductDetailContent(
     clearError: () -> Unit = {},
     openMovement: Boolean = false,
     saving: Boolean = false,
+    onOperation: (PortfolioAction, String?) -> Unit = { _, _ -> },
 ) {
     var buying by rememberSaveable(productId) { mutableStateOf(openMovement) }
     var deletingProduct by rememberSaveable(productId) { mutableStateOf(false) }
     var deletingValue by remember { mutableStateOf<SyncValoracionEntity?>(null) }
     var editing by remember { mutableStateOf<SyncMovimientoEntity?>(null) }
     var deleting by remember { mutableStateOf<SyncMovimientoEntity?>(null) }
-    var action by rememberSaveable(productId) { mutableStateOf<PortfolioAction?>(null) }
-    var editingId by rememberSaveable(productId) { mutableStateOf<String?>(null) }
-    if (state.canEditPortfolio && action != null) {
-        OperationScreen(requireNotNull(action), productId, editingId) {
-            action = null
-            editingId = null
-            buying = false
-        }
-        return
-    }
-    if (state.canEditPortfolio && buying) {
-        NewOperation(state.products.find { it.id == productId }, state.movements,
-            onDismiss = { buying = false }, onAction = { action = it })
-        return
-    }
     if (state.loading) { LoadingBox(); return }
     val product = state.summary?.products?.firstOrNull { it.id == productId }
     if (product == null) {
@@ -199,7 +186,7 @@ internal fun ProductDetailContent(
                 }
             }
             if (canEditProduct && row != null) item {
-                PortfolioActions(row, state.movements) { action = it }
+                PortfolioActions(row, state.movements) { onOperation(it, null) }
             }
             if (canEditProduct) item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -243,8 +230,8 @@ internal fun ProductDetailContent(
                     movement, productType, state.accounts, hiddenAmount, incoming = movement.destinoId == productId,
                     canEditPortfolio = state.canEditPortfolio,
                     onEdit = {
-                        action = movement.action()
-                        if (action == null) editing = movement else editingId = movement.id
+                        val action = movement.action()
+                        if (action == null) editing = movement else onOperation(action, movement.id)
                     }, onDelete = { deleting = movement },
                 )
             }

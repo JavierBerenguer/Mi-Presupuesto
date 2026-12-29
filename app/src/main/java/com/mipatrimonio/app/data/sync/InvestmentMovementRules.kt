@@ -35,10 +35,24 @@ object InvestmentMovementRules {
     data class AdjustmentValues(val units: BigDecimal, val note: String)
 
     fun canTransfer(product: SyncProductoEntity) = product.deletedAt == null &&
-        product.tipo != "efectivo" && product.tipo != "deuda" && !isPrivateEquity(product)
+        !product.cash && !isPrivateEquity(product)
 
     fun canAdjust(product: SyncProductoEntity) = product.deletedAt == null &&
-        product.tipo != "efectivo" && product.tipo != "deuda" && product.market
+        !product.cash && product.market
+
+    fun canMove(product: SyncProductoEntity, movements: List<SyncMovimientoEntity>) =
+        canAdjust(product) && movements.none {
+            it.deletedAt == null && it.tipo == "traspaso" && (it.productoId == product.id || it.destinoId == product.id)
+        }
+
+    internal fun lastAdjustment(source: String, date: LocalDate, rows: List<SyncMovimientoEntity>) =
+        rows.asSequence().filter {
+            it.deletedAt == null && it.tipo == "ajuste" && it.productoId == source && it.fecha == date.toEpochDay()
+        }.maxWithOrNull(movementOrder)
+
+    private const val AUTOMATIC_NOTE = "Mi Patrimonio calculaba"
+
+    fun adjustmentNote(note: String?) = note.orEmpty().takeUnless { it.startsWith(AUTOMATIC_NOTE) }.orEmpty()
 
     fun hasImportedLots(productId: String, movements: List<SyncMovimientoEntity>) = movements.any {
         it.deletedAt == null && it.productoId == productId && it.tipo == "compra" &&
@@ -55,12 +69,11 @@ object InvestmentMovementRules {
         return amount.divide(price, 6, HALF_EVEN).stripTrailingZeros()
     }
 
-    private fun validateDate(date: LocalDate, today: LocalDate) {
+    internal fun validateDate(date: LocalDate, today: LocalDate) {
         require(date <= today) { "La fecha ${date.format(SPANISH_DATE)} es futura." }
         require(date.year in 1950..2100) { "La fecha ${date.format(SPANISH_DATE)} parece un error." }
     }
 
-    private val SyncProductoEntity.label get() = corto.orEmpty().ifBlank { nombre }
     private fun BigDecimal.roundUnits() = setScale(8, HALF_EVEN).stripTrailingZeros()
 
     private fun transferUnits(product: SyncProductoEntity, value: BigDecimal?, outgoing: Boolean): BigDecimal {
@@ -125,7 +138,7 @@ object InvestmentMovementRules {
         require(units.signum() >= 0) { "Cuántas unidades tienes según tu banco no puede ser menor que 0." }
         return AdjustmentValues(units.roundUnits(), note.orEmpty().trim().ifBlank {
             val calculated = unitsAt(product.id, date, movements, editingId)
-            "Mi Patrimonio calculaba ${MoneyMath.formatQuantity(calculated)}"
+            "$AUTOMATIC_NOTE ${MoneyMath.formatQuantity(calculated)}"
         })
     }
 
@@ -180,7 +193,7 @@ object InvestmentMovementRules {
             val available = unitsAt(product.id, date, movements, editingId)
             val tolerance = maxOf(BigDecimal("0.0001"), available.abs().multiply(BigDecimal("0.000001")))
             require(units <= available.add(tolerance)) {
-                saleExceedsMessage(date, product.corto ?: product.nombre, available, units)
+                saleExceedsMessage(date, product.label, available, units)
             }
             validatedUnits = clampSaleUnits(units, available)
         }

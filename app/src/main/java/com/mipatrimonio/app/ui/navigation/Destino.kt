@@ -82,6 +82,8 @@ object Rutas {
     const val RECURRENTE = "orden-permanente/{id}"
     const val APUNTE = "apunte/{id}"
     const val SINCRONIZACION = "sincronizacion-rumbo"
+    const val NUEVA_OPERACION = "operaciones/nueva"
+    const val OPERACION = "operaciones/formulario/{accion}?producto={producto}&operacion={operacion}"
     const val NUEVO_PRODUCTO = "cartera/nuevo"
     const val EDITAR_PRODUCTO = "cartera/editar/{id}"
     const val OBJETIVO_FONDO = "objetivos/fondo"
@@ -97,6 +99,12 @@ object Rutas {
     fun ensenarNotificacion(id: String) = "automatizacion-notificaciones/ensenar/$id"
     fun configurarRegla(id: String) = "automatizacion-notificaciones/regla/$id"
     fun estructura(id: String) = "automatizacion-notificaciones/estructura/$id"
+    fun operacion(accion: String, producto: String? = null, operacion: String? = null) =
+        Uri.parse("operaciones/formulario").buildUpon().appendPath(accion).apply {
+            producto?.let { appendQueryParameter("producto", it) }
+            operacion?.let { appendQueryParameter("operacion", it) }
+        }.build().toString()
+
     fun productoCartera(id: String) = "cartera/producto/$id"
     fun automatizacionNotificaciones(tab: String) = "$AUTOMATIZACION_NOTIFICACIONES?tab=$tab"
 }

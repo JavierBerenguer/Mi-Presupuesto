@@ -13,9 +13,9 @@ internal suspend fun SyncDao.failOutbox(row: SyncOutboxEntity, response: SyncHtt
 }
 
 /** Los envíos entre carteras viajan sueltos, `{id: fila}` o `{id: null}` si se borra: los demás de la lista no se tocan. */
-private fun JSONObject.mergedInto(list: JSONArray?): JSONArray {
+internal fun JSONObject.mergedInto(list: List<JSONObject>): JSONArray {
     val merged = JSONArray()
-    for (i in 0 until (list?.length() ?: 0)) list!!.getJSONObject(i).let { if (!has(it.getString("id"))) merged.put(it) }
+    list.forEach { if (!has(it.getString("id"))) merged.put(it) }
     keys().forEach { id -> if (!isNull(id)) merged.put(getJSONObject(id)) }
     return merged
 }
@@ -63,7 +63,7 @@ internal class InvestmentOutbox(
             if (current == null) conflict?.let { return dao.failOutbox(row, it) }
             val data = current?.optJSONObject("datos") ?: JSONObject()
             if (delta.isNull(key)) data.remove(key)
-            else if (key == MOVES) data.put(key, delta.getJSONObject(key).mergedInto(data.optJSONArray(key)))
+            else if (key == MOVES) data.put(key, delta.getJSONObject(key).mergedInto(data.moveRows()))
             else data.put(key, delta.get(key))
             val body = JSONObject().put("datos", data)
             val request = if (current == null) {

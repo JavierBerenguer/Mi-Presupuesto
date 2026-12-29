@@ -11,23 +11,10 @@ import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
-import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
-
-internal fun PortfolioMarket.priceAt(productId: String, date: LocalDate): BigDecimal? {
-    val start = date.minusDays(7).toString()
-    val end = date.toString()
-    val latest = prices.firstOrNull { it.productoId == productId && it.fecha in start..end }
-    val close = closes.asSequence().filter { it.productoId == productId && it.fecha in start..end }
-        .maxByOrNull { it.fecha }
-    val value = if (latest != null && (close == null || latest.fecha >= close.fecha)) {
-        latest.precioEur
-    } else close?.precioEur
-    return value?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
-}
 
 internal fun unpack(value: Any?): Any? = when (value) {
     is JSONObject -> value.keys().asSequence().associateWith { unpack(value.get(it)) }
@@ -36,14 +23,7 @@ internal fun unpack(value: Any?): Any? = when (value) {
     else -> value
 }
 
-private fun JSONObject.transfers(): List<Envio> {
-    val rows = optJSONArray("traspasosCartera") ?: return emptyList()
-    return List(rows.length()) { index ->
-        val row = rows.getJSONObject(index)
-        Envio(row.getString("producto"), dia(row.getString("fecha")), row.getString("desde"),
-            row.getString("hasta"), row.getDouble("unidades"))
-    }
-}
+private fun JSONObject.transfers(): List<Envio> = readMoves().map { it.toEngine() }
 
 private fun settings(data: JSONObject): Ajustes {
     fun value(key: String, start: Any? = null) = if (data.has(key)) unpack(data.get(key)) else start
@@ -148,7 +128,7 @@ internal data class EngineInput(
             val item = catalog[row.productoId] ?: return@mapNotNull null
             val original = row.operation()
             val op = original.completeUnits(item.market, closes[item.id].orEmpty()) ?: original.also {
-                missingClose(it.fecha, item.corto.orEmpty().ifBlank { item.nombre })
+                missingClose(it.fecha, item.label)
             }
             Movimiento(item.id, dia(op.fecha.toString()), op.tipo, op.unidades.toDouble(), op.importe.toDouble(),
                 op.comision.toDouble(), row.cuentaId.orEmpty(), op.id, op.destino.orEmpty(), op.unidadesDestino.toDouble(), row.total.toBoolean())
