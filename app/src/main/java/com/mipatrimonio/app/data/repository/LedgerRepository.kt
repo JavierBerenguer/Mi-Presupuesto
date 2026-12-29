@@ -98,7 +98,7 @@ class LedgerRepository(
             NotificationRecord(
                 row.id, row.packageName, row.postedAt, row.text, row.amountMinor, row.currency,
                 row.structureId, row.ruleId, row.variableText, enumValueOf<NotificationRecordStatus>(row.status),
-                row.transactionId, row.createdAt, row.syncMovementId,
+                row.transactionId, row.createdAt, row.syncMovementId, row.transferId,
             )
         }
     }
@@ -320,6 +320,8 @@ class LedgerRepository(
         require(account.useInApp) { "La cuenta no admite apuntes" }
         require(!account.archived) { "La cuenta está archivada" }
         require(account.currency == transaction.currency) { "La divisa del apunte debe ser la de la cuenta" }
+        // Un formulario abierto no puede devolver a la vida un apunte borrado o convertido en transferencia.
+        require(transactionDao.getByIdIncludingDeleted(transaction.id)?.deletedAt == null) { "El apunte ya no existe" }
         validateTransactionGroupChange(transaction)
         transactionDao.upsert(transaction.copy(updatedAt = clock()).toEntity())
     }
@@ -379,6 +381,7 @@ class LedgerRepository(
         require(from.useInApp && to.useInApp) { "La cuenta no admite transferencias" }
         BalanceCalculator.validateTransfer(from, to, transfer.fromAmountMinor, transfer.toAmountMinor)
             ?.let { throw IllegalArgumentException(it) }
+        require(transferDao.getByIdIncludingDeleted(transfer.id)?.deletedAt == null) { "La transferencia ya no existe" }
         transferDao.upsert(transfer.toEntity(updatedAt = clock()))
     }
 

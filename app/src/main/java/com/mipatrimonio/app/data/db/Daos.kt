@@ -259,8 +259,8 @@ interface TransferDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(entity: TransferEntity): Long
 
-    @Query("UPDATE transfer SET deletedAt = :at, updatedAt = :at WHERE id = :id AND deletedAt IS NULL")
-    suspend fun markDeleted(id: String, at: Long)
+    @Transaction
+    suspend fun markDeleted(id: String, at: Long) = markRows(listOf(id), at)
 
     @Query("""
         SELECT id, epochDay FROM transfer
@@ -271,8 +271,17 @@ interface TransferDao {
         idPrefix: String, remoteIds: List<String>, fromEpochDay: Long, markPrefix: String?,
     ): List<RecurringOccurrence>
 
+    @Transaction
+    suspend fun markRows(ids: List<String>, at: Long) {
+        clearNotificationRecords(ids)
+        markTransfers(ids, at)
+    }
+
+    @Query("UPDATE notification_record SET transferId = NULL WHERE transferId IN (:ids)")
+    suspend fun clearNotificationRecords(ids: List<String>)
+
     @Query("UPDATE transfer SET deletedAt = :at, updatedAt = :at WHERE id IN (:ids) AND deletedAt IS NULL")
-    suspend fun markRows(ids: List<String>, at: Long)
+    suspend fun markTransfers(ids: List<String>, at: Long)
 
     @Query("SELECT COUNT(*) FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND deletedAt IS NULL")
     suspend fun countForAccount(accountId: String): Int
@@ -442,17 +451,23 @@ interface NotificationDao {
     @Query("SELECT * FROM notification_record WHERE id = :id") suspend fun getRecord(id: String): NotificationRecordEntity?
     @Query("SELECT * FROM notification_record WHERE transactionId = :transactionId LIMIT 1")
     suspend fun getRecordForTransaction(transactionId: String): NotificationRecordEntity?
+    @Query("SELECT * FROM notification_record WHERE transferId = :transferId LIMIT 1")
+    suspend fun getRecordForTransfer(transferId: String): NotificationRecordEntity?
     @Query("SELECT * FROM notification_record WHERE status IN ('PENDIENTE_ESTRUCTURA','PENDIENTE_REGLA','PENDIENTE_CUENTA','PENDIENTE_SINCRONIZACION') ORDER BY createdAt, id")
     suspend fun getPendingRecords(): List<NotificationRecordEntity>
-    @Query("SELECT * FROM notification_record WHERE structureId = :structureId AND transactionId IS NOT NULL AND postedAt BETWEEN :fromInclusive AND :toInclusive")
-    suspend fun getRecordsWithTransactionBetween(structureId: String, fromInclusive: Long, toInclusive: Long): List<NotificationRecordEntity>
+    @Query("""
+        SELECT * FROM notification_record WHERE structureId = :structureId
+        AND (transactionId IS NOT NULL OR transferId IS NOT NULL)
+        AND (postedAt BETWEEN :fromInclusive AND :toInclusive OR id = :sourceId)
+    """)
+    suspend fun getLinkedRecords(structureId: String, fromInclusive: Long, toInclusive: Long, sourceId: String?): List<NotificationRecordEntity>
 
     @Query("SELECT * FROM notification_record WHERE packageName = :packageName AND postedAt BETWEEN :fromInclusive AND :toInclusive")
     suspend fun getRecordsBetween(packageName: String, fromInclusive: Long, toInclusive: Long): List<NotificationRecordEntity>
     @Upsert suspend fun upsertRecord(row: NotificationRecordEntity)
-    @Query("UPDATE notification_record SET status = 'DESCARTADA' WHERE id = :id AND transactionId IS NULL")
+    @Query("UPDATE notification_record SET status = 'DESCARTADA' WHERE id = :id AND transactionId IS NULL AND transferId IS NULL AND syncMovementId IS NULL")
     suspend fun discardRecord(id: String): Int
-    @Query("UPDATE notification_record SET status = 'CREADA_MANUAL', transactionId = :transactionId WHERE id = :id AND transactionId IS NULL")
+    @Query("UPDATE notification_record SET status = 'CREADA_MANUAL', transactionId = :transactionId WHERE id = :id AND transactionId IS NULL AND transferId IS NULL AND syncMovementId IS NULL")
     suspend fun markRecordCreatedManually(id: String, transactionId: String): Int
     @Query("DELETE FROM notification_record WHERE status = 'DESCARTADA' AND createdAt < :cutoff")
     suspend fun deleteDiscardedRecordsOlderThan(cutoff: Long): Int

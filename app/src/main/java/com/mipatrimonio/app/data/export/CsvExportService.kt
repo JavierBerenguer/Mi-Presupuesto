@@ -157,21 +157,23 @@ class CsvExportService(
         }
 
         private fun notificationRuleRows(data: CsvExportData): List<List<String>> = rows(
-            listOf("id", "estructura_id", "clave_variable", "texto_variable", "titulo", "detalle", "categoria_id", "activa", "producto_id"),
+            listOf("id", "estructura_id", "clave_variable", "texto_variable", "titulo", "detalle", "categoria_id", "activa", "producto_id", "cuenta_transferencia_id"),
         ) {
             data.notificationRules.map { value ->
                 listOf(value.id, value.structureId, value.variableKey, value.variableDisplay, value.title.orEmpty(),
-                    value.detail.orEmpty(), value.categoryId.orEmpty(), yesNo(value.enabled), value.productId.orEmpty())
+                    value.detail.orEmpty(), value.categoryId.orEmpty(), yesNo(value.enabled), value.productId.orEmpty(),
+                    value.transferAccountId.orEmpty())
             }
         }
 
         private fun notificationRecordRows(data: CsvExportData, zoneId: ZoneId): List<List<String>> = rows(
-            listOf("id", "aplicacion", "fecha", "texto", "importe_minor", "divisa", "estructura_id", "regla_id", "texto_variable", "estado", "apunte_id", "movimiento_sync_id"),
+            listOf("id", "aplicacion", "fecha", "texto", "importe_minor", "divisa", "estructura_id", "regla_id", "texto_variable", "estado", "apunte_id", "movimiento_sync_id", "transferencia_id"),
         ) {
             data.notificationRecords.map { value ->
                 listOf(value.id, value.packageName, Instant.ofEpochMilli(value.postedAt).atZone(zoneId).toString(), value.text,
                     value.amountMinor?.toString().orEmpty(), value.currency.orEmpty(), value.structureId.orEmpty(), value.ruleId.orEmpty(),
-                    value.variableText.orEmpty(), value.status, value.transactionId.orEmpty(), value.syncMovementId.orEmpty())
+                    value.variableText.orEmpty(), value.status, value.transactionId.orEmpty(), value.syncMovementId.orEmpty(),
+                    value.transferId.orEmpty())
             }
         }
 

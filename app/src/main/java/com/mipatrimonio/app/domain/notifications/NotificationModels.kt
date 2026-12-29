@@ -78,6 +78,16 @@ fun pickAccountMapping(
         .firstOrNull()
 }
 
+/** [mappingMatched]: la cuenta sale de una clave de la multicuenta y no de la cuenta general de la app. */
+data class AccountSelection(val accountId: String?, val mappingMatched: Boolean)
+
+fun selectAccount(
+    text: String, generalAccountId: String?, multiAccount: Boolean, mappings: List<NotificationAccountMapping>,
+): AccountSelection {
+    val mapping = if (multiAccount) pickAccountMapping(text, mappings) else null
+    return AccountSelection(mapping?.accountId ?: generalAccountId, mapping != null)
+}
+
 data class NotificationDiagnostic(
     val id: String,
     val packageName: String,

@@ -1,17 +1,39 @@
 package com.mipatrimonio.app.domain.notifications
 
+import com.mipatrimonio.app.domain.model.Account
+
 enum class NotificationDirection { SEGUN_SIGNO, INGRESO, GASTO }
-enum class NotificationTarget { APUNTE, COMPRA, DIVIDENDO }
+enum class NotificationTarget { APUNTE, COMPRA, DIVIDENDO, TRANSFERENCIA }
 
 /** Destinos que crean un movimiento de inversión en la cartera sincronizada, no un apunte local. */
-val NotificationTarget.isInvestment: Boolean get() = this != NotificationTarget.APUNTE
+val NotificationTarget.isInvestment: Boolean
+    get() = this == NotificationTarget.COMPRA || this == NotificationTarget.DIVIDENDO
+
+/** La cuenta de una notificación solo sirve si está activa, se usa en la app y tiene la misma moneda. */
+fun Account.acceptsNotification(currency: String?): Boolean = !archived && useInApp && this.currency == currency
+
+/** Origen y destino de una transferencia entre la cuenta de la notificación ([own]) y la de la regla ([other]). */
+fun transferRoute(kind: ProposalKind, own: Account, other: Account): Pair<Account, Account> =
+    if (kind == ProposalKind.INGRESO) other to own else own to other
+
+enum class TransferAccountProblem { MISSING, ARCHIVED, DISABLED, CURRENCY, SAME }
+
+fun transferAccountProblem(account: Account?, notificationAccountId: String?, currency: String?): TransferAccountProblem? =
+    when {
+        account == null -> TransferAccountProblem.MISSING
+        account.archived -> TransferAccountProblem.ARCHIVED
+        !account.useInApp -> TransferAccountProblem.DISABLED
+        account.currency != currency -> TransferAccountProblem.CURRENCY
+        account.id == notificationAccountId -> TransferAccountProblem.SAME
+        else -> null
+    }
 
 /**
  * Tipos de producto de la cartera que admite cada destino. La compra deja fuera efectivo, deuda e inmuebles; el
  * dividendo admite también efectivo e inmuebles (intereses, rentas), pero nunca deuda.
  */
 fun NotificationTarget.acceptsProductType(type: String): Boolean = when (this) {
-    NotificationTarget.APUNTE -> false
+    NotificationTarget.APUNTE, NotificationTarget.TRANSFERENCIA -> false
     NotificationTarget.COMPRA -> type.lowercase() !in setOf("efectivo", "deuda", "inmueble")
     NotificationTarget.DIVIDENDO -> type.lowercase() != "deuda"
 }
@@ -54,6 +76,7 @@ data class NotificationRule(
     val id: String, val structureId: String, val variableKey: String, val variableDisplay: String,
     val title: String? = null, val detail: String? = null, val categoryId: String? = null,
     val enabled: Boolean = true, val createdAt: Long, val updatedAt: Long, val productId: String? = null,
+    val transferAccountId: String? = null,
 )
 
 data class NotificationRecord(
@@ -61,6 +84,7 @@ data class NotificationRecord(
     val amountMinor: Long?, val currency: String?, val structureId: String?, val ruleId: String?,
     val variableText: String?, val status: NotificationRecordStatus, val transactionId: String?, val createdAt: Long,
     val syncMovementId: String? = null,
+    val transferId: String? = null,
 )
 
 data class NotificationDefaults(
@@ -70,6 +94,7 @@ data class NotificationDefaults(
 data class NotificationRuleValues(
     val title: String? = null, val detail: String? = null, val categoryId: String? = null,
     val productId: String? = null,
+    val transferAccountId: String? = null,
 )
 data class TemplateMatch(val variableText: String, val amount: RecognizedAmount)
 data class NotificationPreview(

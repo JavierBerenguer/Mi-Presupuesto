@@ -28,7 +28,13 @@ class BackupJson {
                 .putRows("investment_valuation", data.investmentValuations, ::valuation)
         }
         if (data.investmentGoals.isNotEmpty()) tables.putRows("investment_goals", data.investmentGoals, ::goals)
-        val dbVersion = if (data.recurringRules.any { it.deletedAt != null }) BACKUP_DB_VERSION else LEGACY_BACKUP_DB_VERSION
+        val dbVersion = when {
+            data.notificationStructures.any { it.target == "TRANSFERENCIA" } ||
+                data.notificationRules.any { it.transferAccountId != null } ||
+                data.notificationRecords.any { it.transferId != null } -> BACKUP_DB_VERSION
+            data.recurringRules.any { it.deletedAt != null } -> DELETED_RULE_BACKUP_DB_VERSION
+            else -> LEGACY_BACKUP_DB_VERSION
+        }
         val root = JSONObject()
             .put("format", BACKUP_FORMAT)
             .put("formatVersion", data.formatVersion)
@@ -239,13 +245,13 @@ class BackupJson {
         "id" to v.id, "structureId" to v.structureId, "variableKey" to v.variableKey, "variableDisplay" to v.variableDisplay,
         "title" to v.title, "detail" to v.detail, "categoryId" to v.categoryId, "enabled" to v.enabled,
         "createdAt" to v.createdAt, "updatedAt" to v.updatedAt,
-        "productId" to v.productId,
+        "productId" to v.productId, "transferAccountId" to v.transferAccountId,
     )
     private fun notificationRecord(v: NotificationRecordEntity) = row(
         "id" to v.id, "packageName" to v.packageName, "postedAt" to v.postedAt, "text" to v.text,
         "amountMinor" to v.amountMinor, "currency" to v.currency, "structureId" to v.structureId, "ruleId" to v.ruleId,
         "variableText" to v.variableText, "status" to v.status, "transactionId" to v.transactionId, "createdAt" to v.createdAt,
-        "syncMovementId" to v.syncMovementId,
+        "syncMovementId" to v.syncMovementId, "transferId" to v.transferId,
     )
 
     private fun readAccount(j: JSONObject) = AccountEntity(
@@ -272,8 +278,15 @@ class BackupJson {
     )
     private fun readProposal(j: JSONObject) = PendingProposalEntity(j.s("id"), j.s("packageName"), j.ns("accountId"), j.s("kind"), j.l("amountMinor"), j.s("currency"), j.ns("merchant"), j.s("confidence"), j.s("parserId"), j.l("postedAt"), j.s("status"), j.ns("resultingTransactionId"), j.l("createdAt"))
     private fun readNotificationStructure(j: JSONObject) = NotificationStructureEntity(j.s("id"), j.s("packageName"), j.s("name"), j.s("template"), j.s("direction"), j.ns("defaultTitle"), j.ns("defaultDetail"), j.ns("defaultCategoryId"), j.b("enabled"), j.l("createdAt"), j.l("updatedAt"), j.os("target", "APUNTE"), j.ns("defaultProductId"), j.ob("generatesRoundUp", false), j.ob("isRoundUpInvestment", false), j.ob("reinvestsDividend", false))
-    private fun readNotificationRule(j: JSONObject) = NotificationRuleEntity(j.s("id"), j.s("structureId"), j.s("variableKey"), j.s("variableDisplay"), j.ns("title"), j.ns("detail"), j.ns("categoryId"), j.b("enabled"), j.l("createdAt"), j.l("updatedAt"), j.ns("productId"))
-    private fun readNotificationRecord(j: JSONObject) = NotificationRecordEntity(j.s("id"), j.s("packageName"), j.l("postedAt"), j.s("text"), j.nl("amountMinor"), j.ns("currency"), j.ns("structureId"), j.ns("ruleId"), j.ns("variableText"), j.s("status"), j.ns("transactionId"), j.l("createdAt"), j.ns("syncMovementId"))
+    private fun readNotificationRule(j: JSONObject) = NotificationRuleEntity(
+        j.s("id"), j.s("structureId"), j.s("variableKey"), j.s("variableDisplay"), j.ns("title"), j.ns("detail"),
+        j.ns("categoryId"), j.b("enabled"), j.l("createdAt"), j.l("updatedAt"), j.ns("productId"), j.ns("transferAccountId"),
+    )
+    private fun readNotificationRecord(j: JSONObject) = NotificationRecordEntity(
+        j.s("id"), j.s("packageName"), j.l("postedAt"), j.s("text"), j.nl("amountMinor"), j.ns("currency"),
+        j.ns("structureId"), j.ns("ruleId"), j.ns("variableText"), j.s("status"), j.ns("transactionId"),
+        j.l("createdAt"), j.ns("syncMovementId"), j.ns("transferId"),
+    )
 }
 
 private fun row(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }

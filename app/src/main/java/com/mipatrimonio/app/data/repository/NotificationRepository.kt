@@ -3,9 +3,12 @@ package com.mipatrimonio.app.data.repository
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.*
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
+import com.mipatrimonio.app.domain.model.Transfer
+import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
 import com.mipatrimonio.app.domain.notifications.*
 import java.time.Instant
@@ -310,7 +313,7 @@ class NotificationRepository(
         dao.upsertStructure(structure.toEntity())
         val rule = NotificationRule(idFactory(), structure.id, normalizeVariable(result.variableText), result.variableText,
             ruleValues.title.clean(), ruleValues.detail.clean(), ruleValues.categoryId.clean(), true, now, now,
-            ruleValues.productId.clean())
+            ruleValues.productId.clean(), ruleValues.transferAccountId.clean().takeIf { target == NotificationTarget.TRANSFERENCIA })
         dao.upsertRule(rule.toEntity())
         dao.upsertRecord(resolveRecord(record, requireNotNull(dao.getAuthorizationRule(record.packageName))))
         reprocessPendingLocked()
@@ -326,8 +329,11 @@ class NotificationRepository(
         val existing = dao.getRuleForKey(structureId, key)
         val rule = NotificationRule(existing?.id ?: idFactory(), structureId, key, display,
             values.title.clean(), values.detail.clean(), values.categoryId.clean(), true, existing?.createdAt ?: now, now,
-            values.productId.clean())
-        dao.upsertRule(rule.toEntity()); refreshTodayTransactions(existing?.toDomain(), rule); reprocessPendingLocked(); rule
+            values.productId.clean(), values.transferAccountId.clean())
+        dao.upsertRule(rule.toEntity())
+        applyRuleToRecords(existing?.toDomain(), rule, record.id)
+        reprocessPendingLocked()
+        rule
     }
 
     suspend fun saveStructure(value: NotificationStructure) = db.withTransaction {
@@ -344,38 +350,126 @@ class NotificationRepository(
     suspend fun saveRule(value: NotificationRule) = db.withTransaction {
         val previous = dao.getRule(value.id)?.toDomain()
         val saved = value.copy(variableKey = normalizeVariable(value.variableDisplay), updatedAt = clock())
-        dao.upsertRule(saved.toEntity()); refreshTodayTransactions(previous, saved); reprocessPendingLocked()
+        dao.upsertRule(saved.toEntity()); applyRuleToRecords(previous, saved); reprocessPendingLocked()
     }
 
     /**
-     * Al crear o cambiar la regla de un comercio, actualiza los apuntes **de hoy** de ese comercio en esa estructura:
-     * los que ya seguían la regla y los que se crearon con la regla general. Campo a campo (título, detalle y
-     * categoría), solo si el campo sigue como lo dejó la regla anterior: lo que se editó a mano se respeta.
+     * Al crear o cambiar una regla, la aplica a lo que ya se anotó **hoy** con ese nombre en esa estructura, tanto si
+     * seguía la regla como si se creó con la general. Campo a campo, solo si el campo sigue como lo dejó la regla
+     * anterior: lo que se editó a mano se respeta. Con cuenta en una estructura de transferencias, los apuntes pasan a
+     * ser transferencias, también el de [sourceId] (la notificación desde la que se crea la regla) aunque no sea de hoy.
+     * Quitar la cuenta no toca lo ya anotado.
      */
-    private suspend fun refreshTodayTransactions(previous: NotificationRule?, rule: NotificationRule) {
+    private suspend fun applyRuleToRecords(previous: NotificationRule?, rule: NotificationRule, sourceId: String? = null) {
         if (!rule.enabled) return
         val structure = dao.getStructure(rule.structureId)?.let { runCatching { it.toDomain() }.getOrNull() } ?: return
         val today = Instant.ofEpochMilli(clock()).atZone(zoneId).toLocalDate()
         val from = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
         val to = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
-        for (record in dao.getRecordsWithTransactionBetween(rule.structureId, from, to)) {
-            val variable = record.variableText ?: continue
-            if (normalizeVariable(variable) != rule.variableKey) continue
+        val transfers = structure.target == NotificationTarget.TRANSFERENCIA
+        val toTransfer = transfers && rule.transferAccountId != null
+        val accountRemoved = transfers && !toTransfer && previous?.transferAccountId != null
+        for (record in dao.getLinkedRecords(rule.structureId, from, to, sourceId.takeIf { toTransfer })) {
+            if (record.variableText?.let(::normalizeVariable) != rule.variableKey) continue
             if (record.ruleId != null && record.ruleId != rule.id) continue
-            val transaction = db.transactionDao().getById(record.transactionId ?: continue) ?: continue
-            val before = if (record.ruleId == null) null else previous?.takeIf { it.enabled }
-            fun title(r: NotificationRule?) = r?.title.clean() ?: structure.defaultTitle.clean() ?: variable
-            fun detail(r: NotificationRule?) = r?.detail.clean() ?: structure.defaultDetail.clean().orEmpty()
-            fun category(r: NotificationRule?) = r?.categoryId ?: structure.defaultCategoryId
-            val updated = transaction.copy(
-                description = if (transaction.description == title(before)) title(rule) else transaction.description,
-                notes = if (transaction.notes == detail(before)) detail(rule) else transaction.notes,
-                categoryId = if (transaction.categoryId == category(before)) category(rule) else transaction.categoryId,
-            )
-            if (updated != transaction) db.transactionDao().upsert(updated.copy(updatedAt = clock()))
-            if (record.ruleId == null) dao.upsertRecord(record.copy(ruleId = rule.id))
+            when {
+                record.transferId != null -> if (toTransfer && record.postedAt in from..to) refreshTransfer(record, structure, previous, rule)
+                toTransfer -> convertTransaction(record, structure, rule)
+                accountRemoved -> Unit
+                else -> refreshTransaction(record, structure, previous, rule)
+            }
         }
     }
+
+    private fun titleFor(rule: NotificationRule?, structure: NotificationStructure, variable: String) =
+        rule?.title.clean() ?: structure.defaultTitle.clean() ?: variable
+
+    private suspend fun refreshTransaction(
+        record: NotificationRecordEntity, structure: NotificationStructure, previous: NotificationRule?, rule: NotificationRule,
+    ) {
+        val transaction = record.transactionId?.let { db.transactionDao().getById(it) } ?: return
+        val variable = record.variableText.orEmpty()
+        val before = if (record.ruleId == null) null else previous?.takeIf { it.enabled }
+        fun title(r: NotificationRule?) = titleFor(r, structure, variable)
+        fun detail(r: NotificationRule?) = r?.detail.clean() ?: structure.defaultDetail.clean().orEmpty()
+        fun category(r: NotificationRule?) = r?.categoryId ?: structure.defaultCategoryId
+        val updated = transaction.copy(
+            description = if (transaction.description == title(before)) title(rule) else transaction.description,
+            notes = if (transaction.notes == detail(before)) detail(rule) else transaction.notes,
+            categoryId = if (transaction.categoryId == category(before)) category(rule) else transaction.categoryId,
+        )
+        if (updated != transaction) db.transactionDao().upsert(updated.copy(updatedAt = clock()))
+        if (record.ruleId == null) dao.upsertRecord(record.copy(ruleId = rule.id))
+    }
+
+    /** Cambia el apunte por una transferencia si sigue tal como lo creó la notificación. */
+    private suspend fun convertTransaction(record: NotificationRecordEntity, structure: NotificationStructure, rule: NotificationRule) {
+        val transaction = record.transactionId?.let { db.transactionDao().getById(it) } ?: return
+        if (transaction.source != TransactionSource.NOTIFICACION.name || transaction.groupParentId != null ||
+            db.transactionDao().countChildren(transaction.id) != 0) return
+        val authorization = dao.getAuthorizationRule(record.packageName) ?: return
+        val account = accountFor(record, authorization)?.takeIf { it.id == transaction.accountId } ?: return
+        val match = NotificationTemplateMatcher.match(structure.template, record.text) ?: return
+        val expected = record.toTransaction(transaction.id, account.id, structure, rule, match.amount, transaction.createdAt, zoneId)
+        if (transaction.amountMinor != record.amountMinor || transaction.currency != record.currency ||
+            transaction.epochDay != expected.date.toEpochDay() || transaction.type != expected.type.name) return
+        val transferId = createTransfer(record, account, structure, rule, match) ?: return
+        db.transactionDao().markDeleted(transaction.id, clock())
+        dao.upsertRecord(record.copy(ruleId = rule.id, transactionId = null, transferId = transferId))
+    }
+
+    /** Crea la transferencia y devuelve su id, o nulo si la cuenta de la regla no sirve. El vínculo lo guarda quien llama. */
+    private suspend fun createTransfer(
+        record: NotificationRecordEntity, account: Account, structure: NotificationStructure,
+        rule: NotificationRule, match: TemplateMatch,
+    ): String? {
+        val amount = record.amountMinor ?: return null
+        val other = rule.transferAccountId?.let { db.accountDao().getById(it)?.toDomain() }
+        if (other == null || transferAccountProblem(other, account.id, account.currency) != null) return null
+        val (from, to) = transferRoute(structure.direction.kindFor(match.amount), account, other)
+        if (BalanceCalculator.validateTransfer(from, to, amount, amount) != null) return null
+        val now = clock()
+        val transfer = Transfer(
+            idFactory(), from.id, to.id, amount, amount, Instant.ofEpochMilli(record.postedAt).atZone(zoneId).toLocalDate(),
+            titleFor(rule, structure, match.variableText), now, rule.categoryId,
+        )
+        db.transferDao().upsert(transfer.toEntity(updatedAt = now))
+        return transfer.id
+    }
+
+    private suspend fun refreshTransfer(
+        record: NotificationRecordEntity, structure: NotificationStructure, previous: NotificationRule?, rule: NotificationRule,
+    ) {
+        val transfer = record.transferId?.let { db.transferDao().getById(it) } ?: return
+        val variable = record.variableText.orEmpty()
+        val (fromId, toId) = refreshedRoute(record, structure, previous, rule, transfer) ?: (transfer.fromAccountId to transfer.toAccountId)
+        val updated = transfer.copy(
+            fromAccountId = fromId, toAccountId = toId,
+            description = if (transfer.description == titleFor(previous, structure, variable)) titleFor(rule, structure, variable)
+            else transfer.description,
+            categoryId = if (transfer.categoryId == previous?.categoryId) rule.categoryId else transfer.categoryId,
+        )
+        if (updated != transfer) db.transferDao().upsert(updated.copy(updatedAt = clock()))
+    }
+
+    /** Las cuentas con la de la regla nueva, o nulo si no ha cambiado, si se editó a mano o si la nueva no sirve. */
+    private suspend fun refreshedRoute(
+        record: NotificationRecordEntity, structure: NotificationStructure, previous: NotificationRule?,
+        rule: NotificationRule, transfer: TransferEntity,
+    ): Pair<String, String>? {
+        if (previous?.transferAccountId == rule.transferAccountId) return null
+        val match = NotificationTemplateMatcher.match(structure.template, record.text) ?: return null
+        val kind = structure.direction.kindFor(match.amount)
+        val (current, own) = if (kind == ProposalKind.INGRESO) transfer.fromAccountId to transfer.toAccountId
+            else transfer.toAccountId to transfer.fromAccountId
+        if (current != previous?.transferAccountId) return null
+        val account = db.accountDao().getById(own)?.toDomain()?.takeIf { it.acceptsNotification(record.currency) } ?: return null
+        val other = rule.transferAccountId?.let { db.accountDao().getById(it)?.toDomain() }
+        if (other == null || transferAccountProblem(other, own, account.currency) != null) return null
+        val (from, to) = transferRoute(kind, account, other)
+        return from.id to to.id
+    }
+
     suspend fun setStructureEnabled(id: String, enabled: Boolean) = db.withTransaction { dao.getStructure(id)?.let { dao.upsertStructure(it.copy(enabled = enabled, updatedAt = clock())) }; reprocessPendingLocked() }
     suspend fun setRuleEnabled(id: String, enabled: Boolean) = db.withTransaction { dao.getRule(id)?.let { dao.upsertRule(it.copy(enabled = enabled, updatedAt = clock())) }; reprocessPendingLocked() }
     suspend fun deleteStructure(id: String) = db.withTransaction { dao.deleteStructure(id); reprocessPendingLocked() }
@@ -386,6 +480,7 @@ class NotificationRepository(
         check(dao.markRecordCreatedManually(id, transactionId) == 1) { "El registro ya tiene un apunte asociado" }
     }
     suspend fun recordForTransaction(transactionId: String): NotificationRecord? = dao.getRecordForTransaction(transactionId)?.toDomain()
+    suspend fun recordForTransfer(transferId: String): NotificationRecord? = dao.getRecordForTransfer(transferId)?.toDomain()
     suspend fun hasEnabledRule(structureId: String, variableText: String): Boolean =
         dao.getEnabledRule(structureId, normalizeVariable(variableText)) != null
     suspend fun reprocessPending() = db.withTransaction { reprocessPendingLocked() }
@@ -400,7 +495,7 @@ class NotificationRepository(
     }
 
     private suspend fun resolveRecord(row: NotificationRecordEntity, authorization: NotificationAuthorizationEntity): NotificationRecordEntity {
-        if (row.transactionId != null || row.syncMovementId != null) return row
+        if (row.transactionId != null || row.transferId != null || row.syncMovementId != null) return row
         val structures = dao.getEnabledStructures(row.packageName).mapNotNull { runCatching { it.toDomain() }.getOrNull() }
         val selected = NotificationTemplateMatcher.select(structures, row.text)
         val structure = selected?.first
@@ -413,11 +508,14 @@ class NotificationRepository(
         if (structure != null && structure.target.isInvestment && match != null) {
             return resolveInvestment(base, authorization, structure, rule, match)
         }
-        val selection = selectAccount(row.text, authorization)
-        val account = selection.accountId?.let { db.accountDao().getById(it) }
-        if (account == null || account.archived || !account.useInApp || account.currency != base.currency) return base.copy(status = NotificationRecordStatus.PENDIENTE_CUENTA.name)
+        val account = accountFor(base, authorization) ?: return base.copy(status = NotificationRecordStatus.PENDIENTE_CUENTA.name)
         if (structure == null || match == null) return base.copy(status = NotificationRecordStatus.PENDIENTE_ESTRUCTURA.name)
-        if (rule == null && row.status == NotificationRecordStatus.PENDIENTE_REGLA.name) {
+        if (structure.target == NotificationTarget.TRANSFERENCIA && rule?.transferAccountId != null) {
+            val transferId = createTransfer(base, account, structure, rule, match)
+                ?: return base.copy(status = NotificationRecordStatus.PENDIENTE_CUENTA.name)
+            return base.copy(status = NotificationRecordStatus.AUTOMATIZADA.name, transferId = transferId)
+        }
+        if (structure.target != NotificationTarget.TRANSFERENCIA && rule == null && row.status == NotificationRecordStatus.PENDIENTE_REGLA.name) {
             return base.copy(status = NotificationRecordStatus.PENDIENTE_REGLA.name)
         }
         val transactionId = idFactory()
@@ -450,10 +548,7 @@ class NotificationRepository(
         }
         val selection = selectAccount(row.text, authorization)
         val selectedAccount = selection.accountId?.let { db.accountDao().getById(it) }
-        if (
-            selection.mappingMatched &&
-            (selectedAccount == null || selectedAccount.archived || !selectedAccount.useInApp || selectedAccount.currency != row.currency)
-        ) {
+        if (selection.mappingMatched && selectedAccount?.toDomain()?.acceptsNotification(row.currency) != true) {
             return row.copy(status = NotificationRecordStatus.PENDIENTE_CUENTA.name)
         }
         val accountId = selectedAccount
@@ -489,15 +584,14 @@ class NotificationRepository(
         )
     }
 
-    private suspend fun selectAccount(
-        text: String,
-        authorization: NotificationAuthorizationEntity,
-    ): AccountSelection {
-        if (!authorization.multiAccount) return AccountSelection(authorization.accountId, false)
-        val mappings = dao.getAccountMappings(authorization.packageName).map { it.toDomain() }
-        val mapping = pickAccountMapping(text, mappings)
-        return AccountSelection(mapping?.accountId ?: authorization.accountId, mapping != null)
-    }
+    private suspend fun selectAccount(text: String, authorization: NotificationAuthorizationEntity): AccountSelection =
+        selectAccount(text, authorization.accountId, authorization.multiAccount,
+            dao.getAccountMappings(authorization.packageName).map { it.toDomain() })
+
+    /** La cuenta de la notificación, o nulo si no hay o no sirve. */
+    private suspend fun accountFor(record: NotificationRecordEntity, authorization: NotificationAuthorizationEntity): Account? =
+        selectAccount(record.text, authorization).accountId?.let { db.accountDao().getById(it)?.toDomain() }
+            ?.takeIf { it.acceptsNotification(record.currency) }
 
     private suspend fun roundUpPending(account: com.mipatrimonio.app.domain.model.Account, through: Long): Long =
         RoundUpCalculator.pendingForAccount(
@@ -572,7 +666,6 @@ private fun NotificationRecordEntity.toTransaction(id: String, accountId: String
         rule?.categoryId ?: structure.defaultCategoryId, rule?.title.clean() ?: structure.defaultTitle.clean() ?: variableText.orEmpty(),
         variableText.orEmpty(), rule?.detail.clean() ?: structure.defaultDetail.clean().orEmpty(), TransactionSource.NOTIFICACION, now, now)
 }
-private data class AccountSelection(val accountId: String?, val mappingMatched: Boolean)
 
 private fun NotificationAuthorizationEntity.toDomain() = AuthorizationRule(
     packageName,
@@ -589,9 +682,9 @@ private fun PendingProposalEntity.toDomain() = PendingProposal(id, packageName, 
 private fun NotificationDiagnosticEntity.toDomain() = NotificationDiagnostic(id, packageName, postedAt, enumValueOf(outcome), reason?.let { enumValueOf(it) }, NotificationFields(hadTitle, hadText, hadBigText, hadSubText, hadTextLines, hadMessages, hadTicker), amountFound, sampleText, createdAt)
 private fun NotificationStructureEntity.toDomain() = NotificationStructure(id, packageName, name, NotificationTemplateJson.decode(template), enumValueOf(direction), defaultTitle, defaultDetail, defaultCategoryId, enabled, createdAt, updatedAt, enumValueOf(target), defaultProductId, generatesRoundUp, isRoundUpInvestment, reinvestsDividend)
 private fun NotificationStructure.toEntity() = NotificationStructureEntity(id, packageName, name, NotificationTemplateJson.encode(template), direction.name, defaultTitle, defaultDetail, defaultCategoryId, enabled, createdAt, updatedAt, target.name, defaultProductId, generatesRoundUp, isRoundUpInvestment, reinvestsDividend)
-private fun NotificationRuleEntity.toDomain() = NotificationRule(id, structureId, variableKey, variableDisplay, title, detail, categoryId, enabled, createdAt, updatedAt, productId)
-private fun NotificationRule.toEntity() = NotificationRuleEntity(id, structureId, variableKey, variableDisplay, title, detail, categoryId, enabled, createdAt, updatedAt, productId)
-private fun NotificationRecordEntity.toDomain() = NotificationRecord(id, packageName, postedAt, text, amountMinor, currency, structureId, ruleId, variableText, enumValueOf(status), transactionId, createdAt, syncMovementId)
+private fun NotificationRuleEntity.toDomain() = NotificationRule(id, structureId, variableKey, variableDisplay, title, detail, categoryId, enabled, createdAt, updatedAt, productId, transferAccountId)
+private fun NotificationRule.toEntity() = NotificationRuleEntity(id, structureId, variableKey, variableDisplay, title, detail, categoryId, enabled, createdAt, updatedAt, productId, transferAccountId)
+private fun NotificationRecordEntity.toDomain() = NotificationRecord(id, packageName, postedAt, text, amountMinor, currency, structureId, ruleId, variableText, enumValueOf(status), transactionId, createdAt, syncMovementId, transferId)
 private fun String?.clean() = this?.trim()?.takeIf(String::isNotEmpty)
 private fun Long.saturatedMinus(amount: Long) = runCatching { Math.subtractExact(this, amount) }.getOrDefault(Long.MIN_VALUE)
 private fun Long.saturatedPlus(amount: Long) = runCatching { Math.addExact(this, amount) }.getOrDefault(Long.MAX_VALUE)

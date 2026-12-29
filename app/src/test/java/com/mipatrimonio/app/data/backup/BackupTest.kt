@@ -16,6 +16,7 @@ import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.SyncPerfilEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
+import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.model.Account
@@ -93,6 +94,8 @@ class BackupTest {
         tables.getJSONArray("notification_structure").getJSONObject(0).apply { remove("target"); remove("defaultProductId") }
         tables.getJSONArray("notification_rule").getJSONObject(0).remove("productId")
         tables.getJSONArray("notification_record").getJSONObject(0).remove("syncMovementId")
+        tables.getJSONArray("notification_rule").getJSONObject(0).remove("transferAccountId")
+        tables.getJSONArray("notification_record").getJSONObject(0).remove("transferId")
 
         val decoded = BackupJson().decode(root.toString().toByteArray(Charsets.UTF_8))
         BackupRepository(db, settingsRule.repository, "test").restore(decoded)
@@ -101,6 +104,39 @@ class BackupTest {
         assertNull(db.notificationDao().getStructure("s")?.defaultProductId)
         assertNull(db.notificationDao().getRule("r")?.productId)
         assertNull(db.notificationDao().getRecord("n")?.syncMovementId)
+        assertNull(db.notificationDao().getRule("r")?.transferAccountId)
+        assertNull(db.notificationDao().getRecord("n")?.transferId)
+    }
+
+    @Test fun `copia v35 conserva y valida los vinculos de transferencia`() = runBlocking {
+        val repo = BackupRepository(db, settingsRule.repository, "test")
+        val rule = NotificationRuleEntity("r", "s", "ana", "Ana", null, null, null, true, 1, 1, transferAccountId = "a")
+        val record = NotificationRecordEntity(
+            "n", "pkg", 1, "Pago 1 EUR", 100, "EUR", "s", "r", "Ana", "AUTOMATIZADA", null, 1, transferId = "t",
+        )
+        val data = BackupData(
+            1, "test", emptyMap(),
+            accounts = listOf("a", "b").map { AccountEntity(it, it, "CORRIENTE", "EUR", 0, false, 1, 1) },
+            transfers = listOf(TransferEntity("t", "a", "b", 100, 100, 1, "Ana", 1, 1, null)),
+            notificationStructures = listOf(
+                NotificationStructureEntity("s", "pkg", "Pago", "{}", "INGRESO", null, null, null, true, 1, 1, "TRANSFERENCIA"),
+            ),
+            notificationRules = listOf(rule),
+            notificationRecords = listOf(record),
+        )
+        repo.restore(data)
+        val bytes = BackupJson().encode(repo.export())
+        assertEquals(35, JSONObject(bytes.toString(Charsets.UTF_8)).getInt("dbVersion"))
+        repo.restore(BackupJson().decode(bytes))
+        assertEquals(rule, db.notificationDao().getRule("r"))
+        assertEquals(record, db.notificationDao().getRecord("n"))
+        for (invalid in listOf(
+            data.copy(notificationRules = listOf(rule.copy(transferAccountId = "ausente"))),
+            data.copy(transfers = emptyList()),
+            data.copy(notificationRecords = listOf(record.copy(syncMovementId = "m"))),
+        )) {
+            assertTrue(runCatching { BackupValidator.validate(invalid) }.exceptionOrNull() is BackupException.InvalidData)
+        }
     }
 
     @Test fun `ida y vuelta v17 conserva destino productos y movimiento sincronizado`() = runBlocking {

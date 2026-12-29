@@ -103,4 +103,50 @@ class OriginalNotificationViewModelTest {
         assertTrue(afterRule?.usesStructureDefaults == false)
         assertNull(afterRule?.configurableRecordId)
     }
+
+    @Test fun `transferencia automatica expone su notificacion original`() = runTest {
+        for (id in listOf("account", "ahorro")) {
+            ledger.saveAccount(Account(id, id, AccountType.CORRIENTE, "EUR", 0, false, 1))
+        }
+        notifications.setAuthorized("app.bank", true, "account")
+        val recordId = (notifications.ingest(BankNotification("app.bank", "", "Bizum 10 EUR de Ana", 1_000)) as NotificationOutcome.Registrada).recordId
+        notifications.createStructureFromRecord(
+            recordId, "Bizum", 0..4, 16..18, NotificationDirection.INGRESO,
+            ruleValues = com.mipatrimonio.app.domain.notifications.NotificationRuleValues(transferAccountId = "ahorro"),
+            target = com.mipatrimonio.app.domain.notifications.NotificationTarget.TRANSFERENCIA,
+        )
+        val transfer = ledger.transfers.first { it.size == 1 }.single()
+
+        val original = EntryFormViewModel(ledger = ledger, entryId = transfer.id, notifications = notifications)
+            .uiState.first { !it.isLoading && it.originalNotification != null }.originalNotification
+        assertEquals("Bizum 10 EUR de Ana", original?.text)
+        assertEquals("Ana", original?.ruleName)
+        assertNull(original?.configurableRecordId)
+    }
+
+    @Test fun `poner cuenta a la regla con el apunte abierto cierra el formulario y no deja recuperarlo`() = runTest {
+        for (id in listOf("account", "ahorro")) {
+            ledger.saveAccount(Account(id, id, AccountType.CORRIENTE, "EUR", 0, false, 1))
+        }
+        notifications.setAuthorized("app.bank", true, "account")
+        val seed = (notifications.ingest(BankNotification("app.bank", "", "Bizum 10 EUR de Ana", 1_000)) as NotificationOutcome.Registrada).recordId
+        notifications.createStructureFromRecord(
+            seed, "Bizum", 0..4, 16..18, NotificationDirection.INGRESO,
+            target = com.mipatrimonio.app.domain.notifications.NotificationTarget.TRANSFERENCIA,
+        )
+        val general = (notifications.ingest(BankNotification("app.bank", "", "Bizum 20 EUR de Luis", 500_000)) as NotificationOutcome.Registrada).recordId
+        val entry = ledger.transactions.first { it.size == 2 }.single { it.amountMinor == 2_000L }
+        val form = EntryFormViewModel(ledger = ledger, entryId = entry.id, notifications = notifications)
+        form.uiState.first { !it.isLoading && it.originalNotification?.configurableRecordId == general }
+
+        notifications.createRuleForRecord(
+            general, com.mipatrimonio.app.domain.notifications.NotificationRuleValues(transferAccountId = "ahorro"),
+        )
+        assertEquals(EntrySavedEvent.CLOSE, form.saved.first())
+        assertTrue(form.uiState.first { !it.isLoading && it.notFound }.notFound)
+        val failure = runCatching { ledger.saveTransaction(entry) }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(ledger.transactions.first().none { it.id == entry.id })
+        assertEquals(2_000L, ledger.transfers.first().single().fromAmountMinor)
+    }
 }
