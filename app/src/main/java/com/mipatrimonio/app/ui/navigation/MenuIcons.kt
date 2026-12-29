@@ -21,6 +21,7 @@ internal object MenuIcons {
     val hitos = icon("Hitos", "M6 21V4h11l-2 4 2 4H6")
     val operaciones = icon("Operaciones", "M6 4h12v16l-3-2-3 2-3-2-3 2zM9 9h6M9 13h6")
     val rendimiento = icon("Rendimiento", "M5 20V11M10 20V5M15 20v-6M20 20V8")
+    val renta = icon("Renta", "M5 3h9l5 5v13H5zM14 3v5h5M9 12h6M9 16h4")
     val importar = icon("Importar", "M12 4v11M8 11l4 4 4-4M5 19h14")
     val copias = icon("Copias y exportar", "M12 15V4M8 8l4-4 4 4M5 19h14")
     val sincronizacion = icon("Sincronización", "M5 12a7 7 0 0 1 12-5l2 2M19 5v4h-4M19 12a7 7 0 0 1-12 5l-2-2M5 19v-4h4")

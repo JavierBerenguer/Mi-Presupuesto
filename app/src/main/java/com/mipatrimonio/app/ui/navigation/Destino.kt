@@ -57,6 +57,7 @@ internal fun rememberAreaDeBarra(destino: Destino?): Area {
 
 /** Rutas secundarias (con flecha atrás y sin barra inferior). */
 object Rutas {
+    const val RENTA = "inversiones/renta"
     const val NUEVO = "nuevo"
     const val CUENTAS = "cuentas"
     const val CATEGORIAS_GESTION = "categorias/gestion"

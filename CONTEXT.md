@@ -13,7 +13,7 @@ Decisiones vigentes:
 - `allowBackup=false`; las copias son las cifradas de la app. Las notificaciones se interpretan sin depender del banco.
 - El porcentaje de patrimonio de una cuenta es retroactivo: se guardan importes reales.
 - Carga de datos gradual: sin conversores ni migraciones del histórico; la carga inicial no se toca.
-- Sin cuenta, las inversiones se calculan en `domain/calc/motor/`, que da las mismas cifras que `motor.py` de la web. Un cambio en uno va también en el otro: se regeneran los casos con `tests/generar_motor.py` de la web (`casos_motor.json.gz`) y tienen que salir 0 diferencias.
+- Las inversiones se calculan en `domain/calc/motor/`, con cuenta y sin ella (con cuenta, el resumen del ordenador queda de reserva: `EnginePortfolioSource`). El motor da las mismas cifras que `motor.py` de la web. Un cambio en uno va también en el otro: se regeneran los casos con `tests/generar_motor.py` de la web (`casos_motor.json.gz`) y tienen que salir 0 diferencias.
 - Al cambiar una regla de datos, revisa `BackupValidator` y prueba la copia de extremo a extremo.
 
 ## Salidas

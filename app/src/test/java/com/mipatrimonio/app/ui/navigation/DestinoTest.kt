@@ -57,6 +57,7 @@ class DestinoTest {
     fun `el deslizamiento solo se habilita en inicio y en las entradas del menu`() {
         Destino.entries.forEach { assertTrue(isMenuRoute(it.ruta)) }
         assertTrue(isMenuRoute(Rutas.CUENTAS))
+        assertTrue(isMenuRoute(Rutas.RENTA))
         assertFalse(isMenuRoute(Rutas.APUNTE))
         assertFalse(isMenuRoute(Rutas.CATEGORIA))
         assertFalse(isMenuRoute(Rutas.CATEGORIAS_GESTION))
@@ -76,7 +77,7 @@ class DestinoTest {
             menuGroups.map { it.title },
         )
         assertEquals(
-            listOf(5, 3, 3, 4),
+            listOf(5, 3, 4, 4),
             menuGroups.map { it.entries.size },
         )
         val entries = menuGroups.flatMap { it.entries }
@@ -84,7 +85,7 @@ class DestinoTest {
             listOf(
                 "movimientos", "categorias", "presupuestos", "cuentas", "ordenes-permanentes",
                 "patrimonio/mes", "patrimonio/fondo", "patrimonio/hitos",
-                "inversiones", "inversiones/operaciones", "inversiones/rendimiento",
+                "inversiones", "inversiones/operaciones", "inversiones/rendimiento", "inversiones/renta",
                 "importar", "copias-seguridad", "sincronizacion-rumbo", "ajustes",
             ),
             entries.map { it.route },
@@ -95,7 +96,7 @@ class DestinoTest {
                 R.string.nav_movimientos, R.string.nav_categorias, R.string.menu_budgets,
                 R.string.nav_cuentas, R.string.recurring_title,
                 R.string.wealth_month, R.string.wealth_fund, R.string.wealth_milestones_projection,
-                R.string.menu_portfolio, R.string.ops_title, R.string.perf_title,
+                R.string.menu_portfolio, R.string.ops_title, R.string.perf_title, R.string.tax_title,
                 R.string.import_menu_title, R.string.backup_nav_title, R.string.sync_title, R.string.nav_ajustes,
             ),
             entries.map { it.title },

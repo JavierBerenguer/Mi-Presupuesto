@@ -47,6 +47,7 @@ import com.mipatrimonio.app.ui.goals.MilestonesGoalScreen
 import com.mipatrimonio.app.ui.wealth.EmergencyFundScreen
 import com.mipatrimonio.app.ui.wealth.MonthScreen
 import com.mipatrimonio.app.ui.wealth.MilestonesScreen
+import com.mipatrimonio.app.ui.wealth.TaxReportScreen
 import com.mipatrimonio.app.ui.portfolio.PortfolioScreen
 import com.mipatrimonio.app.ui.portfolio.ProductDetailScreen
 import com.mipatrimonio.app.ui.portfolio.OperationsScreen
@@ -202,6 +203,7 @@ private fun NavHostController.openInvestment(target: String) {
 }
 
 private fun titleFor(route: String): Int = when {
+    route == Rutas.RENTA -> R.string.tax_title
     route == Rutas.CUENTAS -> R.string.nav_cuentas
     route == Rutas.CATEGORIAS_GESTION -> R.string.menu_edit_categories
     route == Rutas.CATEGORIA -> R.string.nav_categorias
@@ -306,6 +308,7 @@ private fun AppNavHost(
                 onOpenPortfolio = { navController.navigateMain(Destino.Cartera) },
             )
         }
+        composable(Rutas.RENTA) { TaxReportScreen() }
         composable(LEGACY_MORE_ROUTE) {}
         composable(LEGACY_PANEL_ROUTE) {}
         composable(Rutas.AJUSTES) {

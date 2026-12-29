@@ -28,14 +28,14 @@ data class Producto(
     val cuentaApp: Boolean = false, val cuentaAppId: String = "", val archivada: Boolean = false,
     val liquidez: Boolean? = null, val ter: Double? = null, val largoPlazo: Boolean = true, val parte: Int = 10000, val ficha: Campos = emptyMap(),
     /** Países y sectores, puestos a mano o descargados, con la forma de `extra`. */
-    val expoManual: Any? = null, val exposicion: Any? = null
+    val expoManual: Any? = null, val exposicion: Any? = null, val identificador: String? = null
 )
 
 data class Movimiento(
     val producto: String, val fecha: Int, val tipo: String, val unidades: Double, val importe: Double,
     val comision: Double = 0.0, val cuenta: String = "",
     val id: String = "", val destino: String = "", val unidadesDestino: Double = 0.0,
-    val total: Boolean = false
+    val total: Boolean = false, val retencion: java.math.BigDecimal? = null
 )
 
 data class Valoracion(val producto: String, val fecha: Int, val valor: Double, val aportado: Double? = null)
