@@ -47,11 +47,56 @@ class NotificationRepositoryTest {
         val records = repository.structureRecords(structure.id).first()
         val transferId = requireNotNull(records.single().transferId)
         val before = db.transferDao().getById(transferId)
-        repository.saveTemplate(TemplateRevision(structure, rules, records), id,
-            NotificationTemplateBuilder.build(text, 0..5, 7..20))
+        repository.saveTemplate(structure.id, id, NotificationTemplateBuilder.build(text, 0..5, 7..20),
+            mapOf(rules.single().id to "Javier Sabater"))
         assertEquals(before, db.transferDao().getById(transferId))
         assertEquals(transferId, db.notificationDao().getRecord(id)?.transferId)
         assertEquals("otra", repository.rules(structure.id).first().single().transferAccountId)
+    }
+
+    @Test fun trasRemarcarSoloSeActualizaElTituloAutomatico() = runTest {
+        authorizeWithAccount()
+        val text = "Pago a Javier Sabater de 5 €"
+        val id = (repository.ingest(notification(text)) as NotificationOutcome.Registrada).recordId
+        val structure = repository.createStructureFromRecord(id, "Pago", 0..5, 7..12, NotificationDirection.GASTO)
+        val rule = repository.rules(structure.id).first().single()
+        val revised = NotificationTemplateBuilder.build(text, 0..5, 7..20)
+        val renames = mapOf(rule.id to "Javier Sabater")
+        val second = repository.ingest(notification(text.replace("5 €", "6 €"))) as NotificationOutcome.Registrada
+        suspend fun transaction(recordId: String) = requireNotNull(db.transactionDao().getById(
+            requireNotNull(db.notificationDao().getRecord(recordId)?.transactionId)))
+        db.transactionDao().upsert(transaction(second.recordId).copy(description = "Manual"))
+        repository.saveTemplate(structure.id, id, revised, renames)
+        assertEquals("Javier", transaction(id).description)
+        repository.saveRule(repository.rules(structure.id).first().single().copy(title = "Nuevo título"))
+        assertEquals("Nuevo título", transaction(id).description)
+        assertEquals("Manual", transaction(second.recordId).description)
+    }
+
+    @Test fun intercambiaNombresYReprocesaSoloPendientes() = runTest {
+        authorizeWithAccount()
+        suspend fun ingest(text: String) = (repository.ingest(notification(text)) as NotificationOutcome.Registrada).recordId
+        val text = "Ana cobra 5 € para Eva"
+        val id = ingest(text)
+        val structure = repository.createStructureFromRecord(id, "Cobro", 4..8, 0..2, NotificationDirection.INGRESO)
+        val ana = repository.rules(structure.id).first().single()
+        val eva = ana.copy(id = "r2", variableKey = "eva", variableDisplay = "Eva")
+        repository.saveRule(eva)
+        repository.saveRule(ana.copy(id = "r3", variableKey = "luz", variableDisplay = "Luz"))
+        val untouched = repository.rules(structure.id).first().single { it.id == "r3" }
+        ingest("Eva cobra 6 € para Ana")
+        val unmatched = ingest("Sol cobra 7 €")
+        val pending = ingest("8 € para Mar")
+        val dao = db.notificationDao()
+        assertEquals(NotificationRecordStatus.PENDIENTE_ESTRUCTURA.name, dao.getRecord(pending)?.status)
+        val template = NotificationTemplateBuilder.build(text, 14..17, 19..21)
+        repository.saveTemplate(structure.id, id, template, mapOf(ana.id to "Eva", eva.id to "Ana"))
+        val rules = repository.rules(structure.id).first().associateBy { it.id }
+        assertEquals("eva", rules.getValue(ana.id).variableKey)
+        assertEquals("ana", rules.getValue(eva.id).variableKey)
+        assertEquals(untouched, rules.getValue(untouched.id))
+        assertEquals("Sol", dao.getRecord(unmatched)?.variableText)
+        assertNotNull(dao.getRecord(pending)?.transactionId)
     }
 
     @Test fun ampliarVariablePreservaReglaYApunte() = runTest {
@@ -65,14 +110,14 @@ class NotificationRepositoryTest {
         val records = repository.structureRecords(structure.id).first()
         val transactionId = requireNotNull(records.single().transactionId)
         val before = db.transactionDao().getById(transactionId)
-        val revision = TemplateRevision(structure, rules, records)
-        repository.saveTemplate(revision, id, NotificationTemplateBuilder.build(text, 0..5, 7..20))
+        val renames = mapOf(rules.single().id to "Javier Sabater")
+        repository.saveTemplate(structure.id, id, NotificationTemplateBuilder.build(text, 0..5, 7..20), renames)
         val after = repository.rules(structure.id).first().single()
         assertEquals(rules.single().copy(variableDisplay = "Javier Sabater", variableKey = "javier sabater",
             updatedAt = after.updatedAt), after)
         assertEquals(records.single().copy(variableText = "Javier Sabater"), repository.structureRecords(structure.id).first().single())
         assertEquals(before, db.transactionDao().getById(transactionId))
-        assertTrue(runCatching { repository.saveTemplate(revision, id, structure.template) }.isFailure)
+        assertTrue(runCatching { repository.saveTemplate(structure.id, id, structure.template, emptyMap()) }.isFailure)
     }
 
     @Test fun `no autorizada no guarda y autenticacion solo diagnostico`() = runTest {
@@ -122,7 +167,8 @@ class NotificationRepositoryTest {
         assertEquals(4_530L, archived.amountMinor)
         assertEquals(3_001L, archived.postedAt)
         val different = repository.ingest(notification("Tu recibo ha sido devuelto")) as NotificationOutcome.Registrada
-        assertEquals(NotificationRecordStatus.PENDIENTE_ESTRUCTURA, different.status)
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA, different.status)
+        assertNull(dao.getRecord(different.recordId)?.currency)
     }
 
     @Test fun `archivar sin cuenta respeta la app y devolver vuelve a resolver la cuenta`() = runTest {
@@ -138,6 +184,20 @@ class NotificationRepositoryTest {
         repository.restoreArchivedRecord(first.recordId)
         assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(first.recordId)?.status)
         assertTrue(db.notificationDao().getArchivedRecords(PACKAGE).isEmpty())
+    }
+
+    @Test fun archivarConOtraIgualConservaSoloLaMasReciente() = runTest {
+        authorizeWithAccount()
+        val dao = db.notificationDao()
+        val older = repository.ingest(notification("Pago 1 EUR en Uno")) as NotificationOutcome.Registrada
+        val newer = repository.ingest(notification("Pago 2 EUR en Uno", 2_000)) as NotificationOutcome.Registrada
+        dao.upsertRecord(requireNotNull(dao.getRecord(older.recordId)).copy(status = NotificationRecordStatus.ARCHIVADA.name))
+        repository.archiveRecord(newer.recordId)
+        val saved = dao.getArchivedRecords(PACKAGE).single()
+        assertEquals(newer.recordId, saved.id)
+        assertEquals(NotificationRecordStatus.DESCARTADA.name, dao.getRecord(older.recordId)?.status)
+        assertEquals(NotificationOutcome.Archivada(saved.id), repository.ingest(notification("Pago 3 EUR en Uno", 1_500)))
+        assertEquals(saved, dao.getArchivedRecords(PACKAGE).single())
     }
 
     @Test fun `devolver permite enseñar la estructura y automatizar el siguiente pago`() = runTest {
@@ -162,6 +222,9 @@ class NotificationRepositoryTest {
         assertEquals(NotificationRecordStatus.AUTOMATIZADA, next.status)
         assertNotNull(db.notificationDao().getRecord(next.recordId)?.transactionId)
         assertEquals(archived.recordId, db.notificationDao().getArchivedRecords(PACKAGE).single().id)
+        repository.restoreArchivedRecord(archived.recordId)
+        assertNotNull(db.notificationDao().getRecord(archived.recordId)?.transactionId)
+        assertTrue(db.notificationDao().getArchivedRecords(PACKAGE).isEmpty())
     }
 
     @Test fun `comercio nuevo usa valores generales y regla deshabilitada tambien`() = runTest {

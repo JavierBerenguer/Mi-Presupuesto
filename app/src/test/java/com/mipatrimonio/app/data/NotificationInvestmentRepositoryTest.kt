@@ -90,7 +90,7 @@ class NotificationInvestmentRepositoryTest {
             repository.rules(structure.id).first(), repository.structureRecords(structure.id).first())
         val template = NotificationTemplateBuilder.build(
             revision.records.single().text, 0..5, 14..21)
-        repository.saveTemplate(revision, id, template)
+        repository.saveTemplate(structure.id, id, template, revision.effect(id, template).renames)
         assertEquals("de Fondo", db.notificationDao().getRecord(id)?.variableText)
         assertEquals("movement-1", db.notificationDao().getRecord(id)?.syncMovementId)
         assertEquals(PRODUCT, repository.rules(structure.id).first().single().productId)

@@ -23,6 +23,8 @@ import com.mipatrimonio.app.domain.notifications.ProposalKind
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.notifications.TemplateSegment
 import com.mipatrimonio.app.domain.notifications.NotificationTemplateBuilder
+import com.mipatrimonio.app.domain.notifications.NotificationTemplateMatcher
+import com.mipatrimonio.app.domain.notifications.remarkCases
 import com.mipatrimonio.app.domain.notifications.NotificationRecord
 import com.mipatrimonio.app.domain.notifications.TransferAccountProblem
 import com.mipatrimonio.app.testutil.awaitValue
@@ -72,16 +74,23 @@ class AutomationViewModelsTest {
     @After fun tearDown() { db.close(); Dispatchers.resetMain() }
 
     @Test fun conservaPlantillaExactaSinCambiosEnLasMarcas() {
-        val text = "Ana cobra 2 € y 2 € hoy"
-        val template = NotificationTemplateBuilder.build(
-            text, text.indexOf("hoy")..text.lastIndex, 0..2, text.lastIndexOf("2 €")..text.lastIndex)
-        val record = NotificationRecord(
-            "a", "pkg", 1, text, 200, "EUR", "s", null, "Ana", NotificationRecordStatus.AUTOMATIZADA, "t", 1)
-        val initial = initialMarks(template, record)
-        assertEquals(text.lastIndexOf("2 €"), initial.amountRange?.first)
-        assertEquals(template, initial.revisedTemplate(initial, template))
-        val cleared = initial.copy(editor = initial.editor.clearMark(SelectionMode.KEY))
-        assertNull(cleared.revisedTemplate(initial, template))
+        for ((text, template) in remarkCases()) {
+            val match = requireNotNull(NotificationTemplateMatcher.match(template, text))
+            val record = NotificationRecord("a", "pkg", 1, text, match.amount.amountMinor, match.amount.currency,
+                "s", null, match.variableText, NotificationRecordStatus.AUTOMATIZADA, "t", 1)
+            val initial = initialMarks(template, record)
+            val key = requireNotNull(initial.keyRange)
+            val variable = requireNotNull(initial.variableRange)
+            val amount = requireNotNull(initial.amountRange)
+            val rebuilt = NotificationTemplateBuilder.build(text, key, variable, amount)
+            assertEquals(text, match, NotificationTemplateMatcher.match(rebuilt, text))
+            val cleared = initial.copy(editor = initial.editor.clearMark(SelectionMode.KEY))
+            assertNull(cleared.revisedTemplate(initial, template))
+            val restored = cleared.copy(editor = cleared.editor.selectToken(
+                initial.tokens.first { it.range.first == key.first }, initial.amounts,
+            ).selectToken(initial.tokens.first { it.range.last == key.last }, initial.amounts))
+            assertEquals(text, template, restored.revisedTemplate(initial, template))
+        }
     }
 
     @Test fun `pendientes ordena cuenta descarta y actualiza contador`() = runTest {

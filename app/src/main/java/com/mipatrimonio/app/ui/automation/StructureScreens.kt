@@ -56,7 +56,6 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.domain.notifications.NotificationDefaults
 import com.mipatrimonio.app.domain.notifications.NotificationRule
-import com.mipatrimonio.app.domain.notifications.NotificationStructure
 import com.mipatrimonio.app.domain.notifications.NotificationTarget
 import com.mipatrimonio.app.domain.notifications.isInvestment
 import com.mipatrimonio.app.ui.common.ConfirmDialog
@@ -166,7 +165,7 @@ fun StructureDetailScreen(
                 FilterChip(selectedTab == 1, { selectedTab = 1 }, { Text(stringResource(R.string.auto_rules_tab, managed.rules.size)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
             }
             if (selectedTab == 0) StructureConfiguration(
-                managed, viewModel, state.categories, state.products, viewModel::saveStructure, { deleteStructure = true },
+                managed, viewModel, state.categories, state.products, { deleteStructure = true },
                 state.groups.asSequence().flatMap { it.structures }.toList(),
             ) else StructureRules(
                 managed, state.categories, state.products, state.accounts,
@@ -185,7 +184,7 @@ fun StructureDetailScreen(
 @Composable
 private fun StructureConfiguration(
     managed: ManagedStructure, viewModel: StructuresViewModel, categories: List<Category>, products: List<SyncProductoEntity>,
-    onSave: (NotificationStructure) -> Unit, onDelete: () -> Unit, allStructures: List<ManagedStructure>,
+    onDelete: () -> Unit, allStructures: List<ManagedStructure>,
 ) {
     val structure = managed.structure
     var name by remember(structure.id, structure.name) { mutableStateOf(structure.name) }
@@ -194,7 +193,10 @@ private fun StructureConfiguration(
     var generatesRoundUp by remember(structure.id, structure.generatesRoundUp) { mutableStateOf(structure.generatesRoundUp) }
     var isRoundUpInvestment by remember(structure.id, structure.isRoundUpInvestment) { mutableStateOf(structure.isRoundUpInvestment) }
     var reinvestsDividend by remember(structure.id, structure.reinvestsDividend) { mutableStateOf(structure.reinvestsDividend) }
-    var defaults by remember(structure.id, structure.updatedAt) { mutableStateOf(NotificationDefaults(structure.defaultTitle, structure.defaultDetail, structure.defaultCategoryId, structure.defaultProductId)) }
+    val savedDefaults = NotificationDefaults(
+        structure.defaultTitle, structure.defaultDetail, structure.defaultCategoryId, structure.defaultProductId,
+    )
+    var defaults by remember(structure.id, savedDefaults) { mutableStateOf(savedDefaults) }
     val selectable = selectableInvestmentProducts(products, target, reinvestsDividend)
     val frequent = frequentProducts(selectable, allStructures.flatMap { item -> listOf(item.structure.defaultProductId) + item.rules.map { it.productId } })
     LazyColumn(
@@ -222,7 +224,7 @@ private fun StructureConfiguration(
             item { ProductField(selectable, defaults.defaultProductId, stringResource(R.string.auto_default_product), stringResource(R.string.auto_choose_product), frequent) { defaults = defaults.copy(defaultProductId = it) } }
         }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onSave(structure.copy(name = name, direction = direction.value, defaultTitle = defaults.title, defaultDetail = defaults.detail, defaultCategoryId = defaults.categoryId, target = target, defaultProductId = defaults.defaultProductId, generatesRoundUp = target == NotificationTarget.APUNTE && generatesRoundUp, isRoundUpInvestment = target == NotificationTarget.COMPRA && isRoundUpInvestment, reinvestsDividend = target == NotificationTarget.DIVIDENDO && reinvestsDividend)) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.common_save)) }
+            Button(onClick = { viewModel.saveStructure(structure.copy(name = name, direction = direction.value, defaultTitle = defaults.title, defaultDetail = defaults.detail, defaultCategoryId = defaults.categoryId, target = target, defaultProductId = defaults.defaultProductId, generatesRoundUp = target == NotificationTarget.APUNTE && generatesRoundUp, isRoundUpInvestment = target == NotificationTarget.COMPRA && isRoundUpInvestment, reinvestsDividend = target == NotificationTarget.DIVIDENDO && reinvestsDividend)) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.common_save)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
         } }
     }
@@ -264,7 +266,7 @@ private fun StructureRules(
                 Column {
                     com.mipatrimonio.app.ui.components.SecondaryTopBar(stringResource(R.string.auto_edit_rule), { editing = null })
                     RuleEditor(
-                        managed, viewModel, rule, managed.structure.target, managed.structure.reinvestsDividend, categories, products, frequent,
+                        managed, viewModel, rule, categories, products, frequent,
                         accounts,
                         onSave = { viewModel.saveRule(it); editing = null },
                         onEnabled = viewModel::setRuleEnabled,
@@ -315,12 +317,14 @@ private fun CompactRuleRow(
 @Composable
 private fun RuleEditor(
     managed: ManagedStructure, viewModel: StructuresViewModel,
-    rule: NotificationRule, target: NotificationTarget, reinvestsDividend: Boolean, categories: List<Category>,
+    rule: NotificationRule, categories: List<Category>,
     products: List<SyncProductoEntity>, frequent: List<SyncProductoEntity>, accounts: List<Account>,
     onSave: (NotificationRule) -> Unit, onEnabled: (String, Boolean) -> Unit, onDelete: (NotificationRule) -> Unit,
 ) {
-    var values by remember(rule.id, rule.updatedAt) { mutableStateOf(rule.editableValues()) }
-    var variable by remember(rule.id, rule.updatedAt) { mutableStateOf(rule.variableDisplay) }
+    val target = managed.structure.target
+    val savedValues = rule.editableValues()
+    var values by remember(rule.id, savedValues) { mutableStateOf(savedValues) }
+    var variable by remember(rule.id, rule.variableDisplay) { mutableStateOf(rule.variableDisplay) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) { Text(rule.variableDisplay, Modifier.weight(1f), fontWeight = FontWeight.Bold); Switch(rule.enabled, { onEnabled(rule.id, it) }) }
@@ -336,7 +340,7 @@ private fun RuleEditor(
             if (!target.isInvestment) {
                 ValuesEditor(stringResource(R.string.auto_rule_values), ruleExplanation(rule.variableDisplay), values.title.orEmpty(), values.detail.orEmpty(), values.categoryId, categories) { a, b, c -> values = values.copy(title = a, detail = b, categoryId = c) }
             } else {
-                ProductField(selectableInvestmentProducts(products, target, reinvestsDividend), values.productId, stringResource(R.string.auto_rule_product), stringResource(R.string.auto_use_default_product), frequent) { values = values.copy(productId = it) }
+                ProductField(selectableInvestmentProducts(products, target, managed.structure.reinvestsDividend), values.productId, stringResource(R.string.auto_rule_product), stringResource(R.string.auto_use_default_product), frequent) { values = values.copy(productId = it) }
             }
         }
         item {

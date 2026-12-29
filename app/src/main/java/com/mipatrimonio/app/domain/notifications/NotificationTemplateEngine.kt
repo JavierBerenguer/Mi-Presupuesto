@@ -113,11 +113,7 @@ object NotificationTemplateMatcher {
                 normalized.map.getOrElse(range.first) { text.length } until
                     normalized.map.getOrElse(range.last + 1) { text.length }
             }
-            val group = match.groups[template.segments.indexOf(TemplateSegment.Variable) + 1]
-                ?: return@firstNotNullOfOrNull null
-            val start = normalized.map.getOrElse(group.range.first) { text.length }
-            val end = normalized.map.getOrElse(group.range.last) { text.lastIndex } + 1
-            val variable = text.substring(start.coerceAtMost(text.length), end.coerceAtMost(text.length))
+            val variable = text.substring(ranges[template.segments.indexOf(TemplateSegment.Variable)])
                 .trim().trimEnd(',', ';', ':', '-', '!', '?').trim()
             variable.takeIf { it.isNotEmpty() }?.let { TemplateMatch(it, amount) to ranges }
         }

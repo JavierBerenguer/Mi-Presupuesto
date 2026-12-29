@@ -21,7 +21,6 @@ import com.mipatrimonio.app.domain.notifications.NotificationRuleValues
 import com.mipatrimonio.app.domain.notifications.NotificationStructure
 import com.mipatrimonio.app.domain.notifications.NotificationTarget
 import com.mipatrimonio.app.domain.notifications.NotificationTemplate
-import com.mipatrimonio.app.domain.notifications.TemplateRevision
 import com.mipatrimonio.app.domain.notifications.NotificationTemplateMatcher
 import com.mipatrimonio.app.domain.notifications.acceptsProductType
 import com.mipatrimonio.app.domain.notifications.isInvestment
@@ -248,6 +247,21 @@ data class TeachEditor(
     val isRoundUpInvestment: Boolean = false,
     val reinvestsDividend: Boolean = false,
 )
+
+internal fun TeachEditor.selectToken(token: WordToken, amounts: List<IntRange>): TeachEditor {
+    amounts.firstOrNull { rangesOverlap(it, token.range) }?.let { return copy(amountStart = it.first) }
+    return when (mode) {
+        SelectionMode.KEY -> if (keyFirst == null || keyLast != null) copy(keyFirst = token.index, keyLast = null)
+            else copy(keyLast = token.index)
+        SelectionMode.VARIABLE -> if (variableFirst == null || variableLast != null)
+            copy(variableFirst = token.index, variableLast = null) else copy(variableLast = token.index)
+    }
+}
+
+internal fun TeachEditor.clearMark(mark: SelectionMode) = when (mark) {
+    SelectionMode.KEY -> copy(keyFirst = null, keyLast = null)
+    SelectionMode.VARIABLE -> copy(variableFirst = null, variableLast = null)
+}
 
 data class TeachStructureUiState(
     val isLoading: Boolean = true,
@@ -544,9 +558,15 @@ class StructuresViewModel(
 
     fun structureRecords(id: String) = notifications.structureRecords(id)
 
-    suspend fun saveTemplate(
-        revision: TemplateRevision, exampleId: String, template: NotificationTemplate,
-    ) = notifications.saveTemplate(revision, exampleId, template)
+    fun saveTemplate(
+        structureId: String, exampleId: String, template: NotificationTemplate, renames: Map<String, String>,
+        done: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching { notifications.saveTemplate(structureId, exampleId, template, renames) }
+            done(result.isSuccess)
+        }
+    }
 
     fun saveStructure(value: NotificationStructure) = operate { notifications.saveStructure(value) }
     fun setStructureEnabled(id: String, enabled: Boolean) = operate { notifications.setStructureEnabled(id, enabled) }

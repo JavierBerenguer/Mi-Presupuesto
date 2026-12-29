@@ -3,7 +3,52 @@ package com.mipatrimonio.app.domain.notifications
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun remarkCases(): List<Pair<String, NotificationTemplate>> {
+    fun sample(text: String, key: String, variable: String, amount: String? = null): Pair<String, NotificationTemplate> {
+        fun range(value: String) = text.indexOf(value).let { it..it + value.lastIndex }
+        return text to NotificationTemplateBuilder.build(text, range(key), range(variable),
+            amount?.let { text.lastIndexOf(it)..text.lastIndexOf(it) + it.lastIndex })
+    }
+    return listOf(
+        sample("Pago de 4 € al comercio Sol", "Pago", "Sol"),
+        sample("Pago de 4 € al comercio Sol", "al comercio", "Sol"),
+        sample("Gastaste 3,75 € en CHANGLONET, S.L.", "Gastaste 3,75 € en", "CHANGLONET,"),
+        sample("Dividendo recibido\nASML ha pagado hoy un dividendo de 1,88 € por acción. Has recibido 0,01 €.",
+            "Dividendo recibido", "ASML", "0,01 €"),
+        sample("Has recibido 0,01 € de ASML: 1,88 € por acción.", "por acción", "ASML:"),
+        sample("Pago de 2,00 € con comisión de 0,10 € en BAR PEPE", "Pago de 2,00 € con comisión de 0,10 € en", "BAR PEPE"),
+        sample("Has pagado 1,60 € a LOOMISP*CAFETERIA PARA", "Has pagado", "LOOMISP*CAFETERIA PARA"),
+        sample("Tu plan de inversión en MSCI World 2x de 150 € se va a ejecutar", "Tu plan de inversión en", "MSCI World 2x"),
+        sample("Gastaste 3,75 € en Tienda", "Gastaste", "Tienda"),
+        sample("3,75 € gastados en Tienda", "3,75 € gastados", "Tienda"),
+        sample("Gastaste 3,75 € en Tienda", "75 € en", "Tienda"),
+        sample("Saldo +3,75 €; después 9,00 € en Tienda", "Saldo", "Tienda"),
+        sample("Ana cobra 2 € y 2 € hoy", "hoy", "Ana", "2 €"),
+        sample("Pago a Javier Sabater de 5 €", "Pago a", "Javier"),
+        sample("Pago a Javier Sabater de 5 €", "Pago a", "Javier Sabater"),
+    )
+}
+
 class NotificationTemplateEngineTest {
+    @Test fun reconstruyeCadaPlantillaDesdeLosRangosCapturados() {
+        for ((text, template) in remarkCases()) {
+            val marks = requireNotNull(NotificationTemplateMatcher.marks(template, text)) { text }
+            val rebuilt = NotificationTemplateBuilder.build(text, marks.key, marks.variable, marks.amount)
+            val expected = requireNotNull(NotificationTemplateMatcher.match(template, text))
+            assertEquals(text, expected, NotificationTemplateMatcher.match(rebuilt, text))
+            assertEquals(text, template.segments.count { it == TemplateSegment.OtherAmount },
+                rebuilt.segments.count { it == TemplateSegment.OtherAmount })
+        }
+    }
+
+
+    @Test fun dosEspaciosNoFormanUnaVariable() {
+        val template = NotificationTemplate(listOf(
+            TemplateSegment.Literal("Pago "), TemplateSegment.Variable, TemplateSegment.Amount,
+        ))
+        assertNull(NotificationTemplateMatcher.match(template, "Pago  5 €"))
+    }
+
     @Test fun marcaLiteralInicialOInteriorMasLargo() {
         val text = "Pago de 4 € al comercio Sol"
         val first = NotificationTemplateBuilder.build(text, 0..3, 24..26)
@@ -255,6 +300,28 @@ class NotificationTemplateEngineTest {
         assertNotEquals(notificationSkeleton("123."), notificationSkeleton("123"))
     }
 
+    @Test fun importesSolapadosConservanDestinatario() {
+        val prefix = "Pago 100,00 €\n100,00 € a "
+        assertNotEquals(notificationSkeleton(prefix + "Ana"), notificationSkeleton(prefix + "Eva"))
+    }
+
+    @Test fun importeCeroTambienSeEnmascara() {
+        assertEquals(notificationSkeleton("Saldo 0,00 €"), notificationSkeleton("Saldo 3,00 €"))
+    }
+
+    @Test fun mesAbreviadoSoloTrasNumero() {
+        assertEquals(notificationSkeleton("Pago 5 ene 2027"), notificationSkeleton("Pago 5 feb 2027"))
+        assertNotEquals(notificationSkeleton("Pago ene"), notificationSkeleton("Pago feb"))
+    }
+
+    @Test fun signoAntesDeDivisa() {
+        assertEquals(notificationSkeleton("Pago -€5"), notificationSkeleton("Pago €5"))
+    }
+
+    @Test fun signoSeparadoDelImporte() {
+        assertEquals(notificationSkeleton("Pago - 5 €"), notificationSkeleton("Pago 5 €"))
+    }
+
     @Test fun marcaSegundoImporteRepetidoYClaveFinal() {
         val text = "Ana cobra 2 € y 2 € hoy"
         val template = NotificationTemplateBuilder.build(text, text.indexOf("hoy")..text.lastIndex,
@@ -281,6 +348,37 @@ class NotificationTemplateEngineTest {
         val second = record.copy(id = "b", text = text.replace("Sabater", "Soto"))
         assertEquals(RevisionProblem.SPLIT, revision.copy(records = listOf(record, second)).effect("a", updated).problem)
         assertEquals(RevisionProblem.EXAMPLE, revision.effect("missing", updated).problem)
+    }
+
+    private fun amazonRevision(): TemplateRevision {
+        val template = NotificationTemplateBuilder.build("Pago 5 € a Amazon", 0..3, 11..16)
+        val rule = NotificationRule("r", "s", "amazon", "Amazon", createdAt = 1, updatedAt = 1)
+        val old = NotificationRecord("a", "bank", 3, "Pago 5 € a Amazon Mkt", 500, "EUR", "s", "r",
+            "Amazon Mkt", NotificationRecordStatus.AUTOMATIZADA, "t", 3)
+        val recent = old.copy(id = "b", text = "Pago 5 € a Amazon", postedAt = 2, variableText = "AMAZON", ruleId = null)
+        return TemplateRevision(structure("s", 1, template), listOf(rule),
+            listOf(old, recent, recent.copy(id = "c", postedAt = 1)))
+    }
+
+    @Test fun reglaEditadaDeAmazonMktAAmazonUsaSoloElNombreActual() {
+        val revision = amazonRevision()
+        assertEquals("b", revision.example(revision.rules.single())?.id)
+        val effect = revision.effect("b", revision.structure.template)
+        assertNull(effect.problem)
+        assertTrue(effect.renames.isEmpty())
+    }
+
+    @Test fun nuevaReglaAmazonRecuperaRegistrosDeLaEditadaAPrime() {
+        val base = amazonRevision()
+        val prime = base.rules.single().copy(variableKey = "amazon prime", variableDisplay = "Amazon Prime")
+        val amazon = base.rules.single().copy(id = "new")
+        val revision = base.copy(rules = listOf(prime, amazon),
+            records = base.records.drop(1).map { it.copy(ruleId = prime.id) })
+        assertNull(revision.example(prime))
+        assertEquals("b", revision.example(amazon)?.id)
+        val effect = revision.effect("b", revision.structure.template)
+        assertNull(effect.problem)
+        assertTrue(effect.renames.isEmpty())
     }
 
     private fun assertBuildError(expected: String, text: String, keyRange: IntRange, variableRange: IntRange) {

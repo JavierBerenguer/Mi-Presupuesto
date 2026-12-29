@@ -335,43 +335,40 @@ private fun PendingCard(
             Text(record.packageName, fontWeight = FontWeight.Bold)
             Text(formatDate(Instant.ofEpochMilli(record.postedAt).atZone(ZoneId.systemDefault()).toLocalDate()))
             Text(highlightAmount(record, structure), style = MaterialTheme.typography.bodyMedium)
-            if (structure?.target == NotificationTarget.TRANSFERENCIA && transferProblem != null) {
-                Text(stringResource(transferProblem.messageResource()))
-                Button(onClick = { onConfigureRule(record.id) }) { Text(stringResource(R.string.auto_edit_rule)) }
-                TextButton(onClick = { onDiscard(record.id) }) { Text(stringResource(R.string.notif_discard)) }
-            } else if (record.status == NotificationRecordStatus.PENDIENTE_CUENTA ||
+            val transferError = transferProblem.takeIf { structure?.target == NotificationTarget.TRANSFERENCIA }
+            val needsSettings = record.status == NotificationRecordStatus.PENDIENTE_CUENTA ||
                 record.status == NotificationRecordStatus.PENDIENTE_SINCRONIZACION
-            ) {
-                Text(stringResource(when {
+            val needsRule = record.status == NotificationRecordStatus.PENDIENTE_REGLA
+            when {
+                transferError != null -> Text(stringResource(transferError.messageResource()))
+                needsSettings -> Text(stringResource(when {
                     record.status == NotificationRecordStatus.PENDIENTE_CUENTA -> R.string.auto_account_needed
                     LocalOnly.current -> R.string.auto_purchase_choose_product
                     else -> R.string.auto_sync_needed
                 }))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onOpenNotificationSettings) { Text(stringResource(R.string.aj_bank_notifications)) }
-                    if (record.structureId == null) {
-                        TextButton(onClick = { onArchive(record.id) }) { Text(stringResource(R.string.auto_archive)) }
-                    }
-                    TextButton(onClick = { onDiscard(record.id) }) { Text(stringResource(R.string.notif_discard)) }
-                }
-            } else {
-                if (record.status == NotificationRecordStatus.PENDIENTE_REGLA) {
+                needsRule -> {
                     val positive = structure?.target == NotificationTarget.COMPRA &&
                         matchedAmount(record, structure)?.hasExplicitPlus == true
                     Text(stringResource(if (positive) R.string.auto_purchase_positive else R.string.auto_purchase_choose_product))
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        if (record.status == NotificationRecordStatus.PENDIENTE_REGLA) onConfigureRule(record.id)
-                        else onTeach(record.id)
-                    }) {
-                        Text(stringResource(if (record.status == NotificationRecordStatus.PENDIENTE_REGLA) R.string.auto_choose_product else R.string.auto_teach))
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    transferError != null -> Button(onClick = { onConfigureRule(record.id) }) {
+                        Text(stringResource(R.string.auto_edit_rule))
                     }
-                    if (record.structureId == null) {
-                        TextButton(onClick = { onArchive(record.id) }) { Text(stringResource(R.string.auto_archive)) }
+                    needsSettings -> Button(onClick = onOpenNotificationSettings) {
+                        Text(stringResource(R.string.aj_bank_notifications))
                     }
-                    TextButton(onClick = { onDiscard(record.id) }) { Text(stringResource(R.string.notif_discard)) }
+                    needsRule -> Button(onClick = { onConfigureRule(record.id) }) {
+                        Text(stringResource(R.string.auto_choose_product))
+                    }
+                    else -> Button(onClick = { onTeach(record.id) }) { Text(stringResource(R.string.auto_teach)) }
                 }
+                if (record.structureId == null) {
+                    TextButton(onClick = { onArchive(record.id) }) { Text(stringResource(R.string.auto_archive)) }
+                }
+                TextButton(onClick = { onDiscard(record.id) }) { Text(stringResource(R.string.notif_discard)) }
             }
         }
     }

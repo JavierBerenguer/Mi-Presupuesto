@@ -1,9 +1,23 @@
 package com.mipatrimonio.app.ui.automation
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -12,27 +26,19 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.domain.notifications.*
+import com.mipatrimonio.app.domain.notifications.NotificationAmountRecognizer
+import com.mipatrimonio.app.domain.notifications.NotificationRecord
+import com.mipatrimonio.app.domain.notifications.NotificationRule
+import com.mipatrimonio.app.domain.notifications.NotificationTemplate
+import com.mipatrimonio.app.domain.notifications.NotificationTemplateBuilder
+import com.mipatrimonio.app.domain.notifications.NotificationTemplateMatcher
+import com.mipatrimonio.app.domain.notifications.RevisionProblem
+import com.mipatrimonio.app.domain.notifications.TemplateEffect
+import com.mipatrimonio.app.domain.notifications.TemplateRevision
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal fun TeachEditor.selectToken(token: WordToken, amounts: List<IntRange>): TeachEditor {
-    amounts.firstOrNull { rangesOverlap(it, token.range) }?.let { return copy(amountStart = it.first) }
-    return when (mode) {
-        SelectionMode.KEY -> if (keyFirst == null || keyLast != null) copy(keyFirst = token.index, keyLast = null)
-            else copy(keyLast = token.index)
-        SelectionMode.VARIABLE -> if (variableFirst == null || variableLast != null)
-            copy(variableFirst = token.index, variableLast = null) else copy(variableLast = token.index)
-    }
-}
-
-internal fun TeachEditor.clearMark(mark: SelectionMode) = when (mark) {
-    SelectionMode.KEY -> copy(keyFirst = null, keyLast = null)
-    SelectionMode.VARIABLE -> copy(variableFirst = null, variableLast = null)
-}
 
 internal fun initialMarks(template: NotificationTemplate, example: NotificationRecord): TeachStructureUiState {
     val tokens = wordTokens(example.text)
@@ -96,7 +102,6 @@ private fun RemarkDialog(session: Session, fromRule: Boolean, viewModel: Structu
             if (template != null) value = withContext(Dispatchers.Default) { revision.effect(example.id, template) }
         }
     }
-    val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val dismiss = { if (!saving) close() }
@@ -123,8 +128,8 @@ private fun RemarkDialog(session: Session, fromRule: Boolean, viewModel: Structu
                                 else -> null
                             }
                             if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-                            if (preview != null) {
-                                NotificationTemplateMatcher.match(preview.template, example.text)?.let {
+                            if (preview != null && template != null) {
+                                NotificationTemplateMatcher.match(template, example.text)?.let {
                                     Text(it.variableText)
                                     Text(MoneyMath.format(it.amount.amountMinor, it.amount.currency))
                                 }
@@ -141,11 +146,11 @@ private fun RemarkDialog(session: Session, fromRule: Boolean, viewModel: Structu
                     item {
                         Button(enabled = !saving && effect != null && effect?.problem == null, onClick = {
                             val approved = effect ?: return@Button
+                            val updated = template ?: return@Button
                             saving = true
-                            scope.launch {
-                                runCatching { viewModel.saveTemplate(revision, example.id, approved.template) }
-                                    .onSuccess { close() }.onFailure { failed = true }
+                            viewModel.saveTemplate(revision.structure.id, example.id, updated, approved.renames) { saved ->
                                 saving = false
+                                if (saved) close() else failed = true
                             }
                         }) { Text(stringResource(R.string.common_save)) }
                     }
