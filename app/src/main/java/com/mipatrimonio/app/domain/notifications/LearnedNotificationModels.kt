@@ -39,7 +39,7 @@ fun NotificationTarget.acceptsProductType(type: String): Boolean = when (this) {
 }
 enum class NotificationRecordStatus {
     PENDIENTE_ESTRUCTURA, PENDIENTE_REGLA, PENDIENTE_CUENTA, PENDIENTE_SINCRONIZACION,
-    AUTOMATIZADA, CREADA_MANUAL, DESCARTADA, DUPLICADA,
+    AUTOMATIZADA, CREADA_MANUAL, DESCARTADA, ARCHIVADA, DUPLICADA,
 }
 
 fun NotificationDirection.kindFor(amount: RecognizedAmount): ProposalKind = when (this) {

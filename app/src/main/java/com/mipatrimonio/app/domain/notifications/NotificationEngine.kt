@@ -5,6 +5,7 @@ import java.util.Locale
 sealed interface NotificationOutcome {
     data object AppNoAutorizada : NotificationOutcome
     data class NoInterpretable(val reason: NoInterpretableReason, val amountFound: Boolean) : NotificationOutcome
+    data class Archivada(val recordId: String) : NotificationOutcome
     data class Duplicada(val existenteId: String) : NotificationOutcome
     data class Nueva(val propuesta: PendingProposalDraft) : NotificationOutcome
     data class Registrada(val recordId: String, val status: NotificationRecordStatus) : NotificationOutcome

@@ -134,6 +134,7 @@ private fun outcomeLabel(outcome: DiagnosticOutcome): String = stringResource(
     when (outcome) {
         DiagnosticOutcome.APP_NO_AUTORIZADA -> R.string.notif_diagnostics_outcome_unauthorized
         DiagnosticOutcome.NO_INTERPRETABLE -> R.string.notif_diagnostics_outcome_unreadable
+        DiagnosticOutcome.ARCHIVADA -> R.string.notif_diagnostics_outcome_archived
         DiagnosticOutcome.DUPLICADA -> R.string.notif_diagnostics_outcome_duplicate
         DiagnosticOutcome.PENDIENTE -> R.string.notif_diagnostics_outcome_pending
         DiagnosticOutcome.AUTO_CONFIRMADA -> R.string.notif_diagnostics_outcome_auto_confirmed

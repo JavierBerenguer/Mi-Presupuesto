@@ -216,6 +216,20 @@ class NotificationRepository(
         }
         val sanitized = sanitizeNotificationText(rawText, amounts.map { it.range })
         val amount = NotificationAmountRecognizer.first(sanitized)
+        if (selectStructure(notification.packageName, sanitized) == null) {
+            val skeleton = notificationSkeleton(sanitized)
+            val archived = dao.getArchivedRecords(notification.packageName).firstOrNull {
+                notificationSkeleton(it.text) == skeleton
+            }
+            if (archived != null) {
+                if (notification.postedAt >= archived.postedAt) {
+                    dao.upsertRecord(archived.copy(postedAt = notification.postedAt, text = sanitized,
+                        amountMinor = amount?.amountMinor, currency = amount?.currency))
+                }
+                saveDiagnostic(notification, DiagnosticOutcome.ARCHIVADA, null, amount != null)
+                return NotificationOutcome.Archivada(archived.id)
+            }
+        }
         val from = notification.postedAt.saturatedMinus(NotificationEngine.DEDUPLICATION_WINDOW_MILLIS)
         val to = notification.postedAt.saturatedPlus(NotificationEngine.DEDUPLICATION_WINDOW_MILLIS)
         val duplicate = dao.getRecordsBetween(notification.packageName, from, to).firstOrNull {
@@ -336,6 +350,34 @@ class NotificationRepository(
         rule
     }
 
+    fun structureRecords(id: String): Flow<List<NotificationRecord>> =
+        dao.observeStructureRecords(id).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun saveTemplate(
+        structureId: String, exampleId: String, template: NotificationTemplate, renames: Map<String, String>,
+    ) = db.withTransaction {
+        val structure = requireNotNull(dao.getStructure(structureId))
+        val rules = dao.getStructureRules(structureId)
+        val records = dao.getStructureRecords(structureId)
+        val current = TemplateRevision(structure.toDomain(), rules.map { it.toDomain() }, records.map { it.toDomain() })
+        val effect = current.effect(exampleId, template)
+        require(effect.problem == null && effect.renames == renames)
+        val now = clock()
+        dao.upsertStructure(structure.copy(template = NotificationTemplateJson.encode(template), updatedAt = now))
+        for (record in records) {
+            val variable = effect.variables[record.id] ?: continue
+            if (variable != record.variableText) dao.upsertRecord(record.copy(variableText = variable))
+        }
+        // Libera las claves únicas antes de intercambiar nombres entre reglas.
+        val changing = rules.filter { it.id in effect.renames }
+        changing.forEach { dao.upsertRule(it.copy(variableKey = it.id)) }
+        changing.forEach { rule ->
+            val display = effect.renames.getValue(rule.id)
+            dao.upsertRule(rule.copy(variableKey = normalizeVariable(display), variableDisplay = display, updatedAt = now))
+        }
+        reprocessPendingLocked()
+    }
+
     suspend fun saveStructure(value: NotificationStructure) = db.withTransaction {
         dao.upsertStructure(
             value.copy(
@@ -390,11 +432,11 @@ class NotificationRepository(
         val transaction = record.transactionId?.let { db.transactionDao().getById(it) } ?: return
         val variable = record.variableText.orEmpty()
         val before = if (record.ruleId == null) null else previous?.takeIf { it.enabled }
-        fun title(r: NotificationRule?) = titleFor(r, structure, variable)
+        val oldTitle = titleFor(before, structure, transaction.merchant)
         fun detail(r: NotificationRule?) = r?.detail.clean() ?: structure.defaultDetail.clean().orEmpty()
         fun category(r: NotificationRule?) = r?.categoryId ?: structure.defaultCategoryId
         val updated = transaction.copy(
-            description = if (transaction.description == title(before)) title(rule) else transaction.description,
+            description = if (transaction.description == oldTitle) titleFor(rule, structure, variable) else transaction.description,
             notes = if (transaction.notes == detail(before)) detail(rule) else transaction.notes,
             categoryId = if (transaction.categoryId == category(before)) category(rule) else transaction.categoryId,
         )
@@ -474,6 +516,27 @@ class NotificationRepository(
     suspend fun setRuleEnabled(id: String, enabled: Boolean) = db.withTransaction { dao.getRule(id)?.let { dao.upsertRule(it.copy(enabled = enabled, updatedAt = clock())) }; reprocessPendingLocked() }
     suspend fun deleteStructure(id: String) = db.withTransaction { dao.deleteStructure(id); reprocessPendingLocked() }
     suspend fun deleteRule(id: String) = db.withTransaction { dao.deleteRule(id); reprocessPendingLocked() }
+    suspend fun archiveRecord(id: String) = db.withTransaction {
+        val pending = dao.getPendingRecords()
+        val source = pending.firstOrNull { it.id == id && it.structureId == null } ?: return@withTransaction
+        val skeleton = notificationSkeleton(source.text)
+        val group = (pending + dao.getArchivedRecords(source.packageName)).filter {
+            it.packageName == source.packageName && it.structureId == null && notificationSkeleton(it.text) == skeleton
+        }
+        val latest = group.maxWith(compareBy<NotificationRecordEntity> { it.postedAt }.thenBy { it.createdAt })
+        for (record in group) {
+            val status = if (record.id == latest.id) NotificationRecordStatus.ARCHIVADA else NotificationRecordStatus.DESCARTADA
+            dao.upsertRecord(record.copy(status = status.name))
+        }
+    }
+
+    suspend fun restoreArchivedRecord(id: String) = db.withTransaction {
+        val row = dao.getRecord(id)?.takeIf { it.status == NotificationRecordStatus.ARCHIVADA.name }
+            ?: return@withTransaction
+        dao.upsertRecord(row.copy(status = NotificationRecordStatus.PENDIENTE_ESTRUCTURA.name))
+        reprocessPendingLocked()
+    }
+
     suspend fun discardRecord(id: String) { dao.discardRecord(id) }
     suspend fun markRecordCreatedManually(id: String, transactionId: String) {
         require(transactionId.isNotBlank()) { "El identificador del apunte es obligatorio" }
@@ -494,10 +557,17 @@ class NotificationRepository(
         }
     }
 
-    private suspend fun resolveRecord(row: NotificationRecordEntity, authorization: NotificationAuthorizationEntity): NotificationRecordEntity {
+    private suspend fun selectStructure(packageName: String, text: String) =
+        NotificationTemplateMatcher.select(
+            dao.getEnabledStructures(packageName).mapNotNull { runCatching { it.toDomain() }.getOrNull() }, text,
+        )
+
+    private suspend fun resolveRecord(
+        row: NotificationRecordEntity,
+        authorization: NotificationAuthorizationEntity,
+    ): NotificationRecordEntity {
         if (row.transactionId != null || row.transferId != null || row.syncMovementId != null) return row
-        val structures = dao.getEnabledStructures(row.packageName).mapNotNull { runCatching { it.toDomain() }.getOrNull() }
-        val selected = NotificationTemplateMatcher.select(structures, row.text)
+        val selected = selectStructure(row.packageName, row.text)
         val structure = selected?.first
         val match = selected?.second
         val rule = if (structure != null && match != null) {
