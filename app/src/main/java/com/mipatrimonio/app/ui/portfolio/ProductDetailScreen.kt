@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
-import com.mipatrimonio.app.data.sync.isLocalDeletable
+import com.mipatrimonio.app.data.sync.canDeleteFromPortfolio
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -75,7 +75,7 @@ fun ProductDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     if (state.loading) { LoadingBox(); return }
-    if (!state.localOnly) {
+    if (!state.canEditPortfolio || productId.startsWith("cuenta_app:")) {
         ProductDetailContent(productId, state, onDeleteMovement = { viewModel.deleteMovement(it) }, clearError = viewModel::clearError)
         return
     }
@@ -144,7 +144,8 @@ internal fun ProductDetailContent(
     val movements = state.movements.filter { it.productoId == productId || it.destinoId == productId }
     val row = state.products.firstOrNull { it.id == productId }
     val productType = row?.tipo ?: product.type
-    val manual = state.localOnly && row?.fuente == "manual"
+    val canEditProduct = state.canEditPortfolio && row != null && !productId.startsWith("cuenta_app:")
+    val manual = canEditProduct && row?.fuente == "manual"
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
     val profile = state.summary?.detail?.profiles?.get(productId)
@@ -182,7 +183,7 @@ internal fun ProductDetailContent(
                     DetailRow(stringResource(state.summary.irrLabel()), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
             }
-            if (state.localOnly) item {
+            if (canEditProduct) item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onEditProduct, enabled = !saving) { Text(stringResource(R.string.common_edit)) }
                     TextButton(onClick = { deletingProduct = true }, enabled = !saving) {
@@ -222,12 +223,12 @@ internal fun ProductDetailContent(
             items(movements, key = SyncMovimientoEntity::id) { movement ->
                 MovementRow(
                     movement, productType, state.accounts, hiddenAmount, incoming = movement.destinoId == productId,
-                    localOnly = state.localOnly,
+                    canEditPortfolio = state.canEditPortfolio,
                     onEdit = { editing = movement }, onDelete = { deleting = movement },
                 )
             }
         }
-        ExtendedFloatingActionButton(
+        if (!productId.startsWith("cuenta_app:")) ExtendedFloatingActionButton(
             onClick = { buying = true },
             icon = { Icon(Icons.Filled.Add, stringResource(R.string.cartera_register_purchase)) },
             text = { Text(stringResource(R.string.cartera_register_purchase)) },
@@ -237,7 +238,7 @@ internal fun ProductDetailContent(
             contentColor = MaterialTheme.colorScheme.onPrimary,
         )
     }
-    if (deletingProduct && state.localOnly) ConfirmDialog(
+    if (deletingProduct && canEditProduct) ConfirmDialog(
         title = stringResource(R.string.valuation_product_delete),
         text = stringResource(R.string.valuation_product_delete_message, product.name, movements.size, valuations.size),
         onConfirm = { deletingProduct = false; onDeleteProduct() },
@@ -320,7 +321,7 @@ private fun MovementRow(
     accounts: List<Account>,
     hiddenAmount: String?,
     incoming: Boolean,
-    localOnly: Boolean,
+    canEditPortfolio: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -343,10 +344,10 @@ private fun MovementRow(
             style = MaterialTheme.typography.bodySmall,
         )
         if (account != null && account.currency != "EUR") Text(stringResource(R.string.cartera_foreign_account_warning), color = MaterialTheme.colorScheme.error)
-        if (own || movement.isLocalDeletable()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (own || (canEditPortfolio && movement.canDeleteFromPortfolio())) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (own) TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
-        } else if (!localOnly) Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
+        } else if (!canEditPortfolio) Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
     }
 }
 

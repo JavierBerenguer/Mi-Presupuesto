@@ -220,8 +220,14 @@ internal fun PortfolioContent(
                 actionLabel = stringResource(R.string.cartera_connect), onAction = onConnect,
             )
             PortfolioStatus.NO_SUMMARY -> EmptyState(
-                Icons.Filled.ShowChart, stringResource(R.string.cartera_no_summary),
+                Icons.Filled.ShowChart,
+                stringResource(if (state.canEditPortfolio) R.string.cartera_summary_pending else R.string.cartera_no_summary),
                 actionLabel = refreshLabel, onAction = onRefresh,
+                secondaryAction = {
+                    if (state.canEditPortfolio) TextButton(onClick = onAddProduct) {
+                        Text(stringResource(R.string.product_form_add))
+                    }
+                },
             )
             PortfolioStatus.ERROR -> EmptyState(
                 Icons.Filled.ShowChart, state.error?.takeUnless { state.hideAmounts } ?: stringResource(R.string.cartera_summary_error),
@@ -276,11 +282,11 @@ internal fun PortfolioContent(
                         val allocation = detail?.allocation?.takeIf { it.rows.isNotEmpty() }
                         if (state.portfolio == null && allocation != null) item {
                             AllocationCard(allocation, detail.projection?.monthlyPaceMinor, state.hideAmounts,
-                                onEditAllocation.takeIf { state.localOnly })
-                        } else if (state.portfolio == null && state.localOnly) item { NoAllocationCard(onEditAllocation) }
+                                onEditAllocation.takeIf { state.canEditPortfolio })
+                        } else if (state.portfolio == null && state.canEditPortfolio) item { NoAllocationCard(onEditAllocation) }
                         item {
                             SectionCard {
-                                PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport, onAddProduct.takeIf { state.localOnly })
+                                PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport, onAddProduct.takeIf { state.canEditPortfolio })
                                 summary.productsByValue().forEach { product ->
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                     ProductRow(product, summary.currency, colors.product(product.id), state.portfolio != null, hiddenAmount, formatValue) {
@@ -663,7 +669,7 @@ fun PurchaseDialog(
         title = { Text(stringResource(R.string.cartera_purchase_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (products.isEmpty()) Text(stringResource(R.string.cartera_no_products_help)) else {
+                if (products.isEmpty()) Text(stringResource(R.string.local_sections_no_products)) else {
                     OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.cartera_search_product)) }, singleLine = true)
                     DropdownField(stringResource(R.string.cartera_product), filtered, product, { it.nombre }, { product = it })
                 }

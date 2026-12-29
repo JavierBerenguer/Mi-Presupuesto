@@ -74,12 +74,14 @@ internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts
     val detail = summary.detail
     if (detail == null || (detail.milestones.isNullOrEmpty() && detail.projection == null)) {
         MissingWealthBlock(amounts)
+        EditMilestonesButton(amounts, onEditMilestones)
         return
     }
     val milestones = detail.milestones
     if (milestones.isNullOrEmpty()) {
         SectionCard(title = stringResource(R.string.wealth_milestones)) {
             WealthNote(stringResource(amounts.missingText))
+            EditMilestonesButton(amounts, onEditMilestones)
         }
     } else {
         MilestonesCard(milestones, detail.netWorthMinor, amounts, onEditMilestones)
@@ -118,8 +120,13 @@ private fun MilestonesCard(
                 )
             }
         }
-        if (amounts.localOnly) TextButton(onEditMilestones) { Text(stringResource(R.string.goal_milestones_edit)) }
+        EditMilestonesButton(amounts, onEditMilestones)
     }
+}
+
+@Composable
+private fun EditMilestonesButton(amounts: WealthAmounts, onEdit: () -> Unit) {
+    if (amounts.canEditPortfolio) TextButton(onEdit) { Text(stringResource(R.string.goal_milestones_edit)) }
 }
 
 @Composable

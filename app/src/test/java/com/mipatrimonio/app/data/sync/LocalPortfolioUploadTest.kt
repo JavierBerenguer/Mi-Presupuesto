@@ -8,6 +8,7 @@ import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncHistoricoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.db.SyncResumenEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.model.Account
@@ -96,6 +97,202 @@ class LocalPortfolioUploadTest {
 
     private fun profile() = seed("perfiles", """{"id":"p","nombre":"Principal","orden":0}""")
     private fun cloudProduct() = seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","moneda":"EUR"}""")
+
+    private fun assertSent(table: String, expected: String) {
+        val request = server.writes.last { it.pathAndQuery.substringBefore('?') == "/rest/v1/$table" }
+        val wire = JSONObject(requireNotNull(request.body))
+        val fields = wire.keys().asSequence().toSet() - "cifrado"
+        val actual = if (server.encryption == null) wire else {
+            val encrypted = wire.getJSONObject("cifrado")
+            assertTrue(encrypted.length() > 0)
+            encrypted.keys().forEach { assertTrue(wire.isNull(it)) }
+            val decoded = cipher.decrypt(table, wire, active = true)
+            JSONObject().apply {
+                (fields + encrypted.keys().asSequence().toSet()).forEach { put(it, decoded.get(it)) }
+            }
+        }
+        val wanted = JSONObject(expected)
+        assertEquals(wanted.keys().asSequence().toSet(), actual.keys().asSequence().toSet())
+        wanted.keys().forEach { key ->
+            val value = wanted.get(key)
+            if (value is Number) assertEquals(key, 0, value.toString().toBigDecimal().compareTo(actual.getString(key).toBigDecimal()))
+            else assertEquals(key, value.toString(), actual.get(key).toString())
+        }
+    }
+
+    @Test fun edicionSinRedConCuenta() = offlineEdits()
+    @Test fun edicionSinRedConCuentaCifrada() { encrypted(); offlineEdits() }
+
+    private fun offlineEdits() = runBlocking {
+        profile()
+        connect()
+        transport = SyncTransport { throw SyncConnectionException("Sin red") }
+        val portfolio = sync.localInvestments
+        val id = portfolio.saveProduct(product = fund)
+        val buy = sync.crearCompra(id, day, 10000, BigDecimal.ONE)
+        val valuation = portfolio.saveValuation(null, id, day, 12345, 10000)
+        portfolio.saveProduct(id, fund.copy(nombre = "Editado"))
+        assertEquals(id, dao.firstOutbox()?.filaId)
+        assertEquals(OutboxResult.RETRY, sync.processNextOutbox())
+        assertEquals("Editado", sync.productos.first().single().nombre)
+        assertEquals(12345L, portfolio.valuations.first().single().valorMinor)
+        assertTrue(sync.currentPortfolio.first() is PortfolioSummaryResult.Success)
+        transport = SyncTransport { server.handle(it) }
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertSent("productos", """{"id":"$id","perfil_id":"p","nombre":"Editado","corto":"Editado","tipo":"fondo",
+            "fuente":"manual","codigo":null,"identificador":null,"moneda":"EUR","extra":{"largoPlazo":true}}""")
+        assertSent("movimientos", """{"id":"$buy","perfil_id":"p","producto_id":"$id","fecha":"$day","tipo":"compra",
+            "unidades":1,"importe":100,"comision":null,"cuenta_id":null,"origen":"movil","nota":null,"deleted_at":null}""")
+        assertSent("valoraciones", """{"id":"$valuation","perfil_id":"p","producto_id":"$id","fecha":"$day",
+            "valor":123.45,"aportado":100}""")
+        portfolio.deleteProduct(id)
+        listOf("productos" to id, "movimientos" to buy, "valoraciones" to valuation).forEach { (table, key) ->
+            assertTrue(dao.pendingCount(table, key) > 0)
+            sync.pullTable(table)
+        }
+        assertTrue(sync.productos.first().isEmpty())
+        assertTrue(sync.movimientos.first().isEmpty())
+        assertTrue(portfolio.valuations.first().isEmpty())
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        for (table in listOf("productos", "movimientos", "valoraciones")) {
+            assertFalse(server.rows(table).values.single().isNull("deleted_at"))
+        }
+    }
+
+    @Test fun edicionDeProductoYValorWeb() = webEdits()
+    @Test fun edicionDeProductoYValorWebCifrados() { encrypted(); webEdits() }
+
+    private fun webEdits() = runBlocking {
+        profile()
+        seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","moneda":"EUR",
+            "fuente":"yahoo","codigo":"WEB","identificador":"a","extra":{"otro":{"web":true}}}""")
+        connect()
+        val portfolio = sync.localInvestments
+        dao.upsertPrecios(listOf(SyncPrecioEntity("web", day.toString(), "1", "Fondos", "2026-01-02T00:00:00Z")))
+        portfolio.saveProduct("web", fund)
+        assertTrue(dao.allPrecios().isEmpty())
+        sync.pullTable("productos")
+        assertEquals(fund.nombre, sync.productos.first().single().nombre)
+        val fresh = portfolio.saveValuation(null, "web", day, 5678)
+        seed("valoraciones", """{"id":"anterior","perfil_id":"p","producto_id":"web","fecha":"$day","valor":5,"aportado":4}""")
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        val product = read("productos", "web")
+        assertTrue(product.getJSONObject("extra").getJSONObject("otro").getBoolean("web"))
+        assertTrue(product.isNull("codigo"))
+        assertTrue(product.isNull("identificador"))
+        assertFalse(server.rows("valoraciones").containsKey(fresh))
+        assertSent("valoraciones", """{"id":"anterior","perfil_id":"p","producto_id":"web","fecha":"$day",
+            "valor":56.78,"aportado":null}""")
+        assertEquals("anterior", portfolio.valuations.first().single().id)
+        val other = portfolio.saveValuation(null, "web", day.minusDays(1), 8900)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        val beforeMove = server.writes.size
+        portfolio.saveValuation(other, "web", day, 9000)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(listOf("PATCH", "POST"), server.writes.drop(beforeMove).map { it.method })
+        assertFalse(read("valoraciones", "anterior").isNull("deleted_at"))
+        assertEquals(day.toString(), read("valoraciones", other).getString("fecha"))
+    }
+
+    @Test fun hitosWebYEscrituraConcurrenteDeAjustes() = editGoals()
+    @Test fun hitosWebYEscrituraConcurrenteDeAjustesCifrados() { encrypted(); editGoals() }
+
+    private fun editGoals() = runBlocking {
+        profile()
+        connect()
+        val goals = sync.localInvestments.goals
+        goals.saveMilestones(listOf(12345L))
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertSent("ajustes_cartera", """{"perfil_id":"p","titular":null,"moneda":"EUR","datos":{"hitos":[123.45]}}""")
+        fun data() = read("ajustes_cartera", "p").getJSONObject("datos")
+        fun web(periodic: Int) = seed("ajustes_cartera", """{"perfil_id":"p","titular":"Ana","moneda":"EUR",
+            "datos":{"hitos":[250,500.75],"periodicas":[{"dia":$periodic}],"otra":"web"}}""")
+        web(1)
+        sync.pullTable("ajustes_cartera")
+        assertEquals(listOf(25000L, 50075L), goals.load().milestonesMinor)
+        goals.saveFund(FundGoal.Amount(120000L))
+        val delta = JSONObject(dao.outboxFor("ajustes_cartera").single().json).getJSONObject("datos")
+        assertEquals("colchon", delta.keys().asSequence().single())
+        sync.pullTable("ajustes_cartera")
+        assertEquals(FundGoal.Amount(120000L), goals.load().fund)
+        var attempts = 0
+        transport = SyncTransport { request ->
+            if (request.method == "PATCH" && "/ajustes_cartera?" in request.pathAndQuery) {
+                assertTrue("updated_at=eq." in request.pathAndQuery)
+                if (++attempts == 1) web(9)
+            }
+            server.handle(request)
+        }
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(2, attempts)
+        assertEquals("Ana", read("ajustes_cartera", "p").getString("titular"))
+        assertEquals("importe", data().getJSONObject("colchon").getString("modo"))
+        assertEquals(1200, data().getJSONObject("colchon").getInt("importe"))
+        goals.saveFund(null)
+        goals.saveAllocation(AllocationGoal(weights = mapOf("Fondos" to BigDecimal(100))))
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertFalse(data().has("colchon"))
+        assertEquals(100, data().getJSONObject("objetivoReparto").getJSONObject("pesos").getInt("Fondos"))
+        assertEquals(9, data().getJSONArray("periodicas").getJSONObject(0).getInt("dia"))
+        assertEquals("web", data().getString("otra"))
+        assertEquals("[250,500.75]", data().getJSONArray("hitos").toString())
+    }
+
+    @Test fun cambiarValorRecalculaAunqueElOrdenadorTengaPreciosMasRecientes() = runBlocking {
+        profile()
+        cloudProduct()
+        seed("movimientos", """{"id":"m","perfil_id":"p","producto_id":"web","fecha":"2026-01-01",
+            "tipo":"compra","importe":100,"unidades":1,"origen":"escritorio"}""")
+        connect()
+        val at = "2026-01-02T10:00:00Z"
+        val json = """{"version":1,"generado":"$at","preciosActualizados":"$at",
+            "total":{"valor":0,"aportado":0,"ganancia":0,"rentabilidad":0,"realizado":0},"productos":[]}"""
+        dao.upsertResumen(SyncResumenEntity("p", json, at, at))
+        dao.upsertPrecios(listOf(SyncPrecioEntity("web", "2026-01-01", "1", "Fondos", "2026-01-01T10:00:00Z")))
+        suspend fun summary() = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
+        assertEquals(PortfolioSource.PUBLISHED, summary().source)
+        sync.localInvestments.saveValuation(null, "web", day, 12345, 10000)
+        assertEquals(PortfolioSource.OWN, summary().source)
+        assertEquals(12345L, summary().total.valueMinor)
+        assertEquals(1, sync.allocationCandidates().size)
+    }
+
+    @Test fun laVersionLiteConservaLosTraspasosYAjustesHastaQueSeDesactiva() = runBlocking {
+        profile()
+        cloudProduct()
+        val types = listOf("traspaso", "ajuste")
+        for (type in types) seed("movimientos", """{"id":"$type","perfil_id":"p","producto_id":"web",
+            "fecha":"$day","tipo":"$type","importe":10,"unidades":1,"origen":"escritorio","extra":{"web":1}}""")
+        connect()
+        settings.repository.setLiteMode(true)
+        for (id in types) assertTrue(runCatching { sync.borrarMovimientoInversion(id) }.isFailure)
+        assertTrue(sync.outbox.first().isEmpty())
+        settings.repository.setLiteMode(false)
+        for (id in types) sync.borrarMovimientoInversion(id)
+        assertTrue(sync.movimientos.first().isEmpty())
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        for (id in types) {
+            val remote = read("movimientos", id)
+            assertFalse(remote.isNull("deleted_at"))
+            assertEquals(1, remote.getJSONObject("extra").getInt("web"))
+        }
+    }
+
+    @Test fun lasCuentasDeLiquidezNoSeEditanComoProductos() = runBlocking {
+        profile()
+        cloudProduct()
+        connect()
+        val id = "cuenta_app:$account"
+        val row = sync.productos.first().single().copy(id = id)
+        dao.upsertProducto(row)
+        val portfolio = sync.localInvestments
+        assertTrue(runCatching { portfolio.saveProduct(id, fund) }.isFailure)
+        assertTrue(runCatching { portfolio.saveValuation(null, id, day, 123) }.isFailure)
+        assertTrue(runCatching { portfolio.deleteProduct(id) }.isFailure)
+        assertTrue(runCatching { portfolio.clearEffect() }.isFailure)
+        assertEquals(row, dao.producto(id))
+        assertTrue(sync.outbox.first().isEmpty())
+    }
 
     @Test fun conservaLaCarteraAlConectar() = isolation()
     @Test fun conservaLaCarteraAlConectarConCifrado() { encrypted(); isolation() }

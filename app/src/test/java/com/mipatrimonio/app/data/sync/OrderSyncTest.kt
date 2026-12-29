@@ -5,8 +5,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.CategoryEntity
+import com.mipatrimonio.app.data.db.NotificationRuleEntity
+import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
+import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.data.db.toDomain
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
@@ -154,7 +157,7 @@ class OrderSyncTest {
         }
         pullOrders()
         assertEquals(1, progress().waiting)
-        db.categoryDao().upsert(CategoryEntity(catFood, "Comida", "GASTO", null, 0xFF112233L, false, 3, "icono", null, null, t0))
+        db.categoryDao().upsert(food)
         pullOrders()
         assertEquals(0, progress().waiting)
         assertEquals(listOf(expected), db.recurringRuleDao().getAllForBackup())
@@ -299,6 +302,54 @@ class OrderSyncTest {
         generatedId(rule, date, remote), "GASTO", 100, "EUR", date.toEpochDay(), accountA,
         null, "Anterior", "", "", "RECURRENTE", t0, t0,
     )
+
+    private val food = CategoryEntity(catFood, "Comida", "GASTO", null, 0xFF112233L, false, 3, "icono", null, null, t0)
+
+    @Test fun `al borrar la categoria en web los avisos pierden sus dos referencias`() = runBlocking {
+        db.categoryDao().upsert(food)
+        val dao = db.notificationDao()
+        val structure = NotificationStructureEntity("s", "pkg", "Pago", "{}", "GASTO", null, null, catFood, true, t0, t0)
+        val rule = NotificationRuleEntity("r", "s", "ana", "Ana", null, null, catFood, true, t0, t0)
+        dao.upsertStructure(structure)
+        dao.upsertRule(rule)
+        server.seed("categorias", LedgerMapper.category(food.copy(deletedAt = edit, updatedAt = edit), env).json)
+        sync.pullLedgerTable(LedgerTable.CATEGORIAS, server.client())
+        assertNull(db.categoryDao().getById(catFood))
+        assertEquals(structure.copy(defaultCategoryId = null), dao.getStructure("s"))
+        assertEquals(rule.copy(categoryId = null), dao.getRule("r"))
+    }
+
+    @Test fun `cambiar solo la categoria web conserva grupos correcciones e historial`() = runBlocking {
+        val target = nameUuid("destino")
+        db.categoryDao().upsertAll(listOf(food, food.copy(id = target, name = "Otros")))
+        val original = dailyOrder().copy(categoryId = catFood, endEpochDay = null, lastGeneratedEpochDay = today.plusDays(2).toEpochDay())
+        db.recurringRuleDao().upsert(original)
+        val past = generated(original, today.minusDays(1), false).copy(categoryId = catFood)
+        val parent = generated(original, today, false).copy(categoryId = catFood, amountMinor = 321)
+        val child = generated(original, today.plusDays(1), true).copy(categoryId = catFood, groupParentId = parent.id)
+        val corrected = generated(original, today.plusDays(2), false)
+        val dao = db.transactionDao()
+        listOf(past, parent, child, corrected).forEach { dao.upsert(it) }
+        val changed = original.copy(categoryId = target, updatedAt = edit)
+        receiveOrder(changed)
+        assertEquals(changed, db.recurringRuleDao().getById(original.id))
+        assertEquals(past, dao.getById(past.id))
+        assertEquals(parent.copy(categoryId = target, updatedAt = now), dao.getById(parent.id))
+        assertEquals(child.copy(categoryId = target, updatedAt = now), dao.getById(child.id))
+        assertEquals(corrected, dao.getById(corrected.id))
+    }
+
+    @Test fun `quitar la categoria de una transferencia web mantiene su importe corregido`() = runBlocking {
+        db.categoryDao().upsert(food)
+        val original = dailyOrder().copy(kind = "TRANSFERENCIA", destinationAccountId = accountB, categoryId = catFood,
+            endEpochDay = null, lastGeneratedEpochDay = today.toEpochDay())
+        db.recurringRuleDao().upsert(original)
+        val id = LedgerIds.remote(LedgerTable.TRANSFERENCIAS, RecurringRepository.generatedId(original.id, today))
+        val transfer = TransferEntity(id, accountA, accountB, 555, 555, today.toEpochDay(), "Corregida", t0, t0, catFood)
+        db.transferDao().upsert(transfer)
+        receiveOrder(original.copy(categoryId = null, updatedAt = edit))
+        assertEquals(transfer.copy(categoryId = null, updatedAt = now), db.transferDao().getById(id))
+    }
 
     @Test fun `tras reinstalar se retiran los UUID afectados por una edicion o archivo web`() = runBlocking {
         val recurring = RecurringRepository(db, { now }, { today })

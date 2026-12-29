@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
+import com.mipatrimonio.app.data.repository.RecurringRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.repository.lastGeneratedDay
 import com.mipatrimonio.app.data.repository.retireGenerated
@@ -420,16 +421,22 @@ internal class LedgerSync(
             createdAt = local?.createdAt ?: createdAt(row), updatedAt = editedAt(row),
             deletedAt = row.text("deleted_at")?.let(::millis),
         )
-        val sameContent = local?.copy(updatedAt = remote.updatedAt, lastGeneratedEpochDay = remote.lastGeneratedEpochDay) == remote
         val web = row.text("editado_por") == "web"
+        val keepGenerated = local != null && local.copy(
+            updatedAt = remote.updatedAt, lastGeneratedEpochDay = remote.lastGeneratedEpochDay,
+            categoryId = if (web) remote.categoryId else local.categoryId,
+        ) == remote
         val now = clock()
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val date = OffsetDateTime.parse(row.getString("editado_en")).atZoneSameInstant(zone).toLocalDate()
         val from = minOf(date, today)
         val generatedSinceEdit = remote.lastGeneratedEpochDay?.let { it >= from.toEpochDay() } == true
+        if (web && keepGenerated && local != null && local.categoryId != category && !kind.isInvestment()) {
+            moveGeneratedCategory(local, remote, today, now)
+        }
         val merged = when {
-            sameContent || kind.isInvestment() -> remote.copy(
+            keepGenerated || kind.isInvestment() -> remote.copy(
                 lastGeneratedEpochDay = listOfNotNull(local?.lastGeneratedEpochDay, remote.lastGeneratedEpochDay).maxOrNull(),
             )
             remote.deletedAt != null || web && (local != null || generatedSinceEdit) ->
@@ -448,6 +455,29 @@ internal class LedgerSync(
         return confirm(LedgerTable.ORDENES, ctx) { LedgerMapper.order(remote, it) }
     }
 
+    private suspend fun moveGeneratedCategory(
+        previous: RecurringRuleEntity, edited: RecurringRuleEntity, today: LocalDate, now: Long,
+    ) {
+        val transfer = previous.kind == RecurringKind.TRANSFERENCIA.name
+        val table = if (transfer) LedgerTable.TRANSFERENCIAS else LedgerTable.APUNTES
+        val start = today.toEpochDay()
+        val end = lastGeneratedDay(today, previous.lastGeneratedEpochDay, edited.lastGeneratedEpochDay)
+        for (day in start..end) {
+            val generated = RecurringRepository.generatedId(previous.id, LocalDate.ofEpochDay(day))
+            for (id in listOf(generated, LedgerIds.remote(table, generated))) {
+                if (transfer) {
+                    val row = db.transferDao().getById(id) ?: continue
+                    if (row.epochDay < start || row.categoryId != previous.categoryId) continue
+                    db.transferDao().upsert(row.copy(categoryId = edited.categoryId, updatedAt = maxOf(now, row.updatedAt + 1)))
+                } else {
+                    val row = db.transactionDao().getById(id) ?: continue
+                    if (row.epochDay < start || row.categoryId != previous.categoryId) continue
+                    db.transactionDao().upsert(row.copy(categoryId = edited.categoryId, updatedAt = maxOf(now, row.updatedAt + 1)))
+                }
+            }
+        }
+    }
+
     private suspend fun applyCategory(row: JSONObject, ctx: LedgerPull): LedgerApply {
         val local = ctx.categoryEntity(row.getString("id"))
         val dao = db.categoryDao()
@@ -455,7 +485,10 @@ internal class LedgerSync(
         when (decide(row, local?.let(LedgerMapper::editedAt), local?.deletedAt != null, keepUnknownDeleted = true)) {
             Decision.IGNORE -> return LedgerApply.IGNORED
             Decision.DELETE -> {
-                dao.markDeleted(listOf(local!!.id), editedAt(row))
+                val ids = listOf(local!!.id)
+                dao.markDeleted(ids, editedAt(row))
+                db.notificationDao().clearCategoryFromStructures(ids)
+                db.notificationDao().clearCategoryFromRules(ids)
                 return confirm(LedgerTable.CATEGORIAS, ctx) { LedgerMapper.category(sync.categoryIncludingDeleted(local.id)!!, it) }
             }
             Decision.WRITE -> Unit

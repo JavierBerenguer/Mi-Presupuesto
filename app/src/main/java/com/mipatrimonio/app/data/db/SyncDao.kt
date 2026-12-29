@@ -40,9 +40,6 @@ interface SyncDao {
     @Query("SELECT id FROM sync_valoracion WHERE perfilId = :profile AND productoId = :product AND fecha = :date LIMIT 1")
     suspend fun valuationOn(profile: String, product: String, date: String): String?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM sync_valoracion WHERE perfilId = :profile AND id = :id)")
-    suspend fun hasValuation(profile: String, id: String): Boolean
-
     @Query("SELECT * FROM sync_valoracion WHERE perfilId = :perfilId ORDER BY fecha DESC")
     fun observeValoraciones(perfilId: String): Flow<List<SyncValoracionEntity>>
 
@@ -53,20 +50,20 @@ interface SyncDao {
     """)
     suspend fun hasInvestments(profile: String): Boolean
 
-    @Query("""
-        UPDATE sync_movimiento SET deletedAt = :at, updatedAt = :at
-        WHERE perfilId = :profile AND deletedAt IS NULL AND (productoId = :id OR destinoId = :id)
-    """)
-    suspend fun markProductMovementsDeleted(profile: String, id: String, at: String)
-
-    @Query("DELETE FROM sync_valoracion WHERE perfilId = :profile AND productoId = :id")
-    suspend fun deleteProductValuations(profile: String, id: String)
-
-
     @Query("SELECT * FROM sync_perfil WHERE deletedAt IS NULL ORDER BY orden, nombre") fun observePerfiles(): Flow<List<SyncPerfilEntity>>
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY nombre") fun observeProductos(perfilId: String): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
-    @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId") fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
+    @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId")
+    fun observePublished(perfilId: String): Flow<SyncResumenEntity?>
+
+    /** Una publicación anterior a la edición solo sirve de reserva si el cálculo propio falla. */
+    @Query("""
+        SELECT * FROM sync_resumen WHERE perfilId = :perfilId AND NOT EXISTS (
+            SELECT 1 FROM sync_cursor WHERE tabla = 'edicion:' || :perfilId
+            AND ultimoUpdatedAt = sync_resumen.updatedAt
+        )
+    """)
+    fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
     @Query("SELECT perfilId FROM sync_resumen") suspend fun summaryProfiles(): List<String>
     @Query("SELECT generadoAt, updatedAt FROM sync_resumen WHERE perfilId = :perfilId") suspend fun summaryTimes(perfilId: String): SummaryTimes?
 
@@ -166,6 +163,7 @@ interface SyncDao {
     }
 
     @Query("SELECT productoId, MAX(fecha) AS fecha FROM sync_valoracion GROUP BY productoId") fun observeLastValuations(): Flow<List<LastValuation>>
+    @Query("SELECT * FROM sync_valoracion WHERE id = :id") suspend fun valuation(id: String): SyncValoracionEntity?
     @Upsert suspend fun upsertValoracion(value: SyncValoracionEntity)
     @Query("DELETE FROM sync_valoracion WHERE id = :id") suspend fun deleteValoracion(id: String)
     @Query("DELETE FROM sync_valoracion WHERE perfilId IN (:ids)") suspend fun deleteValoracionesOf(ids: List<String>)
@@ -266,7 +264,7 @@ interface SyncDao {
     @Query("SELECT * FROM sync_producto WHERE id = :id") suspend fun producto(id: String): SyncProductoEntity?
     @Query("SELECT COUNT(*) FROM sync_producto WHERE perfilId != '" + LOCAL_PROFILE + "'") suspend fun productCount(): Int
     /** Primero las cuentas: los saldos y movimientos las referencian (clave foránea en Supabase). */
-    @Query("SELECT * FROM sync_outbox ORDER BY CASE tabla WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1 ELSE 2 END, id LIMIT 1")
+    @Query("SELECT * FROM sync_outbox ORDER BY CASE tabla WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1 WHEN 'productos' THEN 2 ELSE 3 END, id LIMIT 1")
     suspend fun firstOutbox(): SyncOutboxEntity?
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE tabla = :table AND filaId = :rowId")
     suspend fun pendingCount(table: String, rowId: String): Int

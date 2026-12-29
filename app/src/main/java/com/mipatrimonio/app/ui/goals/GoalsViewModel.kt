@@ -22,7 +22,6 @@ internal data class GoalsState(
     val saved: Boolean = false,
 )
 
-/** Los objetivos de quien usa solo la app: fondo de emergencia, reparto e hitos. */
 internal class GoalsViewModel(
     private val goals: LocalGoals,
     candidates: suspend () -> List<CandidatoReparto> = { emptyList() },

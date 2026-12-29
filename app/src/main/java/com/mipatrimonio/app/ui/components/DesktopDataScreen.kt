@@ -66,6 +66,7 @@ internal class WealthViewModel(
             summary = (result as? PortfolioSummaryResult.Success)?.summary,
             hidden = config.hideAmounts,
             localOnly = config.localOnly,
+            canEditPortfolio = config.canEditPortfolio,
             error = (result as? PortfolioSummaryResult.Error)?.message?.takeIf { config.localOnly },
             refreshing = busy,
             failed = failure != null,
@@ -102,6 +103,7 @@ internal data class WealthState(
     val localOnly: Boolean = false,
     val error: String? = null,
     @StringRes val failureText: Int = R.string.wealth_sync_failed,
+    val canEditPortfolio: Boolean = localOnly,
 ) {
     val ownFigures get() = summary?.isOwn ?: localOnly
 }
@@ -109,6 +111,7 @@ internal data class WealthState(
 internal class WealthAmounts(state: WealthState, private val placeholder: String) {
     val hidden = state.hidden
     val localOnly = state.localOnly
+    val canEditPortfolio = state.canEditPortfolio
     val missingText = if (state.ownFigures) R.string.local_sections_empty else R.string.wealth_missing_block
     fun money(minor: Long, currency: String = Currencies.EUR): String =
         if (hidden) placeholder else MoneyMath.format(minor, currency)

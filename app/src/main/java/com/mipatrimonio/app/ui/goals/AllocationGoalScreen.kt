@@ -31,7 +31,7 @@ import java.math.BigDecimal
 internal fun AllocationGoalScreen(
     onDone: () -> Unit,
     viewModel: GoalsViewModel = appViewModel { c ->
-        GoalsViewModel(c.sync.localInvestments.goals, c.sync.localPortfolio::allocationCandidates)
+        GoalsViewModel(c.sync.localInvestments.goals, c.sync::allocationCandidates)
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

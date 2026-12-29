@@ -115,7 +115,30 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
         }
         if (request.method == "GET") return get(table, params, request.pathAndQuery)
         writes += request
+        if (request.method == "PATCH") {
+            events += "PATCH $table"
+            val matches = matchingRows(table, params)
+            val patch = JSONObject(requireNotNull(request.body))
+            val at = nextStamp()
+            val changed = matches.map { old ->
+                CloudCipher.identifiers(table).forEach { patch.put(it, old.get(it)) }
+                upsert(table, patch, at)
+                rows(table).getValue(key(table, old))
+            }
+            return if ("return=representation" in request.headers["Prefer"].orEmpty()) SyncResponseOf(changed)
+            else SyncHttpResponse(204, "")
+        }
         return post(table, request)
+    }
+
+    private fun matchingRows(table: String, params: Map<String, String>) = rows(table).values.filter { row ->
+        params.all { (field, filter) -> when {
+            filter == "is.null" -> row.isNull(field)
+            filter.startsWith("eq.") -> row.optString(field) == filter.removePrefix("eq.")
+            filter.startsWith("gte.") -> row.optString(field) >= filter.removePrefix("gte.")
+            filter.startsWith("in.(") -> row.optString(field) in filter.removePrefix("in.(").removeSuffix(")").split(',')
+            else -> true
+        } }
     }
 
     private fun get(table: String, params: Map<String, String>, raw: String): SyncHttpResponse {
@@ -126,15 +149,7 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
             return SyncResponseOf(rows(table).values.filter { it.getString("id") in ids })
         }
         if ("and" !in params) {
-            val result = rows(table).values.filter { row ->
-                params.all { (field, filter) -> when {
-                    filter == "is.null" -> row.isNull(field)
-                    filter.startsWith("eq.") -> row.optString(field) == filter.removePrefix("eq.")
-                    filter.startsWith("gte.") -> row.optString(field) >= filter.removePrefix("gte.")
-                    filter.startsWith("in.(") -> row.optString(field) in filter.removePrefix("in.(").removeSuffix(")").split(',')
-                    else -> true
-                } }
-            }
+            val result = matchingRows(table, params)
             val order = params["order"].orEmpty()
             val sorted = result.sortedBy { it.optString(order.substringBefore('.')) }
             val page = (if (order.endsWith(".desc")) sorted.asReversed() else sorted)
@@ -195,7 +210,8 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
             return SyncHttpResponse(409, """{"message":"duplicate key value violates unique constraint"}""")
         }
         if (table == "valoraciones" && objects.any { row ->
-                key(table, row) !in rows(table) && rows(table).values.any {
+                row.isNull("deleted_at") && rows(table).values.any {
+                    key(table, row) != key(table, it) &&
                     it.isNull("deleted_at") && it.getString("producto_id") == row.getString("producto_id") &&
                         it.getString("fecha") == row.getString("fecha")
                 }
