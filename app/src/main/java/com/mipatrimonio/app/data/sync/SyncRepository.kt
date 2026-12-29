@@ -163,7 +163,7 @@ class SyncRepository(
             settings.setSyncEmail(session.email ?: email.trim())
             forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
             auth = client
-            localInvestments.clearDeletedRows()
+            localInvestments.deleteAllRows()
             client to session
         }
         if (client.devicePrompt(force = false) == null) synchronize()
@@ -448,7 +448,7 @@ class SyncRepository(
     }
 
     suspend fun borrarMovimientoInversion(id: String) {
-        val old = editableMovement(id)
+        val old = dao.movimiento(id)?.takeIf { it.isLocalDeletable() } ?: editableMovement(id)
         val value = old.copy(deletedAt = nowIso(), updatedAt = nowIso())
         saveMovement(value, old)
     }

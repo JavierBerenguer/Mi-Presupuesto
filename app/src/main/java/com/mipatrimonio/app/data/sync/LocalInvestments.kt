@@ -21,6 +21,13 @@ import org.json.JSONObject
 
 const val LOCAL_PROFILE = "local"
 
+/**
+ * Sin cuenta, un traspaso o un ajuste de la plantilla solo se corrige borrándolo. Los de MyInvestor se corrigen
+ * volviendo a importar: borrar solo el traspaso dejaría en el fondo de origen unidades que ya salieron.
+ */
+internal fun SyncMovimientoEntity.isLocalDeletable() =
+    perfilId == LOCAL_PROFILE && !(tipo == "traspaso" && origen == "myinvestor")
+
 class LocalInvestmentsException : IllegalArgumentException(
     "Este móvil tiene inversiones guardadas solo aquí y todavía no se pueden pasar a la cuenta. " +
         "Haz una copia de seguridad y elimínalas antes de conectar.",
@@ -99,11 +106,30 @@ class LocalInvestments internal constructor(
         }
     }
 
-    internal suspend fun clearDeletedRows() = db.withTransaction {
+    internal suspend fun deleteAllRows() = db.withTransaction {
         val profiles = listOf(LOCAL_PROFILE)
         dao.deleteMovimientosOf(profiles)
         dao.deleteValoracionesOf(profiles)
         dao.deleteProductosOf(profiles)
+    }
+
+    /** Lo que cambia fuera de las inversiones al vaciarlas. */
+    data class ClearEffect(val linkedOperations: Int, val recurringOrders: Int)
+
+    suspend fun clearEffect(): ClearEffect = write { effect() }
+
+    private suspend fun effect() = ClearEffect(
+        dao.movimientosOf(LOCAL_PROFILE).count { it.deletedAt == null && it.cuentaId != null },
+        db.recurringRuleDao().getActive().count { it.productId != null },
+    )
+
+    suspend fun clear(expected: ClearEffect) = write {
+        require(effect() == expected) { "Los datos han cambiado. Revisa el aviso." }
+        dao.deleteProductPrices(dao.productosForBackup(LOCAL_PROFILE).map { it.id })
+        dao.deleteAttempt(LOCAL_PROFILE)
+        dao.deleteAjustes(LOCAL_PROFILE)
+        deleteAllRows()
+        db.recurringRuleDao().archiveInvestments(System.currentTimeMillis())
     }
 
     // Los avisos pueden tener ya la transacción de Room. Esperar aquí al bloqueo de modo invertiría el orden.

@@ -209,6 +209,7 @@ interface SyncDao {
     @Query("SELECT marca FROM sync_intento WHERE perfilId = :perfilId") suspend fun intento(perfilId: String): String?
     @Upsert suspend fun upsertIntento(value: SyncIntentoEntity)
     @Query("DELETE FROM sync_intento") suspend fun clearIntentos()
+    @Query("DELETE FROM sync_intento WHERE perfilId = :profile") suspend fun deleteAttempt(profile: String)
     @Query("SELECT EXISTS(SELECT 1 FROM sync_cursor WHERE tabla = 'ajustes_cartera')")
     fun observeGoalsReceived(): Flow<Boolean>
     @Query("SELECT marca FROM sync_intento WHERE perfilId = :profile")
