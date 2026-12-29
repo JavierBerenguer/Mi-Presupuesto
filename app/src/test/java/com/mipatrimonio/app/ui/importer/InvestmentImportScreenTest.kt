@@ -18,7 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.importer.investments.LocalImport
+import com.mipatrimonio.app.data.importer.investments.PortfolioImport
 import com.mipatrimonio.app.data.importer.investments.MercadoImportacion
 import com.mipatrimonio.app.data.importer.investments.Registro
 import com.mipatrimonio.app.data.repository.LedgerRepository
@@ -71,7 +71,7 @@ class InvestmentImportScreenTest {
                 override suspend fun serie(producto: Registro) = error("Sin serie")
                 override suspend fun cambio(moneda: String) = error("Sin cambio")
             }
-            val model = InvestmentImportModel(app, LocalImport(db, sync.portfolioEditor, { emptyMap() }) { market }, false, flowOf(false))
+            val model = InvestmentImportModel(app, PortfolioImport(db, sync.portfolioEditor, { emptyMap() }) { market }, false, flowOf(false))
             val restoration = StateRestorationTester(compose)
             restoration.setContent {
                 val state by model.uiState.collectAsStateWithLifecycle()
@@ -114,12 +114,12 @@ class InvestmentImportScreenTest {
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         try {
             val sync = SyncRepository(db, settings.repository, LedgerRepository(db), { _, _ -> error("Sin red") })
-            val import = LocalImport(db, sync.portfolioEditor, { throw SyncConnectionException("No se pudo conectar con Supabase") }) { error("Sin buscador") }
+            val import = PortfolioImport(db, sync.portfolioEditor, { throw SyncConnectionException("No se pudo conectar con Supabase") }) { error("Sin buscador") }
             val model = InvestmentImportModel(app, import, false, flowOf(false))
             model.text("fecha;nombre;tipo;importe\n01/02/2025;Fondo;compra;50")
             model.review()
             compose.waitUntil(30_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); !model.uiState.value.busy }
-            assertEquals("No se pudo conectar con Supabase", model.uiState.value.message)
+            assertEquals(app.getString(com.mipatrimonio.app.R.string.cloud_offline), model.uiState.value.message)
             assertEquals(null, model.uiState.value.preview)
         } finally {
             db.close()

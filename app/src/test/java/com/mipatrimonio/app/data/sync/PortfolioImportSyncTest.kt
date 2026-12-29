@@ -2,12 +2,13 @@ package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.AccountEntity
 import com.mipatrimonio.app.data.importer.investments.ImportCases
-import com.mipatrimonio.app.data.importer.investments.LocalImport
+import com.mipatrimonio.app.data.importer.investments.PortfolioImport
 import com.mipatrimonio.app.data.importer.investments.MercadoImportacion
 import com.mipatrimonio.app.data.importer.investments.Registro
 import com.mipatrimonio.app.data.importer.investments.ResultadoImportacion
+import java.math.BigDecimal
 import java.math.MathContext
-import java.util.zip.GZIPInputStream
+import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -27,9 +28,9 @@ internal class PortfolioImportSyncTest : PortfolioSyncTest() {
     }
 
     private fun imports(source: MercadoImportacion = market) =
-        LocalImport(db, sync.portfolioEditor, sync::receiveForImport) { source }
+        PortfolioImport(db, sync.portfolioEditor, sync::receiveForImport) { source }
 
-    private suspend fun LocalImport.text(value: String) = preview(false, emptyList(), value)
+    private suspend fun PortfolioImport.text(value: String) = preview(false, emptyList(), value)
 
     private suspend fun sendAll() {
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
@@ -39,17 +40,6 @@ internal class PortfolioImportSyncTest : PortfolioSyncTest() {
     private fun live(table: String) = server.rows(table).filterValues { it.isNull("deleted_at") }.keys.map { read(table, it) }
 
     // Los casos compartidos con la web.
-
-    private fun resource(name: String) = checkNotNull(javaClass.classLoader?.getResourceAsStream(name)).let {
-        JSONObject(GZIPInputStream(it).bufferedReader().readText())
-    }
-
-    private fun plain(value: Any?): Any? = when (value) {
-        is JSONObject -> value.keys().asSequence().associateWith { plain(value.get(it)) }
-        is JSONArray -> List(value.length()) { plain(value.get(it)) }
-        JSONObject.NULL -> null
-        else -> value
-    }
 
     /** Las filas sin sus ids ni sus horas: cada producto se nombra por lo que es. */
     private fun canonical(rows: Map<String, List<JSONObject>>): Map<String, List<String>> {
@@ -72,13 +62,12 @@ internal class PortfolioImportSyncTest : PortfolioSyncTest() {
     private fun cloud() = canonical(tables.associateWith(::live))
 
     @Suppress("UNCHECKED_CAST")
-    private fun sharedCases(names: (String) -> Boolean, encrypt: Boolean = false) = runBlocking {
-        val shared = plain(resource("casos_importar.json.gz")) as Registro
-        val source = ImportCases(shared)
-        val rows = resource("casos_importar_nube.json.gz")
+    private fun sharedCases(names: (String) -> Boolean, encrypt: Boolean = false, atLeast: Int = 1) = runBlocking {
+        val source = ImportCases()
+        val rows = ImportCases.resource("casos_importar_nube.json.gz")
         val expected = rows.getJSONObject("casos")
         val differences = mutableListOf<String>()
-        val accounts = (shared["cartera"] as Registro)["productos"].let { it as List<Registro> }.filter { it["cuentaAppId"] != null }
+        val accounts = (source.root["cartera"] as Registro)["productos"].let { it as List<Registro> }.filter { it["cuentaAppId"] != null }
 
         /** Importa el caso en un móvil recién conectado a una nube con esa cartera y devuelve cómo queda. */
         suspend fun import(name: String, start: JSONObject, times: Int = 1): List<Map<String, List<String>>> {
@@ -109,7 +98,7 @@ internal class PortfolioImportSyncTest : PortfolioSyncTest() {
             }.also { sync.signOut() }
         }
         val chosen = expected.keys().asSequence().filter(names).toList()
-        assertTrue(chosen.isNotEmpty())
+        assertTrue(chosen.size >= atLeast)
         for (name in chosen) {
             val web = expected.getJSONObject(name)
             val once = canonical(web.getJSONObject("despues").tables())
@@ -128,9 +117,30 @@ internal class PortfolioImportSyncTest : PortfolioSyncTest() {
 
     @Test fun plantillasComoLaWeb() = sharedCases({ "extracto" !in it && "traspaso" !in it })
     @Test fun extractosComoLaWeb() = sharedCases({ "extracto" in it || "traspaso" in it })
-    @Test fun comoLaWebCifrado() = sharedCases({ it in setOf("variado", "traspaso, estimada", "traspaso, una por lote", "azar 8") }, encrypt = true)
+    @Test fun comoLaWebCifrado() = sharedCases({ it in setOf("variado", "traspaso, estimada", "traspaso, una por lote", "azar 8") }, encrypt = true, atLeast = 4)
 
     // Cortes, choques y permisos.
+
+    /** El móvil guarda, sin subir, una operación que también está en la cuenta: la recepción la salta. */
+    @Test fun unaOperacionQueElMovilNoMuestraNoSeImportaOtraVez() = runBlocking {
+        val fund = sync.portfolioEditor.saveProduct(product = LocalProduct("Fondo", "fondo"))
+        val op = sync.crearCompra(fund, LocalDate.of(2025, 3, 10), 10_000, BigDecimal("2"))
+        profile()
+        seed("productos", """{"id":"web","perfil_id":"p","nombre":"ETF ABC","tipo":"etf","fuente":"yahoo","codigo":"ABC","moneda":"EUR","identificador":"ABC"}""")
+        seed("movimientos", """{"id":"$op","perfil_id":"p","producto_id":"web","tipo":"compra","fecha":"2025-03-10",
+            "unidades":2,"importe":100,"origen":"importacion"}""")
+        connect()
+        assertEquals(1, sync.localPortfolioOffer.first()?.collisions)
+        val csv = "$head\n10/03/25;ABC;compra;2;100;"
+        val error = runCatching { imports().text(csv) }.exceptionOrNull()
+        assertTrue(error.toString(), error is IllegalArgumentException && "aún no muestra" in error.message.orEmpty())
+        assertEquals(1, server.rows("movimientos").size)
+        // Al vaciar las del móvil se recibe y ya consta como anotada.
+        sync.signOut()
+        sync.portfolioEditor.clear(sync.portfolioEditor.clearEffect())
+        connect()
+        assertEquals(1, imports().text(csv).previa["repetidos"])
+    }
 
     @Test fun unCorteTrasEnviarLosProductosContinuaSinRepetir() = runBlocking {
         profile()

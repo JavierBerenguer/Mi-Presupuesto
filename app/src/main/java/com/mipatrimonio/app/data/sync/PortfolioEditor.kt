@@ -154,7 +154,9 @@ class PortfolioEditor internal constructor(
 
     internal suspend fun profile() = settings.settings.first().requireProfile()
 
-    private fun Settings.requireProfile() = checkNotNull(investmentProfile) {
+    internal suspend fun movementIds() = dao.movementIds(profile()).toSet()
+
+    private fun Settings.requireProfile() = requireNotNull(investmentProfile) {
         "Falta el perfil de la cuenta. Puedes cerrar sesión para usar la cartera local."
     }
 

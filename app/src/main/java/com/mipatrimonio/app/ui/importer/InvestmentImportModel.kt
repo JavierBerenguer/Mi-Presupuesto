@@ -6,7 +6,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.R
-import com.mipatrimonio.app.data.importer.investments.LocalImport
+import com.mipatrimonio.app.data.importer.investments.PortfolioImport
 import com.mipatrimonio.app.data.importer.investments.MAX_IMPORT_BYTES
 import com.mipatrimonio.app.data.importer.investments.Registro
 import com.mipatrimonio.app.data.importer.readLimited
@@ -58,7 +58,7 @@ internal data class InvestmentReview(
 
 internal class InvestmentImportModel(
     private val app: Context,
-    private val repo: LocalImport,
+    private val repo: PortfolioImport,
     private val myInvestor: Boolean,
     /** Si aún falta por enviar a la cuenta algo de la importación. */
     val unsent: Flow<Boolean>,
@@ -138,7 +138,9 @@ internal class InvestmentImportModel(
 
     private fun reason(error: Exception) = when (error) {
         is CloudAccessException -> app.getString(error.reason)
-        is IllegalArgumentException, is SyncConnectionException, is SyncSessionExpiredException -> error.message
+        is SyncConnectionException -> app.getString(R.string.cloud_offline)
+        is SyncSessionExpiredException -> app.getString(R.string.cloud_session_expired)
+        is IllegalArgumentException -> error.message
         else -> null
     }
 

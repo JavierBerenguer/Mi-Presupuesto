@@ -27,7 +27,7 @@ internal class ImportPricesException : IOException(
 )
 
 /** Lo guardado puede empezar después de lo que se importa: completa la descarga, no la evita. */
-internal class LocalImportMarket(
+internal class ImportMarket(
     private val dao: SyncDao,
     private val search: ProductSearch,
     private val providers: PriceProviderRepository,

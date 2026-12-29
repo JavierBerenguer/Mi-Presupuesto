@@ -4,10 +4,29 @@ import com.mipatrimonio.app.domain.calc.motor.diferencias
 import java.io.IOException
 import java.time.LocalDate
 import java.util.Base64
+import java.util.zip.GZIPInputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Los casos de la web (rumbo-main/tests/generar_importar.py) por el importador de la app. */
+/**
+ * Los casos de la web (rumbo-main/tests/generar_importar.py) por el importador de la app. Al regenerarlos hay que
+ * regenerar también cómo quedan en la nube, con generadores/importar_nube.py.
+ */
 @Suppress("UNCHECKED_CAST")
-internal class ImportCases(private val root: Registro) {
+internal class ImportCases(val root: Registro = plain(resource("casos_importar.json.gz")) as Registro) {
+    companion object {
+        fun resource(name: String) = checkNotNull(ImportCases::class.java.classLoader?.getResourceAsStream(name)).let {
+            JSONObject(GZIPInputStream(it).bufferedReader().readText())
+        }
+
+        private fun plain(value: Any?): Any? = when (value) {
+            is JSONObject -> value.keys().asSequence().associateWith { plain(value.get(it)) }
+            is JSONArray -> List(value.length()) { plain(value.get(it)) }
+            JSONObject.NULL -> null
+            else -> value
+        }
+    }
+
     private fun Any?.rows() = this as? List<Registro> ?: emptyList()
     private fun Any?.quotes(): PreciosImportacion =
         (this as? Registro).orEmpty().mapValues { it.value.toString().toBigDecimal() }

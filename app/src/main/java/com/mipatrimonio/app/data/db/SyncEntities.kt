@@ -27,7 +27,7 @@ data class SyncMovimientoEntity(
     /** Hora en que la nube recibió la operación por primera vez; nula si aún no ha salido del móvil. */
     val creadoAt: String? = null,
     val total: String? = null,
-    /** Datos de una importación local (JSON), con los mismos nombres que en la web. */
+    /** Datos de una importación (JSON), con los mismos nombres que en la web. */
     val extra: String? = null,
 )
 

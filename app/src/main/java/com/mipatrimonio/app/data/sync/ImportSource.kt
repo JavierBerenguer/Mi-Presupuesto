@@ -32,8 +32,14 @@ internal suspend fun SyncRepository.receiveForImport(): MovementExtras {
     }
     val client = authenticatedClient() ?: throw SyncSessionExpiredException()
     val extras = mutableMapOf<String, JSONObject>()
+    val cloud = mutableSetOf<String>()
     client.eachMovement(portfolioEditor.profile()) { row ->
+        cloud += row.getString("id")
         row.optJSONObject("extra")?.let { extras[row.getString("id")] = it }
+    }
+    // Una operación de la nube que el móvil no tenga, porque choca con otra suya sin subir, se importaría otra vez.
+    require(portfolioEditor.movementIds().containsAll(cloud)) {
+        "Hay operaciones de tu cuenta que este móvil aún no muestra. Revísalo en Sincronización antes de importar."
     }
     return extras
 }

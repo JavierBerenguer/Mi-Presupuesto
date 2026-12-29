@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Una instancia por pantalla. Los archivos y las respuestas solo se conservan hasta confirmar o salir. */
-internal class LocalImport(
+internal class PortfolioImport(
     private val db: AppDatabase,
     private val portfolio: PortfolioEditor,
     /** Pone la cartera al día con la nube. Se llama fuera de la transacción porque usa la red. */
