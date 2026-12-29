@@ -80,9 +80,20 @@ class LocalImportTest {
         val csv = "fecha;isin;movimiento;unidades;importe\n10/03/25;ABC;compra;2;100"
         preview(csv); confirm()
         val bought = dao.movimientosOf(LOCAL_PROFILE).single()
-        dao.upsertMovimiento(bought.copy(unidades = "0"))
-        assertEquals(1, preview(csv).previa["repetidos"])
-        assertEquals(0, preview(csv.replace("100", "101")).previa["repetidos"])
+        dao.upsertMovimiento(bought.copy(unidades = "0", nota = "Aviso", cuentaId = "banco"))
+        assertEquals(1, preview(csv.replace("100", "101")).previa["añadidos"])
+        // Recibe las unidades del archivo, y así la venta que viene detrás es posible.
+        val report = preview("$csv\n12/03/25;ABC;venta;1;60").previa
+        assertEquals(listOf(1, 1, emptyList<Any>()), listOf(report["completados"], report["añadidos"], report["errores"]))
+        confirm()
+        val rows = dao.movimientosOf(LOCAL_PROFILE)
+        assertEquals(bought.copy(nota = "Aviso", cuentaId = "banco"),
+            rows.single { it.tipo == "compra" }.let { it.copy(unidades = bought.unidades.takeIf { u -> u.toBigDecimal().compareTo(it.unidades.toBigDecimal()) == 0 }.orEmpty(), updatedAt = bought.updatedAt) })
+        assertEquals(2, rows.size)
+        // Dos compras iguales y solo una anotada: la otra es nueva.
+        dao.upsertMovimiento(rows.single { it.tipo == "compra" }.copy(unidades = "0"))
+        val twice = preview("$csv\n10/03/25;ABC;compra;2.5;100").previa
+        assertEquals(listOf(1, 1), listOf(twice["completados"], twice["añadidos"]))
     }
 
     @Test fun reimportarUnSaldoConservaLoAportado() = runTest {

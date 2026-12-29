@@ -33,6 +33,7 @@ import com.mipatrimonio.app.ui.common.DateField
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.components.ButtonShape
 import com.mipatrimonio.app.ui.components.SectionCard
 import java.time.LocalDate
@@ -106,7 +107,8 @@ internal fun InvestmentImportContent(
             SectionCard(title = stringResource(if (state.saved) R.string.inv_success else R.string.inv_preview)) {
                 if (state.dirty) Notice(stringResource(R.string.inv_dirty))
                 else Text(stringResource(R.string.inv_counts, report["añadidos"] ?: 0, report["repetidos"] ?: 0,
-                    report["saldos"] ?: 0, report.rows("productosNuevos").size, report["sustituidos"] ?: 0))
+                    report["saldos"] ?: 0, report.rows("productosNuevos").size, report["sustituidos"] ?: 0,
+                    report["completados"] ?: 0))
                 TextButton(onReset, actionWidth) { Text(stringResource(R.string.inv_restart)) }
             }
         }
@@ -119,6 +121,10 @@ internal fun InvestmentImportContent(
         if (state.dirty) {
             item { Button(onReview, actionWidth, shape = ButtonShape) { Text(stringResource(R.string.inv_refresh)) } }
             return@LazyColumn
+        }
+        // Un error puede ser solo de conexión.
+        if (report.rows("errores").isNotEmpty()) item {
+            OutlinedButton(onReview, actionWidth, shape = ButtonShape) { Text(stringResource(R.string.inv_refresh)) }
         }
         items(report.rows("errores")) {
             Notice(stringResource(R.string.inv_issue, it["fila"].toString(), it["mensaje"].toString()), true)
@@ -136,7 +142,7 @@ internal fun InvestmentImportContent(
         }
         items(report.rows("filas")) { row ->
             SectionCard(title = row["productoNombre"].toString()) {
-                Text(stringResource(R.string.inv_line, row["fecha"].toString(), row["tipo"].toString(),
+                Text(stringResource(R.string.inv_line, shownDate(row["fecha"]), row["tipo"].toString(),
                     amount(row["importe"], hide), row["estado"].toString()))
                 row["unidades"]?.toString()?.toBigDecimalOrNull()?.takeIf { it.signum() != 0 && !hide }?.let {
                     Text(stringResource(R.string.inv_units, MoneyMath.formatQuantity(it)))
@@ -152,6 +158,8 @@ private fun Notice(message: String, error: Boolean = false) {
     Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
 }
+
+private fun shownDate(value: Any?) = runCatching { formatDate(LocalDate.parse(value.toString())) }.getOrDefault(value.toString())
 
 @Composable
 private fun amount(value: Any?, hide: Boolean): String {
@@ -190,7 +198,7 @@ private fun TransferFields(
             fun change(value: LocalDate?) = update(choice.copy(
                 dates = List(lots.size) { if (it == index) value else choice.dates.getOrNull(it) },
             ))
-            Text(stringResource(R.string.inv_lot, lot.getOrNull(0).toString(), amount(lot.getOrNull(1), hide)))
+            Text(stringResource(R.string.inv_lot, shownDate(lot.getOrNull(0)), amount(lot.getOrNull(1), hide)))
             DropdownField(
                 stringResource(R.string.inv_date), listOf(true, false), date == null,
                 { stringResource(if (it) R.string.inv_estimate else R.string.inv_known) },

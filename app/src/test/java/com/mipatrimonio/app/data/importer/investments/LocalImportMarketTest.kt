@@ -56,10 +56,16 @@ class LocalImportMarketTest {
             assertTrue("$failure", runCatching { market.serie(etf) }.exceptionOrNull() is ImportPricesException)
             assertTrue("$failure", runCatching { market.cambio("USD") }.exceptionOrNull() is ImportPricesException)
         }
-        status = 404
-        assertTrue(market.serie(etf).isEmpty())
         online = true
         assertEquals(setOf("2026-12-18"), market.serie(etf).keys)
+        assertTrue(market { throw MarketHttpException(404) }.serie(etf).isEmpty())
+    }
+
+    @Test fun siFallaLaFuentePrincipalNoBastaConLaOtra() = runTest {
+        val fund = etf + mapOf("tipo" to "fondo", "fuente" to "morningstar", "codigo" to "0P0000ABCD")
+        fun http(status: Int) = MarketHttp { url -> if ("yahoo" in url) body else throw MarketHttpException(status) }
+        assertTrue(runCatching { market(http(503)).serie(fund) }.exceptionOrNull() is ImportPricesException)
+        assertEquals(1, market(http(404)).serie(fund).size)
     }
 
     @Test fun sinElCambioDelRespaldoNoSeDaPorBuenoNingunPrecio() = runTest {

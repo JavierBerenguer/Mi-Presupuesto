@@ -33,6 +33,8 @@ internal fun Registro.sourceRef(id: String): String {
     return if (index < 0) id else "nuevo:${index + 1}"
 }
 
+private fun Registro.newProducts() = rows("productosNuevos").map { it["fuente"] to it["codigo"] }
+
 internal data class InvestmentReview(
     val text: String = "",
     val preview: Registro? = null,
@@ -45,7 +47,7 @@ internal data class InvestmentReview(
     val canConfirm: Boolean get() = preview != null && !dirty && !busy && !saved &&
         preview.rows("errores").isEmpty() && preview.rows("traspasosMyInvestor").all {
             choices[it["ref"]]?.source == "ninguno" || it["hecho"] == true
-        } && listOf("añadidos", "saldos", "sustituidos").any {
+        } && listOf("añadidos", "saldos", "sustituidos", "completados").any {
             (preview[it] as? Number)?.toInt()?.let { n -> n > 0 } == true
         }
 }
@@ -87,6 +89,10 @@ internal class InvestmentImportModel(
     private suspend fun review(old: InvestmentReview): InvestmentReview {
         val text = old.text.takeIf { files.isEmpty() }
         val result = repo.preview(myInvestor, files, text, old.choices.mapValues { it.value.answer() })
+        // «nuevo:N» sigue el orden de aparición: si ahora se encuentra otro producto, las respuestas ya no valen.
+        if (old.choices.isNotEmpty() && old.preview?.newProducts() != result.previa.newProducts()) {
+            return review(old.copy(preview = null, choices = emptyMap()))
+        }
         return old.copy(preview = result.previa, busy = false, dirty = false, message = null)
     }
 

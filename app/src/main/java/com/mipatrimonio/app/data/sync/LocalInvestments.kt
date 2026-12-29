@@ -21,6 +21,13 @@ import org.json.JSONObject
 
 const val LOCAL_PROFILE = "local"
 
+/**
+ * Sin cuenta, un traspaso o un ajuste de la plantilla solo se corrige borrándolo. Los de MyInvestor se corrigen
+ * volviendo a importar: borrar solo el traspaso dejaría en el fondo de origen unidades que ya salieron.
+ */
+internal fun SyncMovimientoEntity.isLocalDeletable() =
+    perfilId == LOCAL_PROFILE && !(tipo == "traspaso" && origen == "myinvestor")
+
 class LocalInvestmentsException : IllegalArgumentException(
     "Este móvil tiene inversiones guardadas solo aquí y todavía no se pueden pasar a la cuenta. " +
         "Haz una copia de seguridad y elimínalas antes de conectar.",
@@ -99,7 +106,7 @@ class LocalInvestments internal constructor(
         }
     }
 
-    internal suspend fun clearDeletedRows() = db.withTransaction {
+    internal suspend fun deleteAllRows() = db.withTransaction {
         val profiles = listOf(LOCAL_PROFILE)
         dao.deleteMovimientosOf(profiles)
         dao.deleteValoracionesOf(profiles)
@@ -121,7 +128,7 @@ class LocalInvestments internal constructor(
         dao.deleteProductPrices(dao.productosForBackup(LOCAL_PROFILE).map { it.id })
         dao.deleteAttempt(LOCAL_PROFILE)
         dao.deleteAjustes(LOCAL_PROFILE)
-        clearDeletedRows()
+        deleteAllRows()
         db.recurringRuleDao().archiveInvestments(System.currentTimeMillis())
     }
 

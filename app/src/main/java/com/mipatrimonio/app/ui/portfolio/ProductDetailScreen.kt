@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.sync.isLocalDeletable
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -342,10 +343,10 @@ private fun MovementRow(
             style = MaterialTheme.typography.bodySmall,
         )
         if (account != null && account.currency != "EUR") Text(stringResource(R.string.cartera_foreign_account_warning), color = MaterialTheme.colorScheme.error)
-        if (own || localOnly) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (own || movement.isLocalDeletable()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (own) TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
-        } else Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
+        } else if (!localOnly) Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
     }
 }
 

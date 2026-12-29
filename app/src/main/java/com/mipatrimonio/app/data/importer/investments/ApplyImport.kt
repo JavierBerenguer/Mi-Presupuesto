@@ -21,14 +21,11 @@ internal suspend fun PlanImportacion.aplicar(respuestas: Map<String, Registro>):
     }
     val sustituidos = inicio.movimientos.size - movimientos.size
     val firmas = movimientos.mapTo(mutableSetOf()) { it.firma() }
-    // Lo que se anotó sin unidades (un aviso del banco) es la misma operación aunque el archivo las traiga.
-    val sinCompletar = movimientos.filter { it.num("unidades").signum() == 0 }.mapTo(mutableSetOf()) { it.firma() }
     val fechas = fondos.associateWith { it.fechas(respuestas[it.ref]) }
     val apartar = fechas.filterValues { it != null }.keys.map { it.pid }.toSet()
     for (m in pendientes.sortedWith(ordenImportacion)) {
         if (m["_traspaso"] == true && m["producto"] in apartar) continue
-        val repetido = m.firma() in firmas || (m + ("unidades" to null)).firma() in sinCompletar
-        val estado = if (repetido) "repetido" else try {
+        val estado = if (m.firma() in firmas) "repetido" else if (completar(m)) "completado" else try {
             val guardado = guardar(m)
             if (m["tipo"] == "traspaso") firmas += guardado.firma()
             "nuevo"
@@ -57,7 +54,7 @@ internal suspend fun PlanImportacion.aplicar(respuestas: Map<String, Registro>):
     val nuevas = filas.filter { it["estado"] == "nuevo" }
     val informe = mapOf("añadidos" to nuevas.count { it["tipo"] != "saldo" },
         "repetidos" to filas.count { it["estado"] == "repetido" }, "saldos" to nuevas.count { it["tipo"] == "saldo" },
-        "sustituidos" to sustituidos,
+        "sustituidos" to sustituidos, "completados" to filas.count { it["estado"] == "completado" },
         "errores" to errores.sortedWith(compareBy({ it["fila"] is String }, { it.str("fila").padStart(6, '0') })),
         "avisos" to avisos,
         "productosNuevos" to nuevos, "traspasosMyInvestor" to traspasos,
@@ -65,6 +62,16 @@ internal suspend fun PlanImportacion.aplicar(respuestas: Map<String, Registro>):
             it + ("productoNombre" to productos.getValue(it.str("producto")).nombre())
         })
     return ResultadoImportacion(cartera, informe)
+}
+
+/** Una compra que se anotó sin unidades (un aviso del banco) es la misma aunque el archivo las traiga: las recibe. */
+private fun PlanImportacion.completar(m: Registro): Boolean {
+    if (m["tipo"] != "compra" || m.num("unidades").signum() <= 0) return false
+    val buscada = (m + ("unidades" to null)).firma()
+    val i = movimientos.indexOfFirst { it.firma() == buscada }
+    if (i < 0) return false
+    movimientos[i] += ("unidades" to m.num("unidades").red(8))
+    return true
 }
 
 internal fun Registro.fila() = listOf("fila", "fecha", "producto", "tipo", "unidades", "importe", "marcas")
@@ -109,8 +116,8 @@ internal fun PlanImportacion.guardar(m: Registro): Registro {
             if (producto["tipo"] == "private_equity") fallos += "Private equity no admite traspasos."
         }
         tipo == "ajuste" -> if (p["fuente"] == "manual") fallos += "«$nombre» se valora a mano: no tiene unidades que cuadrar."
-        p["tipo"] == "efectivo" && tipo != "dividendo" -> fallos += "«$nombre» es una cuenta: se sigue con saldos (en «Saldos y valores»). Como operación solo se le pueden anotar los intereses que te paga."
-        p["tipo"] == "deuda" -> fallos += "«$nombre» se sigue con saldos, no con operaciones: anótalo en «Inmuebles, deudas y otros»."
+        p["tipo"] == "efectivo" && tipo != "dividendo" -> fallos += "«$nombre» es una cuenta: se sigue con saldos. Como operación solo se le pueden anotar los intereses que te paga."
+        p["tipo"] == "deuda" -> fallos += "«$nombre» se sigue con saldos, no con operaciones."
     }
     errorFecha(fecha)?.let { fallos += it }
     val importe = m.num("importe")

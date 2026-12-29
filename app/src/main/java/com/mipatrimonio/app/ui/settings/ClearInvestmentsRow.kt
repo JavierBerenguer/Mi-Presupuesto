@@ -41,8 +41,9 @@ internal class ClearInvestmentsModel(
         dismiss()
         runAction {
             investments.clear(expected)
-            updateReminders()
             message = R.string.inv_cleared
+            // Ya está borrado: si esto falla, los avisos se rehacen en la próxima revisión diaria.
+            runCatching { updateReminders() }.onFailure { if (it is CancellationException) throw it }
         }
     }
 

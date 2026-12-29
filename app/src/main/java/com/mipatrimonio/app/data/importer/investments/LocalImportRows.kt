@@ -93,13 +93,18 @@ internal suspend fun SyncDao.persistImport(before: CarteraImportacion, after: Ca
     for (row in after.productos) {
         if (row["id"] !in products) upsertProducto(row.product(now.toString()))
     }
-    val removed = before.movimientos.mapTo(hashSetOf()) { it.required("id") }
+    val removed = before.movimientos.associateByTo(hashMapOf()) { it.required("id") }
     after.movimientos.forEachIndexed { index, row ->
-        if (!removed.remove(row.required("id"))) {
+        val old = removed.remove(row.required("id"))
+        if (old != null && old != row) {
+            // De una operación que ya estaba, importar solo completa las unidades.
+            upsertMovimiento(checkNotNull(movimiento(row.required("id")))
+                .copy(unidades = checkNotNull(row.quantity("unidades")), updatedAt = now.toString()))
+        } else if (old == null) {
             upsertMovimiento(row.movement(createdAt.format(now.plusNanos(index.toLong()))))
         }
     }
-    for (id in removed) deleteMovement(id)
+    for (id in removed.keys) deleteMovement(id)
     val valuations = before.valoraciones.associateBy { it["id"] }
     for (row in after.valoraciones) {
         if (row == valuations[row["id"]]) continue

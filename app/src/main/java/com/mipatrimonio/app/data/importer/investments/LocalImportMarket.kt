@@ -33,7 +33,7 @@ internal class LocalImportMarket(
     private val providers: PriceProviderRepository,
     private val http: MarketHttp,
 ) : MercadoImportacion {
-    private val failed = mutableSetOf<SeriesKey>()
+    private val downloads = mutableMapOf<SeriesKey, Map<LocalDate, BigDecimal>?>()
 
     override suspend fun buscar(identificador: String): Registro? {
         val result = search.search(identificador)
@@ -45,29 +45,29 @@ internal class LocalImportMarket(
         )
     }
 
-    private suspend fun download(key: SeriesKey): Map<LocalDate, BigDecimal> {
+    /** Nulo si no se ha podido consultar: esos no se recuerdan y se vuelven a pedir. */
+    private suspend fun download(key: SeriesKey) = downloads.getOrPut(key) { fetch(key) }
+
+    private suspend fun fetch(key: SeriesKey): Map<LocalDate, BigDecimal>? {
         providers.restore()
         val settings = providers.state.value.settings
         val provider = key.source.provider
         if (!settings.usable(provider)) return emptyMap()
         val days = if (key.source == PriceSource.COINGECKO) 365L
             else LocalDate.now().toEpochDay() - LocalDate.of(1950, 1, 1).toEpochDay()
-        failed -= key
         return try {
             http.series(key.source, key.code, Instant.now(), days, settings[provider].secret)
                 .also { providers.report(provider, null) }
         } catch (e: ProviderException) {
             if (e.failure != ProviderFailure.NO_DATA) providers.report(provider, e.failure)
-            if (e.failure == ProviderFailure.NETWORK || e.failure == ProviderFailure.LIMIT) failed += key
-            emptyMap()
+            if (e.failure == ProviderFailure.NETWORK || e.failure == ProviderFailure.LIMIT) null else emptyMap()
         }
     }
 
     override suspend fun cambio(moneda: String): PreciosImportacion {
         val key = fxKey(moneda)
         val saved = dao.observeSeries().first().filter { it.clave == key.code }.associate { it.fecha to it.valor.toBigDecimal() }
-        val rates = download(key)
-        if (rates.isEmpty() && key in failed) throw ImportPricesException()
+        val rates = download(key) ?: throw ImportPricesException()
         return saved + rates.mapKeys { it.key.toString() }
     }
 
@@ -76,13 +76,13 @@ internal class LocalImportMarket(
             producto.str("codigo"), producto.str("moneda"), JSONObject(producto)) ?: return emptyMap()
         val saved = dao.observeCierres().first().filter { it.productoId == product.id }
             .associate { it.fecha to it.precioEur.toBigDecimal() }
-        val keys = product.series().all
-        val downloaded = keys.associateWith { download(it) }
+        val downloaded = product.series().all.associateWith { download(it) }
         val rates = listOfNotNull(product.currency, product.backupCurrency.takeIf { product.backup != null })
             .map(::normalizedCurrency).distinct().filter { it != "EUR" }
             .associateWith { currency -> cambio(currency).mapKeys { LocalDate.parse(it.key) } }
-        val quotes = mainQuotes(product, downloaded, rates).quotes
-        if (quotes.isEmpty() && keys.any { it in failed }) throw ImportPricesException()
+        val quotes = mainQuotes(product, downloaded.mapValues { it.value.orEmpty() }, rates).quotes
+        // Aunque responda otra fuente: suele empezar más tarde, y lo anterior parecería un traspaso.
+        if (downloaded[product.series().principal] == null || quotes.isEmpty() && null in downloaded.values) throw ImportPricesException()
         return saved + quotes.mapNotNull { q -> euroValue(q, rates)?.let { q.date.toString() to it } }
     }
 }

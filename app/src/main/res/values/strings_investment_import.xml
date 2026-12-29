@@ -12,7 +12,7 @@
     <string name="inv_error">No se pudo completar la importación. Revisa los datos y vuelve a intentarlo.</string>
     <string name="inv_size">El archivo supera los 5 MB.</string>
     <string name="inv_preview">Vista previa</string>
-    <string name="inv_counts">Operaciones nuevas: %1$d\nRepetidas: %2$d\nValores: %3$d\nProductos nuevos: %4$d\nOperaciones sustituidas: %5$d</string>
+    <string name="inv_counts">Operaciones nuevas: %1$d\nRepetidas: %2$d\nValores: %3$d\nProductos nuevos: %4$d\nOperaciones sustituidas: %5$d\nCompras a las que se añaden las unidades: %6$d</string>
     <string name="inv_confirm">Confirmar importación</string>
     <string name="inv_success">Importación guardada</string>
     <string name="inv_restart">Revisar otros datos</string>

@@ -46,11 +46,11 @@ internal class ImportCases(private val root: Registro) {
             }
             try {
                 val once = answered((root["cartera"] as Registro).portfolio())
-                addAll(diferencias("$at previa", web(case["previa"]), plain(once.previa)))
+                addAll(diferencias("$at previa", web(case["previa"]), plain(once.previa - "completados")))
                 addAll(diferencias("$at después", case["despues"], plain(once.cartera)))
                 val twice = answered(once.cartera)
                 val repeated = case["repetida"] as Registro
-                addAll(diferencias("$at repetida", web(repeated["informe"]), plain(twice.previa.filterKeys { it in repeated["informe"] as Registro })))
+                addAll(diferencias("$at repetida", web(repeated["informe"]), plain((twice.previa - "completados").filterKeys { it in repeated["informe"] as Registro })))
                 addAll(diferencias("$at cartera repetida", repeated["cartera"], plain(twice.cartera)))
             } catch (e: IllegalArgumentException) {
                 if (case["error"]?.toString()?.enElMovil() != e.message) add("$at error web=${case["error"]} app=${e.message}")
@@ -69,6 +69,7 @@ internal class ImportCases(private val root: Registro) {
     private fun String.enElMovil() = replace("No están en Mi Patrimonio", "No está en la app")
         .replace("No está en Mi Patrimonio", "No está en la app")
         .replace(" y vuelve a pulsar «Previsualizar»: suele bastar con intentarlo otra vez.", " e inténtalo otra vez.")
+        .replace(" (en «Saldos y valores»)", "").replace(": anótalo en «Inmuebles, deudas y otros»", "")
         .replace(Regex(" Para (vender|traspasar)lo todo, pulsa «Todas»[.]"), "")
 
     private val soloWeb = setOf("cambiados", "saldosNeverless", "saldosNeverlessDistintos", "unidadesNeverless", "totales")
