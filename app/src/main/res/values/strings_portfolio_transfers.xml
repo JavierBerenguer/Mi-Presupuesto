@@ -1,0 +1,36 @@
+<resources>
+    <string name="port_new">Nueva operación</string>
+    <string name="port_ordinary">Compra, venta, dividendo o comisión</string>
+    <string name="port_transfer">Traspaso entre productos</string>
+    <string name="port_edit">Editar traspaso</string>
+    <string name="port_adjust">Cuadrar unidades</string>
+    <string name="port_move">Mover a otra cartera</string>
+    <string name="port_missing">Esa operación ya no existe.</string>
+    <string name="port_error">No se pudo completar la operación. Vuelve a intentarlo.</string>
+    <string name="port_need_two">Para un traspaso necesitas al menos dos productos: el de origen y el de destino. Añade el nuevo en «Cartera».</string>
+    <string name="port_need_price">Ningún producto con precio en internet: no hay unidades que cuadrar.</string>
+    <string name="port_from">Sale de</string>
+    <string name="port_to">Va a</string>
+    <string name="port_product">Producto</string>
+    <string name="port_out">Unidades que salen</string>
+    <string name="port_in">Unidades que entran</string>
+    <string name="port_bank">Unidades según tu banco</string>
+    <string name="port_all">Todas</string>
+    <string name="port_total">Lo traspaso todo</string>
+    <string name="port_amount">Importe traspasado</string>
+    <string name="port_euro">€</string>
+    <string name="port_lots">Ojo: «%1$s» ya trae lotes de un traspaso importados de MyInvestor. Si es este mismo traspaso, no lo anotes otra vez: vuelve a importar su CSV y, en la vista previa, di de qué fondo venía.</string>
+    <string name="port_calculated">Mi Patrimonio calcula %1$s unidades ese día.</string>
+    <string name="port_difference">Con tu cifra, %1$s.</string>
+    <string name="port_save">Guardar traspaso</string>
+    <string name="port_match">Cuadrar</string>
+    <string name="port_de">De</string>
+    <string name="port_a">A</string>
+    <string name="port_units">Unidades</string>
+    <string name="port_accounts">Elige dos carteras distintas que sigan disponibles.</string>
+    <string name="port_unavailable">Este producto no admite traspasos entre carteras.</string>
+    <string name="port_history">Traspasos anotados</string>
+    <string name="port_no_account">Cuenta no disponible</string>
+    <string name="port_quantity">%1$s unidades</string>
+    <string name="port_delete">¿Borrar este traspaso entre carteras?</string>
+</resources>

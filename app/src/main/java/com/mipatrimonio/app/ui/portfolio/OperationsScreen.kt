@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.data.sync.PortfolioContribution
 import com.mipatrimonio.app.data.sync.PortfolioContributions
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -64,7 +66,28 @@ internal fun OperationsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val operations by operationsViewModel.operations.collectAsStateWithLifecycle()
-    OperationsContent(state, operations, onConnect, viewModel::refresh, onOpenInvestment)
+    val editable = PortfolioEditable.current
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var action by rememberSaveable { mutableStateOf<PortfolioAction?>(null) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    if (editable && action != null) {
+        OperationScreen(requireNotNull(action), null, editing) {
+            editing = null
+            action = null
+        }
+        return
+    }
+    if (editable && adding) {
+        NewOperation(null, emptyList(), onDismiss = { adding = false }) {
+            adding = false
+            action = it
+        }
+        return
+    }
+    OperationsContent(state, operations, onConnect, viewModel::refresh, onOpenInvestment,
+        onNew = if (editable) ({ adding = true }) else null,
+        onEdit = { editing = it.id; action = it.action() },
+    )
 }
 
 @Composable
@@ -74,6 +97,8 @@ internal fun OperationsContent(
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
     onOpenInvestment: (String) -> Unit,
+    onNew: (() -> Unit)? = null,
+    onEdit: ((SyncMovimientoEntity) -> Unit)? = null,
 ) {
     if (state == null || operations == null) { LoadingBox(); return }
     var showContributions by rememberSaveable { mutableStateOf(false) }
@@ -88,6 +113,9 @@ internal fun OperationsContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { DesktopDataHeader(R.string.ops_title, summary.takeIf { showContributions }) }
+            if (onNew != null && !showContributions) item {
+                ActionButton(R.string.port_new, onNew)
+            }
             if (state.failed) item {
                 WealthNote(stringResource(state.failureText))
             }
@@ -102,7 +130,7 @@ internal fun OperationsContent(
                     onSelected = { showContributions = it == 1 },
                 )
             }
-            if (!showContributions) register(register, amounts, onOpenInvestment)
+            if (!showContributions) register(register, amounts, onOpenInvestment, if (onNew != null) onEdit else null)
             else if (summary?.detail == null) item { MissingWealthBlock(amounts) }
             else contributions(contributions, summary.detail.names, amounts)
         }
@@ -141,7 +169,7 @@ private fun rememberRegister(operations: List<InvestmentOperation>): RegisterFil
     )
 }
 
-private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmounts, onOpenInvestment: (String) -> Unit) {
+private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmounts, onOpenInvestment: (String) -> Unit, onEdit: ((SyncMovimientoEntity) -> Unit)?) {
     if (register.operations.isEmpty()) {
         item { SectionCard { Text(stringResource(R.string.ops_empty)) } }
         return
@@ -161,7 +189,10 @@ private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmo
             WealthRows {
                 operations.forEachIndexed { index, operation ->
                     if (index > 0) RowDivider()
-                    OperationRow(operation, amounts) { onOpenInvestment(operation.target) }
+                    OperationRow(operation, amounts) {
+                        if (onEdit != null && operation.movement.action() != null) onEdit(operation.movement)
+                        else onOpenInvestment(operation.target)
+                    }
                 }
             }
         }

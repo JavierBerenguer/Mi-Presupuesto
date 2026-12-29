@@ -10,6 +10,7 @@ import com.mipatrimonio.app.data.repository.Settings
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.calc.motor.esMonetario
 import com.mipatrimonio.app.domain.model.MoneyMath
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -22,10 +23,9 @@ import org.json.JSONObject
 
 const val LOCAL_PROFILE = "local"
 
-/**
- * Un traspaso o un ajuste de la plantilla solo se corrige borrándolo. Los de MyInvestor se corrigen
- * volviendo a importar: borrar solo el traspaso dejaría en el fondo de origen unidades que ya salieron.
- */
+private const val ABSENT_ORIGIN = """{"__rumbo_ausentes":["origen"]}"""
+
+/** MyInvestor necesita la importación completa para mantener juntos los lotes. */
 internal fun SyncMovimientoEntity.canDeleteFromPortfolio() =
     (perfilId == LOCAL_PROFILE || tipo == "traspaso" || tipo == "ajuste") &&
         !(tipo == "traspaso" && (origen == "myinvestor" ||
@@ -85,15 +85,24 @@ fun SyncProductoEntity.toLocalProduct(): LocalProduct {
 class PortfolioEditor internal constructor(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
-    private val today: () -> LocalDate,
+    internal val today: () -> LocalDate,
     private val now: () -> String,
     private val clock: () -> Long = System::currentTimeMillis,
     private val onEdited: suspend (Boolean) -> Unit = {},
 ) {
     private val dao = db.syncDao()
-    val goals = PortfolioGoals(this, dao, now)
+    val goals = PortfolioGoals(this, dao, now, db.accountDao(), today)
     val valuations: Flow<List<SyncValoracionEntity>> = settings.settings.flatMapLatest {
         it.investmentProfile?.let(dao::observeValoraciones) ?: flowOf(emptyList())
+    }
+
+    internal val operationData = settings.settings.flatMapLatest { config ->
+        val profile = config.investmentProfile
+        if (!config.canEditPortfolio || profile == null) flowOf(null)
+        else combine(dao.observeProductos(profile), dao.observePrecios(), dao.observeCierres(),
+            dao.observeMovimientos(profile)) { products, prices, closes, movements ->
+            PortfolioMarket(products, prices, closes) to movements
+        }
     }
 
     internal fun engineInput(productTypes: Map<String, String>, perfilId: String = LOCAL_PROFILE): Flow<EngineInput> {
@@ -221,11 +230,12 @@ class PortfolioEditor internal constructor(
                 .put("fecha", row.fecha).put("valor", row.valorMinor.amount()).put("aportado", row.aportadoMinor.amount()))
         }
 
-        /** Una operación nueva. Con cuenta queda como la devolverá la nube, que le pone la hora al recibirla. */
-        suspend fun addMovement(row: SyncMovimientoEntity) {
+        /** La nube asigna la hora de alta. Al editar una fila ya enviada conserva también su extra. */
+        suspend fun addMovement(row: SyncMovimientoEntity, editing: Boolean = false) {
             if (profile == LOCAL_PROFILE) return dao.upsertMovimiento(row)
             val fields = row.uploadRow(profile)
-            dao.replaceMovimiento(fields.toSyncMovement(row.updatedAt).copy(creadoAt = null))
+            dao.replaceMovimiento(fields.toSyncMovement(row.updatedAt).copy(creadoAt = if (editing) row.creadoAt else null))
+            if (editing && row.creadoAt != null) fields.remove("extra")
             queue("movimientos", row.id, fields)
             if (row.cuentaId != null) accountTouched = true
         }
@@ -255,6 +265,54 @@ class PortfolioEditor internal constructor(
             dao.deleteValoracion(id)
             queue("valoraciones", id, JSONObject().put("deleted_at", at))
         }
+    }
+
+    private suspend fun Edit.original(id: String?, type: String): SyncMovimientoEntity? {
+        if (id == null) return null
+        return requireNotNull(dao.movimiento(id)?.takeIf {
+            it.perfilId == profile && it.deletedAt == null && it.tipo == type && it.canDeleteFromPortfolio()
+        }) { "Esa operación ya no existe." }
+    }
+
+    internal suspend fun saveTransfer(
+        productId: String, destinationId: String, date: LocalDate, amountMinor: Long,
+        units: BigDecimal?, destinationUnits: BigDecimal?, total: Boolean, note: String,
+        editingId: String? = null,
+    ): String = edit {
+        val old = original(editingId, "traspaso")
+        val values = InvestmentMovementRules.validateTransfer(
+            product(profile, productId), product(profile, destinationId), date, amountMinor,
+            units, destinationUnits, total, dao.movimientosOf(profile), today(), editingId,
+        )
+        val row = SyncMovimientoEntity(
+            id = editingId ?: UUID.randomUUID().toString(), perfilId = profile, productoId = productId,
+            fecha = date.toEpochDay(), tipo = "traspaso", unidades = MoneyMath.toInput(values.units),
+            importeMinor = amountMinor, comisionMinor = null, cuentaId = null, origen = old?.origen ?: "importacion",
+            nota = note.trim().ifEmpty { null }, deletedAt = null, updatedAt = now(),
+            destinoId = destinationId, unidadesDestino = MoneyMath.toInput(values.destinationUnits),
+            total = "true".takeIf { values.total }, creadoAt = old?.creadoAt,
+            extra = old?.extra ?: ABSENT_ORIGIN,
+        )
+        addMovement(row, old != null)
+        row.id
+    }
+
+    internal suspend fun saveAdjustment(
+        productId: String, date: LocalDate, units: BigDecimal?, note: String, editingId: String? = null,
+    ): String = edit {
+        val old = original(editingId, "ajuste")
+        val values = InvestmentMovementRules.validateAdjustment(
+            product(profile, productId), date, units, note, dao.movimientosOf(profile), today(), editingId,
+        )
+        val row = SyncMovimientoEntity(
+            id = editingId ?: UUID.randomUUID().toString(), perfilId = profile, productoId = productId,
+            fecha = date.toEpochDay(), tipo = "ajuste", unidades = MoneyMath.toInput(values.units),
+            importeMinor = 0L, comisionMinor = null, cuentaId = null, origen = old?.origen ?: "importacion",
+            nota = values.note, deletedAt = null, updatedAt = now(), creadoAt = old?.creadoAt,
+            extra = old?.extra ?: ABSENT_ORIGIN,
+        )
+        addMovement(row, old != null)
+        row.id
     }
 
     suspend fun saveProduct(id: String? = null, product: LocalProduct): String = edit {

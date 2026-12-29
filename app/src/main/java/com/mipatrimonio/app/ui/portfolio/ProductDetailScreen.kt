@@ -135,6 +135,21 @@ internal fun ProductDetailContent(
     var deletingValue by remember { mutableStateOf<SyncValoracionEntity?>(null) }
     var editing by remember { mutableStateOf<SyncMovimientoEntity?>(null) }
     var deleting by remember { mutableStateOf<SyncMovimientoEntity?>(null) }
+    var action by rememberSaveable(productId) { mutableStateOf<PortfolioAction?>(null) }
+    var editingId by rememberSaveable(productId) { mutableStateOf<String?>(null) }
+    if (state.canEditPortfolio && action != null) {
+        OperationScreen(requireNotNull(action), productId, editingId) {
+            action = null
+            editingId = null
+            buying = false
+        }
+        return
+    }
+    if (state.canEditPortfolio && buying) {
+        NewOperation(state.products.find { it.id == productId }, state.movements,
+            onDismiss = { buying = false }, onAction = { action = it })
+        return
+    }
     if (state.loading) { LoadingBox(); return }
     val product = state.summary?.products?.firstOrNull { it.id == productId }
     if (product == null) {
@@ -183,6 +198,9 @@ internal fun ProductDetailContent(
                     DetailRow(stringResource(state.summary.irrLabel()), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
             }
+            if (canEditProduct && row != null) item {
+                PortfolioActions(row, state.movements) { action = it }
+            }
             if (canEditProduct) item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onEditProduct, enabled = !saving) { Text(stringResource(R.string.common_edit)) }
@@ -224,7 +242,10 @@ internal fun ProductDetailContent(
                 MovementRow(
                     movement, productType, state.accounts, hiddenAmount, incoming = movement.destinoId == productId,
                     canEditPortfolio = state.canEditPortfolio,
-                    onEdit = { editing = movement }, onDelete = { deleting = movement },
+                    onEdit = {
+                        action = movement.action()
+                        if (action == null) editing = movement else editingId = movement.id
+                    }, onDelete = { deleting = movement },
                 )
             }
         }
@@ -345,7 +366,7 @@ private fun MovementRow(
         )
         if (account != null && account.currency != "EUR") Text(stringResource(R.string.cartera_foreign_account_warning), color = MaterialTheme.colorScheme.error)
         if (own || (canEditPortfolio && movement.canDeleteFromPortfolio())) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (own) TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
+            if (own || canEditPortfolio && movement.action() != null) TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
         } else if (!canEditPortfolio) Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
     }

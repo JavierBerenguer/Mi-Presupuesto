@@ -1,10 +1,18 @@
 package com.mipatrimonio.app.data.sync
 
+import com.mipatrimonio.app.data.db.AccountDao
 import com.mipatrimonio.app.data.db.SyncAjustesEntity
 import com.mipatrimonio.app.data.db.SyncDao
+import com.mipatrimonio.app.domain.calc.motor.Envio
+import com.mipatrimonio.app.domain.calc.motor.nombreBroker
+import com.mipatrimonio.app.domain.calc.motor.unidadesPorCartera
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode.HALF_EVEN
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -125,8 +133,27 @@ internal object GoalRules {
     private fun JSONObject.minor(key: String) = MoneyMath.toMinor(decimal(key), "EUR")
 }
 
+internal const val MOVES = "traspasosCartera"
+
+data class MoveAccount(val id: String, val name: String, val units: BigDecimal)
+data class PortfolioMove(val id: String, val date: LocalDate, val units: BigDecimal, val from: String, val to: String)
+data class PortfolioMoves(
+    val allowed: Boolean,
+    val accounts: List<MoveAccount>,
+    val rows: List<PortfolioMove>,
+    val names: Map<String, String> = emptyMap(),
+)
+
+private fun JSONArray.forProduct(productId: String) = (0 until length()).mapNotNull { i ->
+    val row = getJSONObject(i)
+    if (row.getString("producto") != productId) return@mapNotNull null
+    PortfolioMove(row.getString("id"), LocalDate.parse(row.getString("fecha")),
+        row.get("unidades").toString().toBigDecimal(), row.getString("desde"), row.getString("hasta"))
+}
+
 class PortfolioGoals internal constructor(
     private val investments: PortfolioEditor, private val dao: SyncDao, private val now: () -> String,
+    private val accounts: AccountDao, private val today: () -> LocalDate,
 ) {
     suspend fun load(): Goals = GoalRules.read(dao.goalsFor(investments.profile())?.datosJson)
 
@@ -136,13 +163,83 @@ class PortfolioGoals internal constructor(
     /** Sin importes, vuelven los de partida. */
     suspend fun saveMilestones(amounts: List<Long>?) = save("hitos", amounts?.let(GoalRules::milestones))
 
+    suspend fun moves(productId: String, date: LocalDate) = investments.read { profile ->
+        available(profile, productId, date, dataFor(profile).optJSONArray(MOVES) ?: JSONArray())
+    }
+
+    private suspend fun available(profile: String, productId: String, date: LocalDate, list: JSONArray): PortfolioMoves {
+        val product = dao.producto(productId)?.takeIf { it.perfilId == profile && it.deletedAt == null }
+        val input = taxInput(profile, listOfNotNull(product), dao.movimientosOf(profile).filter {
+            it.productoId == productId || it.destinoId == productId
+        }, date)
+        val item = input.productos.singleOrNull()
+        val allowed = item != null && item.fuente != "manual" && input.movimientos.none { it.tipo == "traspaso" }
+        val all = accounts.getAllForBackup().filter { it.deletedAt == null && !it.institution.isNullOrBlank() }
+        val names = all.associate { SyncRepository.accountIdToRemoteId(it.id) to nombreBroker(it.institution.orEmpty()) }
+        val active = all.filterNot { it.archived }.associate {
+            val id = SyncRepository.accountIdToRemoteId(it.id)
+            id to names.getValue(id)
+        }
+        val rows = list.forProduct(productId)
+        val amounts = if (!allowed || item == null) emptyMap() else input.copy(traspasosCartera = rows.map {
+            Envio(productId, it.date.toEpochDay().toInt(), it.from, it.to, it.units.toDouble())
+        }).unidadesPorCartera(item, active)
+        val options = active.map { (id, name) ->
+            MoveAccount(id, name, BigDecimal(amounts[id] ?: 0.0).setScale(10, HALF_EVEN).stripTrailingZeros())
+        }
+        return PortfolioMoves(allowed, options, rows.sortedByDescending { it.date }, names)
+    }
+
+    suspend fun move(productId: String, date: LocalDate, units: BigDecimal, from: String, to: String) = investments.edit {
+        val day = date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        require(date <= today()) { "La fecha $day es futura." }
+        require(date.year in 1950..2100) { "La fecha $day parece un error." }
+        require(units.signum() > 0) { "La cantidad de unidades tiene que ser mayor que 0." }
+        val data = dataFor(profile)
+        val list = data.optJSONArray(MOVES) ?: JSONArray()
+        val state = available(profile, productId, date, list)
+        require(state.allowed) { "Este producto no admite traspasos entre carteras." }
+        val source = state.accounts.find { it.id == from }
+        val target = state.accounts.find { it.id == to }
+        require(source != null && target != null && source.name.uppercase().lowercase() != target.name.uppercase().lowercase()) {
+            "Elige dos carteras distintas que sigan disponibles."
+        }
+        require(units <= source.units) {
+            val amount = source.units.round(MathContext(10, HALF_EVEN)).stripTrailingZeros().toPlainString()
+            "El $day había $amount unidades en la cartera de origen."
+        }
+        val id = UUID.randomUUID().toString()
+        val row = JSONObject().put("id", id).put("producto", productId)
+            .put("fecha", date.toString()).put("unidades", units).put("desde", from).put("hasta", to)
+        keep(data.put(MOVES, list.put(row)))
+        queueMove(id, row)
+    }
+
+    suspend fun deleteMove(id: String) = investments.edit {
+        val data = dataFor(profile)
+        val rows = data.optJSONArray(MOVES) ?: JSONArray()
+        val index = (0 until rows.length()).find { rows.getJSONObject(it).getString("id") == id }
+        requireNotNull(index) { "Ese traspaso ya no está anotado." }
+        rows.remove(index)
+        keep(data.put(MOVES, rows))
+        queueMove(id, null)
+    }
+
+    private suspend fun PortfolioEditor.Edit.queueMove(id: String, row: JSONObject?) = queue("ajustes_cartera", "$profile:$MOVES:$id",
+        JSONObject().put("datos", JSONObject().put(MOVES, JSONObject().put(id, row ?: JSONObject.NULL))))
+
+    private suspend fun dataFor(profile: String) =
+        dao.goalsFor(profile)?.datosJson?.let { CloudCipher.parseJson(it) as JSONObject } ?: JSONObject()
+
     private suspend fun save(key: String, value: Any?) = investments.edit {
-        val data = dao.goalsFor(profile)?.datosJson?.let { CloudCipher.parseJson(it) as JSONObject } ?: JSONObject()
-        data.put(key, value)
+        keep(dataFor(profile).put(key, value))
+        queue("ajustes_cartera", "$profile:$key", JSONObject().put("datos", JSONObject().put(key, value ?: JSONObject.NULL)))
+    }
+
+    private suspend fun PortfolioEditor.Edit.keep(data: JSONObject) {
         if (data.length() == 0) dao.deleteAjustes(profile)
         else {
             dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), now()))
         }
-        queue("ajustes_cartera", "$profile:$key", JSONObject().put("datos", JSONObject().put(key, value ?: JSONObject.NULL)))
     }
 }

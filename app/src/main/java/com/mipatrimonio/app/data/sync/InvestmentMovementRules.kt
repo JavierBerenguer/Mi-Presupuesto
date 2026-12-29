@@ -5,6 +5,7 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
+import java.math.RoundingMode.HALF_EVEN
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -30,6 +31,104 @@ data class InvestmentMovementValues(
 )
 
 object InvestmentMovementRules {
+    data class TransferUnits(val units: BigDecimal, val destinationUnits: BigDecimal, val total: Boolean)
+    data class AdjustmentValues(val units: BigDecimal, val note: String)
+
+    fun canTransfer(product: SyncProductoEntity) = product.deletedAt == null &&
+        product.tipo != "efectivo" && product.tipo != "deuda" && !isPrivateEquity(product)
+
+    fun canAdjust(product: SyncProductoEntity) = product.deletedAt == null &&
+        product.tipo != "efectivo" && product.tipo != "deuda" && product.market
+
+    fun hasImportedLots(productId: String, movements: List<SyncMovimientoEntity>) = movements.any {
+        it.deletedAt == null && it.productoId == productId && it.tipo == "compra" &&
+            it.nota.orEmpty().contains("MyInvestor · traspaso")
+    }
+
+    fun suggestedAmount(units: BigDecimal?, price: BigDecimal?): BigDecimal? {
+        if (units == null || price == null || units.signum() <= 0 || price.signum() <= 0) return null
+        return (units * price).setScale(2, HALF_EVEN)
+    }
+
+    fun suggestedUnits(amount: BigDecimal?, price: BigDecimal?): BigDecimal? {
+        if (amount == null || price == null || amount.signum() <= 0 || price.signum() <= 0) return null
+        return amount.divide(price, 6, HALF_EVEN).stripTrailingZeros()
+    }
+
+    private fun validateDate(date: LocalDate, today: LocalDate) {
+        require(date <= today) { "La fecha ${date.format(SPANISH_DATE)} es futura." }
+        require(date.year in 1950..2100) { "La fecha ${date.format(SPANISH_DATE)} parece un error." }
+    }
+
+    private val SyncProductoEntity.label get() = corto.orEmpty().ifBlank { nombre }
+    private fun BigDecimal.roundUnits() = setScale(8, HALF_EVEN).stripTrailingZeros()
+
+    private fun transferUnits(product: SyncProductoEntity, value: BigDecimal?, outgoing: Boolean): BigDecimal {
+        require(!isPrivateEquity(product)) { "Private equity no admite traspasos." }
+        require(canTransfer(product)) {
+            "«${product.label}» es una cuenta o una deuda: no se puede traspasar. " +
+                "Un traspaso es entre fondos, planes de pensiones u otros productos de inversión."
+        }
+        if (!product.market) return BigDecimal.ZERO
+        val direction = if (outgoing) "salen" else "entran"
+        requireNotNull(value) { "Falta cuántas unidades $direction." }
+        require(value.signum() >= 0) { "Cuántas unidades $direction no puede ser menor que 0." }
+        require(value.signum() > 0) {
+            if (outgoing) "Faltan las unidades que salen. Para traspasarlo todo, pulsa «Todas»."
+            else "Faltan las unidades que entran en el destino."
+        }
+        return value
+    }
+
+    fun validateTransfer(
+        product: SyncProductoEntity?,
+        destination: SyncProductoEntity?,
+        date: LocalDate,
+        amountMinor: Long,
+        units: BigDecimal?,
+        destinationUnits: BigDecimal?,
+        total: Boolean,
+        movements: List<SyncMovimientoEntity>,
+        today: LocalDate,
+        editingId: String? = null,
+    ): TransferUnits {
+        require(product != null && product.deletedAt == null) { "Elige de qué producto sale el dinero." }
+        require(destination != null && destination.deletedAt == null) { "Elige a qué producto va." }
+        require(product.id != destination.id) { "El origen y el destino son el mismo producto." }
+        val requested = transferUnits(product, units, outgoing = true)
+        val incoming = transferUnits(destination, destinationUnits, outgoing = false).roundUnits()
+        validateDate(date, today)
+        require(amountMinor > 0) { "El importe traspasado tiene que ser mayor que 0." }
+        if (!product.market) return TransferUnits(BigDecimal.ZERO, incoming, total)
+        val available = unitsAt(product.id, date, movements, editingId)
+        val outgoing = clampSaleUnits(requested, available)
+        require(outgoing <= available && outgoing.signum() >= 0) {
+            "El ${date.format(SPANISH_DATE)} solo tenías ${MoneyMath.formatQuantity(available)} unidades de " +
+                "«${product.label}» y estás traspasando ${MoneyMath.formatQuantity(requested)}."
+        }
+        return TransferUnits(outgoing.roundUnits(), incoming, (outgoing - available).abs() <= BigDecimal("0.000000001"))
+    }
+
+    fun validateAdjustment(
+        product: SyncProductoEntity?,
+        date: LocalDate,
+        units: BigDecimal?,
+        note: String?,
+        movements: List<SyncMovimientoEntity>,
+        today: LocalDate,
+        editingId: String? = null,
+    ): AdjustmentValues {
+        require(product != null && product.deletedAt == null) { "Elige el producto." }
+        require(canAdjust(product)) { "«${product.label}» se valora a mano: no tiene unidades que cuadrar." }
+        validateDate(date, today)
+        requireNotNull(units) { "Falta cuántas unidades tienes según tu banco." }
+        require(units.signum() >= 0) { "Cuántas unidades tienes según tu banco no puede ser menor que 0." }
+        return AdjustmentValues(units.roundUnits(), note.orEmpty().trim().ifBlank {
+            val calculated = unitsAt(product.id, date, movements, editingId)
+            "Mi Patrimonio calculaba ${MoneyMath.formatQuantity(calculated)}"
+        })
+    }
+
     internal val typeOrder = mapOf(
         "compra" to 0, "comision" to 1, "dividendo" to 2,
         "venta" to 3, "traspaso" to 4, "ajuste" to 6,
@@ -102,7 +201,7 @@ object InvestmentMovementRules {
         movements.asSequence()
             .filter { it.id != excludingId && it.deletedAt == null && it.fecha <= date.toEpochDay() }
             .filter { it.productoId == productId || it.destinoId == productId }
-            .sortedWith(compareBy<SyncMovimientoEntity>({ it.fecha }, { typeOrder[it.tipo] ?: 5 }, { it.id }))
+            .sortedWith(compareBy<SyncMovimientoEntity>({ it.fecha }, { typeOrder[it.tipo] ?: 9 }).then(movementOrder))
             .forEach { movement ->
                 val units = movement.unidades.toDecimalOrZero()
                 if (movement.productoId == productId) {
