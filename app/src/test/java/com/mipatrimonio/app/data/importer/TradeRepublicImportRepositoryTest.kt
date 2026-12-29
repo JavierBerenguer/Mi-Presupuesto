@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.sync.LedgerIds
+import com.mipatrimonio.app.data.sync.LedgerTable
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.model.Transaction
@@ -66,6 +68,20 @@ class TradeRepublicImportRepositoryTest {
         assertEquals(1, rows.size)
         assertEquals(null, rows.single().deletedAt)
         assertEquals(0, repository.execute(repository.plan(preview, "a")).transactions)
+    }
+
+    @Test fun `un apunte ya importado en la web no se duplica ni si se borro alli`() = runBlocking {
+        val preview = ImportPreview(listOf(cash("same")), emptyList(), emptyList())
+        repository.execute(repository.plan(preview, "a"))
+        val row = db.transactionDao().getAllLive().single()
+        val synced = row.copy(id = LedgerIds.remote(LedgerTable.APUNTES, row.id))
+        db.transactionDao().deleteAllForRestore()
+        db.transactionDao().upsert(synced)
+
+        assertEquals(ImportRowStatus.ALREADY_IMPORTED, repository.plan(preview, "a").rows.single().status)
+        LedgerRepository(db).deleteTransaction(synced.id)
+        assertEquals(1, repository.execute(repository.plan(preview, "a")).transactions)
+        assertEquals(listOf(synced.id), db.transactionDao().getAllIncludingDeleted().map { it.id })
     }
 
     @Test fun `no duplica lo apuntado a mano y si lo importado`() = runBlocking {
