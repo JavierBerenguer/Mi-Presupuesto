@@ -103,7 +103,7 @@ internal data class WealthState(
     val localOnly: Boolean = false,
     val error: String? = null,
     @StringRes val failureText: Int = R.string.wealth_sync_failed,
-    val canEditPortfolio: Boolean = localOnly,
+    val canEditPortfolio: Boolean = false,
 ) {
     val ownFigures get() = summary?.isOwn ?: localOnly
 }

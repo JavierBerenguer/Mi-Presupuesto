@@ -21,12 +21,13 @@ internal class InvestmentOutbox(
     /** La petición que borra la fila, o null si el envío no es un borrado. */
     fun retirement(row: SyncOutboxEntity): SyncHttpRequest? {
         val fields = JSONObject(row.json)
+        // Una compra o venta borrada viaja como fila entera, por eso lleva `tipo`.
         if (fields.isNull("deleted_at") || fields.has("tipo")) return null
         return retirement(row.tabla, row.filaId, fields.getString("deleted_at"))
     }
 
-    private fun retirement(table: String, id: String, at: String) = SyncHttpRequest(
-        "PATCH", "/rest/v1/$table?id=eq.${encodePathSegment(id)}", body = JSONObject().put("deleted_at", at).toString(),
+    private fun retirement(table: String, id: String, at: String, filter: String = "") = SyncHttpRequest(
+        "PATCH", "/rest/v1/$table?id=eq.${encodePathSegment(id)}$filter", body = JSONObject().put("deleted_at", at).toString(),
     )
 
     suspend fun hasPendingEdit(table: String, row: JSONObject): Boolean = when (table) {
@@ -85,11 +86,15 @@ internal class InvestmentOutbox(
         return OutboxResult.RETRY
     }
 
-    /** El id de la nube sustituye al provisional también en Room, antes de reintentar el envío. */
+    /**
+     * Resuelve el choque con otro valor del mismo día: se adopta su id también en Room o, si está pendiente de moverse,
+     * se retira. Null: el día ya está libre y hay que repetir el envío.
+     */
     suspend fun resolveValuation(
         row: SyncOutboxEntity, client: SyncAuthClient, conflict: SyncHttpResponse,
     ): OutboxResult? {
-        val value = (CloudCipher.parseJson(row.json) as JSONObject).toValuation()
+        val fields = CloudCipher.parseJson(row.json) as JSONObject
+        val value = fields.toValuation()
         val path = "/rest/v1/valoraciones?select=*&perfil_id=eq.${encodePathSegment(value.perfilId)}" +
             "&producto_id=eq.${encodePathSegment(value.productoId)}&fecha=eq.${value.fecha}&deleted_at=is.null"
         val response = client.authorized(SyncHttpRequest("GET", path))
@@ -98,14 +103,15 @@ internal class InvestmentOutbox(
         if (remote == null || remote == row.filaId) return dao.failOutbox(row, conflict)
         if (dao.pendingCount(row.tabla, remote) > 0) {
             // La fila que ocupa el día se moverá o se borrará con su propio envío; retirarla ya deja sitio a esta.
-            val retired = client.authorizedRequest(retirement(row.tabla, remote, now()), row.id)
+            // Con la fecha en el filtro, si otro envío ya la ha movido no se toca.
+            val retired = client.authorizedRequest(retirement(row.tabla, remote, now(), "&fecha=eq.${value.fecha}"), row.id)
             return if (retired.status in 200..299) null else dao.failOutbox(row, retired)
         }
         return db.withTransaction {
             if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction OutboxResult.SENT
             if (dao.pendingCount(row.tabla, remote) > 0) return@withTransaction OutboxResult.RETRY
             if (dao.valuation(remote)?.perfilId == LOCAL_PROFILE) return@withTransaction dao.failOutbox(row, conflict)
-            investments.adoptValuationId(value, remote, CloudCipher.parseJson(row.json) as JSONObject)
+            investments.adoptValuationId(value, remote, fields)
             OutboxResult.SENT
         }
     }

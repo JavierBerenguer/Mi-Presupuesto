@@ -19,6 +19,30 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
     @Test fun valorDesplazadoEditadoDeNuevo() = displaced()
     @Test fun valorDesplazadoBorrado() = displaced(delete = true)
     @Test fun valoresIntercambianFechas() = displaced(swap = true)
+    @Test fun valorDesplazadoEditadoDeNuevoCifrado() { encrypted(); displaced() }
+    @Test fun valorDesplazadoBorradoCifrado() { encrypted(); displaced(delete = true) }
+    @Test fun valoresIntercambianFechasCifrados() { encrypted(); displaced(swap = true) }
+
+    @Test fun unValorYaMovidoPorOtroEnvioNoSeBorra() = runBlocking {
+        profile()
+        cloudProduct()
+        val first = day.minusDays(1)
+        seed("valoraciones", """{"id":"v1","perfil_id":"p","producto_id":"web","fecha":"$first","valor":1}""")
+        connect()
+        sync.localInvestments.saveValuation("v1", "web", day, 300)
+        sync.localInvestments.saveValuation(null, "web", first, 400)
+        val outbox = dao.outboxFor("valoraciones")
+        dao.deleteOutbox(outbox.first().id)
+        dao.upsertOutbox(outbox.first().copy(id = outbox.last().id + 1))
+        transport = SyncTransport { request ->
+            // Otro envío mueve v1 justo antes de que llegue esta retirada.
+            if (request.method == "PATCH") server.rows("valoraciones").getValue("v1").put("fecha", "$day")
+            server.handle(request)
+        }
+        sync.processNextOutbox()
+        assertTrue(server.events.contains("PATCH valoraciones"))
+        assertTrue(read("valoraciones", "v1").isNull("deleted_at"))
+    }
 
     private fun displaced(delete: Boolean = false, swap: Boolean = false) = runBlocking {
         profile()
@@ -36,8 +60,8 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         val expected = portfolio.valuations.first().associateBy { it.id }
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch(limit = 10))
         assertTrue(sync.outbox.first().isEmpty())
-        assertEquals(expected, server.rows("valoraciones").values.filter { it.isNull("deleted_at") }
-            .map { it.toValuation() }.associateBy { it.id })
+        assertEquals(expected, server.rows("valoraciones").filterValues { it.isNull("deleted_at") }.keys
+            .map { read("valoraciones", it).toValuation() }.associateBy { it.id })
     }
 
     @Test fun borrarProductoActualizaSaldoAlVaciarLaCola() = runBlocking {
@@ -261,7 +285,8 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
             "fecha":"$day","tipo":"$type","importe":10,"unidades":1,"origen":"escritorio","extra":{"web":1}}""")
         connect()
         settings.repository.setLiteMode(true)
-        for (id in types) assertTrue(runCatching { sync.borrarMovimientoInversion(id) }.isFailure)
+        for (id in types) assertEquals("La versión lite no permite este cambio.",
+            runCatching { sync.borrarMovimientoInversion(id) }.exceptionOrNull()?.message)
         assertTrue(sync.outbox.first().isEmpty())
         settings.repository.setLiteMode(false)
         for (id in types) sync.borrarMovimientoInversion(id)

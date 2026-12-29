@@ -116,8 +116,8 @@ class SyncRepository(
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
     val localInvestments = LocalInvestments(db, settings, today, ::nowIso, clock) { accountTouched ->
-        if (accountTouched) publishAccounts()
         onOutboxEnqueued()
+        if (accountTouched) publishAccounts()
     }
     private val investmentOutbox = InvestmentOutbox(db, localInvestments, ::nowIso)
     val localPortfolio = EnginePortfolioSource(localInvestments, ledger, db, clock, today, productTypes, missingClose)

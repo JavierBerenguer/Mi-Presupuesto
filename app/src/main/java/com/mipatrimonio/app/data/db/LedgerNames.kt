@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.db
 
 /** Nombres de las tablas del libro y prefijos de las claves que se guardan en `sync_cursor`: el único sitio donde se escriben. */
 object LedgerNames {
+    /** `edicion:<perfil>` → `updatedAt` del resumen que había al editar: mientras coincida, ese resumen no incluye la edición. */
     const val EDIT = "edicion:"
     const val BASE = "base:"
     /** Marca de envío: `env:<tabla>:<id local>` → huella de lo último aceptado por el servidor. */

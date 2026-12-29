@@ -210,7 +210,7 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
         }
         if (objects.any { key(table, it) in rejectedIds }) return SyncHttpResponse(400, """{"message":"fila rechazada"}""")
         if (table == "presupuesto_categorias" && objects.any { naturalKeyClash(it) }) {
-            return SyncHttpResponse(409, """{"message":"duplicate key value violates unique constraint"}""")
+            return duplicateKey()
         }
         if (table == "valoraciones" && objects.any(::valuationClash)) return duplicateKey()
         val at = nextStamp()
