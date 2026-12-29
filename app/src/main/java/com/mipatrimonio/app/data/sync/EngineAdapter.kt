@@ -118,7 +118,12 @@ internal data class EngineInput(
 ) {
     private val catalog = market.products.filter { it.deletedAt == null }.associateBy { it.id }
     private val prices = market.prices.filter { it.productoId in catalog }
-    val pricesAt = prices.mapNotNull { runCatching { java.time.OffsetDateTime.parse(it.descargadoAt).toInstant() }.getOrNull() }.maxOrNull()
+    private val downloads = prices.mapNotNull { row ->
+        runCatching { java.time.OffsetDateTime.parse(row.descargadoAt).toInstant() }.getOrNull()?.let { row.productoId to it }
+    }.toMap()
+    val pricesAt = downloads.values.maxOrNull()
+    /** Tras una descarga a medias, el precio que se quedó atrás. */
+    val oldestPriceAt get() = rows.mapNotNull { downloads[it.productoId] }.minOrNull()
     val ownExposure get() = catalog.values.filter { it.extra?.let(::JSONObject)?.optJSONObject("expoManual") != null }
         .mapTo(mutableSetOf()) { it.id }
     val missingValuations get() = valuations.any { it.productoId in catalog && it.valorMinor == null }

@@ -69,7 +69,7 @@ class LocalInvestmentsTest {
         assertTrue(sync.canRecordInvestments())
         val id = local.saveProduct(product = fund)
         assertEquals(id, sync.productos.first().single().id)
-        assertTrue(sync.portfolioSummary.first() is PortfolioSummaryResult.Success)
+        assertTrue(sync.currentPortfolio.first() is PortfolioSummaryResult.Success)
         val failure = runCatching { sync.signIn("", "", "", "") }.exceptionOrNull()
         assertTrue(failure is LocalInvestmentsException)
         assertTrue(failure is IllegalArgumentException)
@@ -77,7 +77,7 @@ class LocalInvestmentsTest {
         settings.repository.setSyncEmail("a@example.org")
         assertFalse(sync.canRecordInvestments())
         assertTrue(sync.productos.first().isEmpty())
-        assertNull(sync.portfolioSummary.first())
+        assertNull(sync.currentPortfolio.first())
         settings.repository.setSyncProfile("p")
         assertTrue(sync.productos.first().isEmpty())
         assertTrue(runCatching { local.deleteProduct(id) }.exceptionOrNull() is IllegalStateException)
@@ -110,12 +110,12 @@ class LocalInvestmentsTest {
     }
 
     @Test fun `sin productos vivos Inicio conserva la bienvenida y un dato invalido emite error`() = runBlocking {
-        assertNull(sync.portfolioSummary.first())
+        assertNull(sync.currentPortfolio.first())
         val id = local.saveProduct(product = fund)
         dao.upsertValoracion(SyncValoracionEntity("v", LOCAL_PROFILE, id, "fecha", 100, null))
-        assertTrue(sync.portfolioSummary.first() is PortfolioSummaryResult.Error)
+        assertTrue(sync.currentPortfolio.first() is PortfolioSummaryResult.Error)
         local.deleteProduct(id)
-        assertNull(sync.portfolioSummary.first())
+        assertNull(sync.currentPortfolio.first())
         assertEquals(0, dao.productCount())
     }
 

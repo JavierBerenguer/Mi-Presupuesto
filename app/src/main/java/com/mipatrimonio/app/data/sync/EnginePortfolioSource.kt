@@ -8,6 +8,7 @@ import com.mipatrimonio.app.domain.calc.motor.CandidatoReparto
 import com.mipatrimonio.app.domain.calc.motor.candidatosReparto
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+
+private const val RESERVE_DAYS = 7L
 
 class EnginePortfolioSource internal constructor(
     private val investments: LocalInvestments, private val ledger: LedgerRepository, private val db: AppDatabase,
@@ -84,11 +87,14 @@ class EnginePortfolioSource internal constructor(
         if (missingValuations) return false
         if (reserve == null) return true
         val publishedAt = reserve.pricesUpdated?.let { parseSummaryTime(it) }
-        if (pricesAt != null && publishedAt != null && publishedAt > pricesAt) return false
+        // Si el ordenador lleva días sin publicar, no se espera a lo que ningún proveedor da.
+        val abandoned = (publishedAt ?: parseSummaryTime(reserve.generated))?.let { it < now.minus(RESERVE_DAYS, ChronoUnit.DAYS) } != false
+        val own = if (abandoned) pricesAt else oldestPriceAt
+        if (own != null && publishedAt != null && publishedAt > own) return false
         val firstCloses = market.closes.groupingBy { it.productoId }.fold("9999-12-31") { first, row -> minOf(first, row.fecha) }
             .mapValues { LocalDate.parse(it.value) }
         val missing = db.missingHistory(profile, now.atZone(java.time.ZoneOffset.UTC).toLocalDate(), firstCloses,
-            series.mapTo(mutableSetOf()) { it.clave })
+            series.mapTo(mutableSetOf()) { it.clave }, onlyUnasked = abandoned)
         if (missing.isNotEmpty()) android.util.Log.i("EnginePortfolio", "Falta historial de $missing: se muestra lo publicado")
         return missing.isEmpty()
     }

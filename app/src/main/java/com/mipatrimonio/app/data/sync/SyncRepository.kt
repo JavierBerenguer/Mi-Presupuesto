@@ -140,9 +140,11 @@ class SyncRepository(
             }
         }.flowOn(Dispatchers.Default)
 
-    val portfolioSummary: Flow<PortfolioSummaryResult?> = settings.settings.map { it.investmentProfile }.distinctUntilChanged().flatMapLatest { profile ->
+    /** Cada lectura calcula con lo guardado; [portfolioSummary] puede dar primero su último valor. */
+    internal val currentPortfolio: Flow<PortfolioSummaryResult?> = settings.settings.map { it.investmentProfile }.distinctUntilChanged().flatMapLatest { profile ->
         if (profile == null) flowOf(null) else localPortfolio.summary(profile, published(profile))
-    }.flowOn(Dispatchers.Default).shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }.flowOn(Dispatchers.Default)
+    val portfolioSummary: Flow<PortfolioSummaryResult?> = currentPortfolio.shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
     suspend fun refreshPortfolio(prices: PriceRefreshRepository) =
         refreshPortfolioData(settings.settings.first().localOnly, ::synchronize, prices::refresh)
