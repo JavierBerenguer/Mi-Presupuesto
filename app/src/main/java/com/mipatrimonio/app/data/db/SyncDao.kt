@@ -324,12 +324,16 @@ interface SyncDao {
     """)
     suspend fun conflictingBalances(account: String, day: Long, remoteId: String): List<String>
     @Query("DELETE FROM sync_outbox WHERE tabla = :table AND filaId = :rowId") suspend fun deletePendingFor(table: String, rowId: String)
+    @Transaction suspend fun replaceOutbox(table: String, rowId: String, json: String, at: Long) {
+        deletePendingFor(table, rowId)
+        upsertOutbox(SyncOutboxEntity(tabla = table, filaId = rowId, json = json, creadoAt = at))
+    }
     @Query("SELECT id FROM sync_perfil") suspend fun perfilIds(): List<String>
     @Query("SELECT * FROM sync_outbox WHERE tabla = :table") suspend fun outboxFor(table: String): List<SyncOutboxEntity>
     @Query("UPDATE sync_outbox SET intentos = 0") suspend fun resetOutboxAttempts()
     /** UPDATE y no upsert: si la fila se sustituyó mientras se enviaba, no debe resucitar. */
     @Query("UPDATE sync_outbox SET intentos = intentos + 1, ultimoError = :error WHERE id = :id") suspend fun markOutboxFailed(id: Long, error: String?)
-    /** Cada envío es el estado completo de la fila: solo vale el último encolado de cada una. */
+    /** Un envío es la fila entera, un borrado o un ajuste, y siempre sustituye al anterior: solo vale el último encolado de cada una. */
     @Query("DELETE FROM sync_outbox WHERE id NOT IN (SELECT MAX(id) FROM sync_outbox GROUP BY tabla, filaId)") suspend fun dropSupersededOutbox()
     @Query("DELETE FROM sync_account_fingerprint WHERE accountId = :id") suspend fun deleteFingerprint(id: String)
     @Query("DELETE FROM sync_perfil WHERE id IN (:ids)") suspend fun deletePerfiles(ids: List<String>)

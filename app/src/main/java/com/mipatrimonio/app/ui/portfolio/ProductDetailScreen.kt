@@ -75,7 +75,7 @@ fun ProductDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     if (state.loading) { LoadingBox(); return }
-    if (!state.canEditPortfolio || productId.startsWith("cuenta_app:")) {
+    if (!state.canEditPortfolio) {
         ProductDetailContent(productId, state, onDeleteMovement = { viewModel.deleteMovement(it) }, clearError = viewModel::clearError)
         return
     }
@@ -144,7 +144,7 @@ internal fun ProductDetailContent(
     val movements = state.movements.filter { it.productoId == productId || it.destinoId == productId }
     val row = state.products.firstOrNull { it.id == productId }
     val productType = row?.tipo ?: product.type
-    val canEditProduct = state.canEditPortfolio && row != null && !productId.startsWith("cuenta_app:")
+    val canEditProduct = state.canEditPortfolio && row != null
     val manual = canEditProduct && row?.fuente == "manual"
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
     val currency = state.summary?.currency ?: "EUR"
@@ -228,7 +228,7 @@ internal fun ProductDetailContent(
                 )
             }
         }
-        if (!productId.startsWith("cuenta_app:")) ExtendedFloatingActionButton(
+        if (row != null) ExtendedFloatingActionButton(
             onClick = { buying = true },
             icon = { Icon(Icons.Filled.Add, stringResource(R.string.cartera_register_purchase)) },
             text = { Text(stringResource(R.string.cartera_register_purchase)) },

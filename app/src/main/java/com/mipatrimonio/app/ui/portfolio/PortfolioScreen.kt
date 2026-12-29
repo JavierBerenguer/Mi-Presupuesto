@@ -669,7 +669,7 @@ fun PurchaseDialog(
         title = { Text(stringResource(R.string.cartera_purchase_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (products.isEmpty()) Text(stringResource(R.string.local_sections_no_products)) else {
+                if (products.isEmpty()) Text(stringResource(R.string.cartera_no_products_help)) else {
                     OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.cartera_search_product)) }, singleLine = true)
                     DropdownField(stringResource(R.string.cartera_product), filtered, product, { it.nombre }, { product = it })
                 }

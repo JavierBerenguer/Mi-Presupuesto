@@ -28,7 +28,7 @@ internal object LocalInvestmentRules {
         val source = if (privateEquity) "manual" else input.fuente.ifBlank { "manual" }
         val currency = input.moneda.trim().ifBlank { "EUR" }.let { if (it == "GBp") it else it.uppercase() }
         val code = input.codigo.trim().take(200).takeUnless { source == "manual" }
-        val extra = old?.extra?.let { JSONObject(it) } ?: JSONObject()
+        val extra = old?.extra?.let { CloudCipher.parseJson(it) as JSONObject } ?: JSONObject()
         fun field(key: String, value: String?) {
             extra.put(key, value?.trim()?.ifBlank { null })
         }
@@ -46,6 +46,8 @@ internal object LocalInvestmentRules {
         extra.put("riesgo", input.riesgo)
         if (privateEquity) extra.remove("tipoDetalle")
         if (old != null && (old.fuente != source || old.codigo != code)) extra.remove("exposicion")
+        // La marca de la web para los productos sin divisa anotada.
+        if (old != null && old.moneda != currency) extra.remove("__rumbo_ausentes")
         val countries = input.paises.filled()
         val sectors = input.sectores.filled()
         extra.put("expoManual", if (countries.isEmpty() && sectors.isEmpty()) null else {
@@ -54,7 +56,7 @@ internal object LocalInvestmentRules {
         return SyncProductoEntity(
             old?.id ?: UUID.randomUUID().toString(), LOCAL_PROFILE, name, input.corto.trim().ifEmpty { name.take(24).trim() },
             input.tipo, currency, input.identificador?.trim()?.ifEmpty { null }, null, now, source,
-            extra.nullableString("clase"), extra.nullableString("entidad"), code, extra.toString(),
+            extra.nullableString("clase"), extra.nullableString("entidad"), code, CloudCipher.json(extra),
         ).also(::validateProduct)
     }
 

@@ -1,0 +1,112 @@
+package com.mipatrimonio.app.data.sync
+
+import androidx.room.withTransaction
+import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncDao
+import com.mipatrimonio.app.data.db.SyncOutboxEntity
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal suspend fun SyncDao.failOutbox(row: SyncOutboxEntity, response: SyncHttpResponse): OutboxResult {
+    markOutboxFailed(row.id, "El servidor rechazó los datos (${response.status}): " + response.body.take(300))
+    return if (response.status in 400..499) OutboxResult.BLOCKED else OutboxResult.RETRY
+}
+
+/** Los envíos de la cartera que no son una fila entera: borrados, ajustes y valores que chocan con los de la web. */
+internal class InvestmentOutbox(
+    private val db: AppDatabase, private val investments: LocalInvestments, private val now: () -> String,
+) {
+    private val dao = db.syncDao()
+
+    /** La petición que borra la fila, o null si el envío no es un borrado. */
+    fun retirement(row: SyncOutboxEntity): SyncHttpRequest? {
+        val fields = JSONObject(row.json)
+        if (fields.isNull("deleted_at") || fields.has("tipo")) return null
+        return retirement(row.tabla, row.filaId, fields.getString("deleted_at"))
+    }
+
+    private fun retirement(table: String, id: String, at: String) = SyncHttpRequest(
+        "PATCH", "/rest/v1/$table?id=eq.${encodePathSegment(id)}", body = JSONObject().put("deleted_at", at).toString(),
+    )
+
+    suspend fun hasPendingEdit(table: String, row: JSONObject): Boolean = when (table) {
+        "productos", "valoraciones" -> dao.pendingCount(table, row.getString("id")) > 0
+        "ajustes_cartera" -> hasPendingGoals(row.getString("perfil_id"))
+        else -> false
+    }
+
+    private suspend fun hasPendingGoals(profile: String) = dao.outboxFor("ajustes_cartera").any {
+        JSONObject(it.json).getString("perfil_id") == profile
+    }
+
+    suspend fun sendGoal(row: SyncOutboxEntity, client: SyncAuthClient): OutboxResult {
+        val change = CloudCipher.parseJson(row.json) as JSONObject
+        val profile = change.getString("perfil_id")
+        val delta = change.getJSONObject("datos")
+        val key = delta.keys().asSequence().single()
+        val path = "/rest/v1/ajustes_cartera"
+        val filter = "perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
+        var conflict: SyncHttpResponse? = null
+        repeat(3) {
+            val read = client.authorized(SyncHttpRequest("GET", "$path?select=*&$filter&limit=1"))
+            if (read.status !in 200..299) return dao.failOutbox(row, read)
+            val current = (CloudCipher.parseJson(read.body) as JSONArray).optJSONObject(0)
+            if (current == null) conflict?.let { return dao.failOutbox(row, it) }
+            val data = current?.optJSONObject("datos") ?: JSONObject()
+            if (delta.isNull(key)) data.remove(key) else data.put(key, delta.get(key))
+            val body = JSONObject().put("datos", data)
+            val request = if (current == null) {
+                body.put("perfil_id", profile).put("titular", JSONObject.NULL).put("moneda", "EUR")
+                SyncHttpRequest("POST", path, body = CloudCipher.json(body))
+            } else {
+                // El cliente usa el perfil como identificador autenticado al cifrar datos.
+                if (client.isEncrypted()) body.put("perfil_id", profile)
+                val version = encodePathSegment(current.getString("updated_at"))
+                SyncHttpRequest("PATCH", "$path?$filter&updated_at=eq.$version", body = CloudCipher.json(body),
+                    headers = mapOf("Prefer" to "return=representation"))
+            }
+            val result = client.authorizedRequest(request, row.id)
+            if (current == null && result.status == 409) {
+                conflict = result
+                return@repeat
+            }
+            if (result.status !in 200..299) return dao.failOutbox(row, result)
+            val saved = if (current == null) null else {
+                (CloudCipher.parseJson(result.body) as JSONArray).optJSONObject(0) ?: return@repeat
+            }
+            db.withTransaction {
+                if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction
+                dao.deleteOutbox(row.id)
+                dao.markEdited(profile)
+                if (saved != null && !hasPendingGoals(profile)) dao.receiveGoals(saved)
+            }
+            return OutboxResult.SENT
+        }
+        return OutboxResult.RETRY
+    }
+
+    /** El id de la nube sustituye al provisional también en Room, antes de reintentar el envío. */
+    suspend fun resolveValuation(
+        row: SyncOutboxEntity, client: SyncAuthClient, conflict: SyncHttpResponse,
+    ): OutboxResult? {
+        val value = (CloudCipher.parseJson(row.json) as JSONObject).toValuation()
+        val path = "/rest/v1/valoraciones?select=*&perfil_id=eq.${encodePathSegment(value.perfilId)}" +
+            "&producto_id=eq.${encodePathSegment(value.productoId)}&fecha=eq.${value.fecha}&deleted_at=is.null"
+        val response = client.authorized(SyncHttpRequest("GET", path))
+        if (response.status !in 200..299) return dao.failOutbox(row, response)
+        val remote = JSONArray(response.body).optJSONObject(0)?.getString("id")
+        if (remote == null || remote == row.filaId) return dao.failOutbox(row, conflict)
+        if (dao.pendingCount(row.tabla, remote) > 0) {
+            // La fila que ocupa el día se moverá o se borrará con su propio envío; retirarla ya deja sitio a esta.
+            val retired = client.authorizedRequest(retirement(row.tabla, remote, now()), row.id)
+            return if (retired.status in 200..299) null else dao.failOutbox(row, retired)
+        }
+        return db.withTransaction {
+            if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction OutboxResult.SENT
+            if (dao.pendingCount(row.tabla, remote) > 0) return@withTransaction OutboxResult.RETRY
+            if (dao.valuation(remote)?.perfilId == LOCAL_PROFILE) return@withTransaction dao.failOutbox(row, conflict)
+            investments.adoptValuationId(value, remote, CloudCipher.parseJson(row.json) as JSONObject)
+            OutboxResult.SENT
+        }
+    }
+}

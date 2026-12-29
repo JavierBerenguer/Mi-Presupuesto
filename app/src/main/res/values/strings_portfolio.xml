@@ -89,6 +89,7 @@
     <string name="cartera_warnings">Avisos del escritorio</string>
     <string name="cartera_register_purchase">Registrar operación</string>
     <string name="cartera_purchase_title">Nueva compra</string>
+    <string name="cartera_summary_pending">El resumen de la cartera aún no está disponible.</string>
     <string name="cartera_no_products_help">Crea primero un producto en el escritorio y sincroniza de nuevo.</string>
     <string name="cartera_search_product">Buscar producto</string>
     <string name="cartera_product">Producto</string>

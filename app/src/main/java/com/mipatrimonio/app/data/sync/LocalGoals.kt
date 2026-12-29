@@ -141,8 +141,7 @@ class LocalGoals internal constructor(
         data.put(key, value)
         if (data.length() == 0) dao.deleteAjustes(profile)
         else {
-            val json = if (profile == LOCAL_PROFILE) data.toString() else CloudCipher.json(data)
-            dao.upsertAjustes(SyncAjustesEntity(profile, json, now()))
+            dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), now()))
         }
         queue("ajustes_cartera", "$profile:$key", JSONObject().put("datos", JSONObject().put(key, value ?: JSONObject.NULL)))
     }

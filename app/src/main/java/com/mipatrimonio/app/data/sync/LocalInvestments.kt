@@ -2,7 +2,6 @@ package com.mipatrimonio.app.data.sync
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
@@ -133,7 +132,8 @@ class LocalInvestments internal constructor(
         db.recurringRuleDao().archiveInvestments(System.currentTimeMillis())
     }
 
-    // Los avisos pueden tener ya la transacción de Room. Esperar aquí al bloqueo de modo invertiría el orden.
+    // Las operaciones no pasan por [edit]: también se anotan en la versión lite y desde los avisos, que pueden tener ya
+    // la transacción de Room. Esperar aquí al bloqueo de modo invertiría el orden.
     internal suspend fun saveMovement(value: SyncMovimientoEntity, old: SyncMovimientoEntity?) = db.withTransaction {
         check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }
         product(LOCAL_PROFILE, value.productoId)
@@ -163,6 +163,7 @@ class LocalInvestments internal constructor(
         db.withTransaction {
             if (edit.profile != LOCAL_PROFILE) {
                 dao.markEdited(edit.profile)
+                dao.ensureBase(edit.profile)
             }
             edit.block()
         }.also {
@@ -173,9 +174,7 @@ class LocalInvestments internal constructor(
     private suspend fun product(profile: String, id: String): SyncProductoEntity {
         val row = dao.producto(id)
         check(row == null || row.perfilId == profile) { "Ha cambiado la cartera." }
-        return requireNotNull(row?.takeIf { it.deletedAt == null && !id.startsWith("cuenta_app:") }) {
-            "Ese producto ya no existe."
-        }
+        return requireNotNull(row?.takeIf { it.deletedAt == null }) { "Ese producto ya no existe." }
     }
 
     internal inner class Edit(val profile: String) {
@@ -183,27 +182,17 @@ class LocalInvestments internal constructor(
             if (profile == LOCAL_PROFILE) return
             fields.put("perfil_id", profile)
             if (table != "ajustes_cartera") fields.put("id", id)
-            dao.deletePendingFor(table, id)
-            dao.upsertOutbox(SyncOutboxEntity(tabla = table, filaId = id,
-                json = CloudCipher.queueJson(fields), creadoAt = clock()))
+            dao.replaceOutbox(table, id, CloudCipher.queueJson(fields), clock())
         }
 
         var accountTouched = false
             private set
 
-        private var baseReady = false
-
         suspend fun retireMovement(row: SyncMovimientoEntity, at: String) {
             require(row.perfilId == profile && row.deletedAt == null) { "Esta operación ya no existe." }
             if (row.cuentaId != null) accountTouched = true
             val deleted = row.copy(deletedAt = at, updatedAt = at)
-            if (profile == LOCAL_PROFILE) dao.upsertMovimiento(deleted) else {
-                if (!baseReady) {
-                    dao.ensureBase(profile)
-                    baseReady = true
-                }
-                dao.replaceMovimiento(deleted)
-            }
+            if (profile == LOCAL_PROFILE) dao.upsertMovimiento(deleted) else dao.replaceMovimiento(deleted)
             queue("movimientos", row.id, JSONObject().put("deleted_at", at))
         }
 
@@ -215,16 +204,7 @@ class LocalInvestments internal constructor(
 
     suspend fun saveProduct(id: String? = null, product: LocalProduct): String = edit {
         val old = id?.let { this@LocalInvestments.product(profile, it) }
-        var row = LocalInvestmentRules.product(product, old, now()).copy(perfilId = profile)
-        if (profile != LOCAL_PROFILE && old != null && old.moneda != row.moneda) {
-            val extra = CloudCipher.parseJson(row.extra ?: "{}") as JSONObject
-            val absent = extra.optJSONArray("__rumbo_ausentes")
-            if (absent != null) {
-                for (i in absent.length() - 1 downTo 0) if (absent.optString(i) == "moneda") absent.remove(i)
-                if (absent.length() == 0) extra.remove("__rumbo_ausentes")
-                row = row.copy(extra = CloudCipher.json(extra))
-            }
-        }
+        val row = LocalInvestmentRules.product(product, old, now()).copy(perfilId = profile)
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
             dao.forceDeleteProductPrices(listOf(old.id))
         }
@@ -269,6 +249,14 @@ class LocalInvestments internal constructor(
             .put("valor", MoneyMath.toDecimal(valueMinor, "EUR"))
             .put("aportado", contributedMinor?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL))
         key
+    }
+
+    /** El valor pasa a la fila que ya tiene la nube ese día. Va dentro de la transacción del envío, en cualquier modo. */
+    internal suspend fun adoptValuationId(value: SyncValoracionEntity, remote: String, fields: JSONObject) {
+        val edit = Edit(value.perfilId)
+        edit.retireValuation(value.id, now())
+        dao.upsertValoracion(value.copy(id = remote))
+        edit.queue("valoraciones", remote, fields)
     }
 
     suspend fun deleteValuation(id: String) = edit {

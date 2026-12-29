@@ -43,7 +43,7 @@ class ProductFormViewModel internal constructor(
         id,
         load = {
             val settings = container.settings.settings.first()
-            check(settings.canEditPortfolio && id?.startsWith("cuenta_app:") != true)
+            check(settings.canEditPortfolio)
             val products = container.sync.productos.first()
             val accounts = container.ledger.accounts.first()
             ProductFormState(

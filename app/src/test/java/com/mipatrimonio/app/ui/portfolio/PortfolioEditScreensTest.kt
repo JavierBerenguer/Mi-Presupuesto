@@ -110,7 +110,7 @@ class PortfolioEditScreensTest {
                     null, null, "2026-12-29", fuente = "manual",
                 )
                 ProductDetailContent(id, PortfolioUiState(
-                    loading = false, status = PortfolioStatus.READY, products = listOf(row),
+                    loading = false, status = PortfolioStatus.READY, products = listOf(row).filter { it.id == product.id },
                     summary = summary.copy(products = listOf(product.copy(id = id))),
                     localOnly = settings.localOnly, canEditPortfolio = settings.canEditPortfolio,
                 ))

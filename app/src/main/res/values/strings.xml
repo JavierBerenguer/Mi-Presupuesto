@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cartera_summary_pending">El resumen de la cartera aún no está disponible.</string>
     <string name="aj_lite_mode">Versión lite</string>
     <string name="aj_lite_mode_note">Oculta los ajustes que se hacen mejor en el ordenador</string>
     <string name="inv_rumbo_empty">Tus inversiones llegarán con la sincronización con el escritorio</string>
