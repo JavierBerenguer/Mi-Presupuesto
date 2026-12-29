@@ -65,12 +65,12 @@ class NotificationRepositoryTest {
         val second = repository.ingest(notification(text.replace("5 €", "6 €"))) as NotificationOutcome.Registrada
         suspend fun transaction(recordId: String) = requireNotNull(db.transactionDao().getById(
             requireNotNull(db.notificationDao().getRecord(recordId)?.transactionId)))
-        db.transactionDao().upsert(transaction(second.recordId).copy(description = "Manual"))
+        db.transactionDao().upsert(transaction(second.recordId).copy(description = "Javier Sabater"))
         repository.saveTemplate(structure.id, id, revised, renames)
         assertEquals("Javier", transaction(id).description)
         repository.saveRule(repository.rules(structure.id).first().single().copy(title = "Nuevo título"))
         assertEquals("Nuevo título", transaction(id).description)
-        assertEquals("Manual", transaction(second.recordId).description)
+        assertEquals("Javier Sabater", transaction(second.recordId).description)
     }
 
     @Test fun intercambiaNombresYReprocesaSoloPendientes() = runTest {

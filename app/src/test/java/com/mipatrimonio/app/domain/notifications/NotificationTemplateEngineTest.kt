@@ -311,6 +311,9 @@ class NotificationTemplateEngineTest {
 
     @Test fun mesAbreviadoSoloTrasNumero() {
         assertEquals(notificationSkeleton("Pago 5 ene 2027"), notificationSkeleton("Pago 5 feb 2027"))
+        assertEquals(notificationSkeleton("Pago 05-ene-2027"), notificationSkeleton("Pago 5 de feb"))
+        assertEquals(notificationSkeleton("Compra 5 €\n0,00 € de comisión"), notificationSkeleton("Compra 5 €\n1,00 € de comisión"))
+        assertEquals(notificationSkeleton("Compra 5 €\n00:15 h"), notificationSkeleton("Compra −7 €\n10:15 h"))
         assertNotEquals(notificationSkeleton("Pago ene"), notificationSkeleton("Pago feb"))
     }
 
