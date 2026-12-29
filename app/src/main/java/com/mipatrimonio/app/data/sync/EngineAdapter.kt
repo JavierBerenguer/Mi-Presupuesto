@@ -54,6 +54,28 @@ private fun SyncProductoEntity.product(): Producto {
     )
 }
 
+private fun movementOrder(profile: String): Comparator<SyncMovimientoEntity> {
+    val order = compareBy<SyncMovimientoEntity> { it.fecha }
+    val byDate = if (profile == LOCAL_PROFILE) order else order.thenBy(nullsLast<String>()) { it.creadoAt }
+    return byDate.thenBy { it.id }
+}
+
+internal fun taxInput(
+    profile: String?, products: List<SyncProductoEntity>, rows: List<SyncMovimientoEntity>, today: LocalDate,
+): MotorEntrada {
+    val catalog = products.filter { it.perfilId == profile && it.deletedAt == null }.map {
+        it.product().copy(identificador = it.identificador)
+    }
+    val movements = rows.filter { it.perfilId == profile && it.deletedAt == null }
+        .sortedWith(movementOrder(profile.orEmpty())).map { row ->
+            val op = row.operation()
+            Movimiento(row.productoId, row.fecha.toInt(), op.tipo, op.unidades.toDouble(), op.importe.toDouble(),
+                op.comision.toDouble(), row.cuentaId.orEmpty(), op.id, op.destino.orEmpty(),
+                op.unidadesDestino.toDouble(), row.total.toBoolean(), row.retencionMinor?.euros())
+        }
+    return MotorEntrada(dia(today.toString()), catalog, movements)
+}
+
 internal data class EngineAccounts(
     val products: List<Producto> = emptyList(),
     val points: List<Valoracion> = emptyList(),
@@ -103,9 +125,7 @@ internal data class EngineInput(
 
     fun input(today: LocalDate, accounts: EngineAccounts, missingClose: (LocalDate, String) -> Unit): MotorEntrada {
         val closes = market.closesByProduct()
-        val order = compareBy<SyncMovimientoEntity> { it.fecha }
-        val byDate = if (perfilId == LOCAL_PROFILE) order else order.thenBy(nullsLast<String>()) { it.creadoAt }
-        val movements = rows.sortedWith(byDate.thenBy { it.id }).mapNotNull { row ->
+        val movements = rows.sortedWith(movementOrder(perfilId)).mapNotNull { row ->
             if (row.deletedAt != null || row.perfilId != perfilId) return@mapNotNull null
             val item = catalog[row.productoId] ?: return@mapNotNull null
             val original = row.operation()

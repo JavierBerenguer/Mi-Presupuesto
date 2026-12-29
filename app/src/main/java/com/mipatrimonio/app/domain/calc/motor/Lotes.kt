@@ -54,7 +54,10 @@ internal class Lotes {
         return trozos
     }
 
-    fun aplicar(m: Movimiento, p: Posicion, destino: Lotes?, avisos: MutableList<String>) {
+    fun aplicar(
+        m: Movimiento, p: Posicion, destino: Lotes?, avisos: MutableList<String>,
+        alVender: ((VentaFifo) -> Unit)? = null,
+    ) {
         val f = m.fecha
         val u = m.unidades
         val imp = m.importe
@@ -106,6 +109,7 @@ internal class Lotes {
                 if (venta) {
                     vendido += coste
                     realizado += imp - coste
+                    alVender?.invoke(VentaFifo(m, trozos, coste, salen, if (quedan > 1e-6) quedan else 0.0))
                     return
                 }
                 pasos.add(Paso(f, -coste.redondea(), m.total))
@@ -133,3 +137,8 @@ internal class Lotes {
         pasos.add(Paso(m.fecha, coste.redondea(), false))
     }
 }
+
+internal data class VentaFifo(
+    val movimiento: Movimiento, val compras: List<Evento>, val coste: Double,
+    val unidades: Double, val faltan: Double,
+)

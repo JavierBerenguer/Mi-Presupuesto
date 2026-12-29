@@ -25,6 +25,7 @@ internal val menuGroups = listOf(
         MenuEntry(Destino.Cartera.ruta, Destino.Cartera.titulo, Destino.Cartera.icono),
         MenuEntry(Destino.Operaciones.ruta, Destino.Operaciones.titulo, Destino.Operaciones.icono),
         MenuEntry(Destino.Rendimiento.ruta, Destino.Rendimiento.titulo, Destino.Rendimiento.icono),
+        MenuEntry(Rutas.RENTA, R.string.tax_title, MenuIcons.renta),
     )),
     MenuGroup(R.string.menu_general, listOf(
         MenuEntry(Rutas.IMPORTAR, R.string.import_menu_title, MenuIcons.importar),
