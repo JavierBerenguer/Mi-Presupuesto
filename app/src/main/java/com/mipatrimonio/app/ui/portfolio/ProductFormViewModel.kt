@@ -55,7 +55,7 @@ class ProductFormViewModel internal constructor(
             )
         },
         searchProducts = container.productSearch::search,
-        saveProduct = container.sync.localInvestments::saveProduct,
+        saveProduct = container.sync.portfolioEditor::saveProduct,
         refreshPrices = {
             container.scope.launch {
                 try {

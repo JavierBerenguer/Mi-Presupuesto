@@ -3,7 +3,7 @@ package com.mipatrimonio.app.ui.goals
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.sync.Goals
-import com.mipatrimonio.app.data.sync.LocalGoals
+import com.mipatrimonio.app.data.sync.PortfolioGoals
 import com.mipatrimonio.app.domain.calc.motor.CandidatoReparto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +23,7 @@ internal data class GoalsState(
 )
 
 internal class GoalsViewModel(
-    private val goals: LocalGoals,
+    private val goals: PortfolioGoals,
     candidates: suspend () -> List<CandidatoReparto> = { emptyList() },
 ) : ViewModel() {
     private val state = MutableStateFlow(GoalsState())
@@ -41,7 +41,7 @@ internal class GoalsViewModel(
         }
     }
 
-    fun save(action: suspend LocalGoals.() -> Unit) {
+    fun save(action: suspend PortfolioGoals.() -> Unit) {
         if (state.value.saving || state.value.saved) return
         state.value = state.value.copy(saving = true, error = null)
         viewModelScope.launch {

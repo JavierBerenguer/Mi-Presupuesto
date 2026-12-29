@@ -82,7 +82,7 @@ fun SyncProductoEntity.toLocalProduct(): LocalProduct {
     )
 }
 
-class LocalInvestments internal constructor(
+class PortfolioEditor internal constructor(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
     private val today: () -> LocalDate,
@@ -91,7 +91,7 @@ class LocalInvestments internal constructor(
     private val onEdited: suspend (Boolean) -> Unit = {},
 ) {
     private val dao = db.syncDao()
-    val goals = LocalGoals(this, dao, now)
+    val goals = PortfolioGoals(this, dao, now)
     val valuations: Flow<List<SyncValoracionEntity>> = settings.settings.flatMapLatest {
         it.investmentProfile?.let(dao::observeValoraciones) ?: flowOf(emptyList())
     }
@@ -203,7 +203,7 @@ class LocalInvestments internal constructor(
     }
 
     suspend fun saveProduct(id: String? = null, product: LocalProduct): String = edit {
-        val old = id?.let { this@LocalInvestments.product(profile, it) }
+        val old = id?.let { this@PortfolioEditor.product(profile, it) }
         val row = LocalInvestmentRules.product(product, old, now()).copy(perfilId = profile)
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
             dao.forceDeleteProductPrices(listOf(old.id))

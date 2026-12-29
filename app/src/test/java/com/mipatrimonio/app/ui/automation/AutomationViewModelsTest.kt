@@ -245,7 +245,7 @@ class AutomationViewModelsTest {
         vm.setTarget(NotificationTarget.COMPRA)
         vm.uiState.first { !it.isLoading && it.purchaseAvailability == PurchaseAvailability.NO_PRODUCTS }
 
-        val id = sync.localInvestments.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
+        val id = sync.portfolioEditor.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
         vm.uiState.first { it.purchaseAvailability == PurchaseAvailability.PRODUCT_REQUIRED }
         vm.setRuleValues(NotificationRuleValues(productId = id))
         val state = vm.uiState.first { it.purchaseAvailability == PurchaseAvailability.AVAILABLE }

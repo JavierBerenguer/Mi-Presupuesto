@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.R
-import com.mipatrimonio.app.data.sync.LocalInvestments
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.components.SectionCard
@@ -23,9 +23,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal class ClearInvestmentsModel(
-    private val investments: LocalInvestments, private val updateReminders: suspend () -> Unit,
+    private val investments: PortfolioEditor, private val updateReminders: suspend () -> Unit,
 ) : ViewModel() {
-    var effect by mutableStateOf<LocalInvestments.ClearEffect?>(null)
+    var effect by mutableStateOf<PortfolioEditor.ClearEffect?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -69,7 +69,7 @@ internal class ClearInvestmentsModel(
 internal fun ClearInvestmentsRow(
     onBackup: () -> Unit,
     model: ClearInvestmentsModel = appViewModel {
-        ClearInvestmentsModel(it.sync.localInvestments, it.recurringReminderScheduler::scheduleAll)
+        ClearInvestmentsModel(it.sync.portfolioEditor, it.recurringReminderScheduler::scheduleAll)
     },
 ) {
     SectionCard(title = stringResource(R.string.inv_clear)) {
@@ -87,7 +87,7 @@ internal fun ClearInvestmentsRow(
 }
 
 @Composable
-internal fun ClearInvestmentsDialog(effect: LocalInvestments.ClearEffect, confirm: () -> Unit, dismiss: () -> Unit) {
+internal fun ClearInvestmentsDialog(effect: PortfolioEditor.ClearEffect, confirm: () -> Unit, dismiss: () -> Unit) {
     val linked = if (effect.linkedOperations > 0) stringResource(R.string.inv_linked, effect.linkedOperations) else ""
     val recurring = if (effect.recurringOrders > 0) stringResource(R.string.inv_recurring, effect.recurringOrders) else ""
     ConfirmDialog(

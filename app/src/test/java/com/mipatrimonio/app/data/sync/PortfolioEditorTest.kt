@@ -29,12 +29,12 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class LocalInvestmentsTest {
+class PortfolioEditorTest {
     @get:Rule val settings = SettingsStoreRule()
     private lateinit var db: AppDatabase
     private lateinit var sync: SyncRepository
     private val dao get() = db.syncDao()
-    private val local get() = sync.localInvestments
+    private val local get() = sync.portfolioEditor
     private val day = LocalDate.of(2026, 1, 2)
     private val fund = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F")
 

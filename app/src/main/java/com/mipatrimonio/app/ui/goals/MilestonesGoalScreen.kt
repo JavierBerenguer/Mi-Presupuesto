@@ -29,7 +29,7 @@ import com.mipatrimonio.app.ui.components.WealthNote
 @Composable
 internal fun MilestonesGoalScreen(
     onDone: () -> Unit,
-    viewModel: GoalsViewModel = appViewModel { c -> GoalsViewModel(c.sync.localInvestments.goals) },
+    viewModel: GoalsViewModel = appViewModel { c -> GoalsViewModel(c.sync.portfolioEditor.goals) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     GoalPage(state, onDone) { goals ->

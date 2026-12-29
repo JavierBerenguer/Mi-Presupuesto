@@ -29,8 +29,8 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         val first = day.minusDays(1)
         seed("valoraciones", """{"id":"v1","perfil_id":"p","producto_id":"web","fecha":"$first","valor":1}""")
         connect()
-        sync.localInvestments.saveValuation("v1", "web", day, 300)
-        sync.localInvestments.saveValuation(null, "web", first, 400)
+        sync.portfolioEditor.saveValuation("v1", "web", day, 300)
+        sync.portfolioEditor.saveValuation(null, "web", first, 400)
         val outbox = dao.outboxFor("valoraciones")
         dao.deleteOutbox(outbox.first().id)
         dao.upsertOutbox(outbox.first().copy(id = outbox.last().id + 1))
@@ -52,7 +52,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         seed("valoraciones", """{"id":"v1","perfil_id":"p","producto_id":"web","fecha":"$first","valor":1}""")
         if (swap) seed("valoraciones", """{"id":"v2","perfil_id":"p","producto_id":"web","fecha":"$second","valor":2}""")
         connect()
-        val portfolio = sync.localInvestments
+        val portfolio = sync.portfolioEditor
         portfolio.saveValuation("v1", "web", day, 300)
         portfolio.saveValuation(if (swap) "v2" else null, "web", first, 400)
         if (delete) portfolio.deleteValuation("v1")
@@ -72,7 +72,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         sync.crearCompra("web", day, 10000, BigDecimal.ONE, cuentaId = account)
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertEquals(400, read("cuentas_app", account).getInt("saldo"))
-        sync.localInvestments.deleteProduct("web")
+        sync.portfolioEditor.deleteProduct("web")
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertEquals(500, read("cuentas_app", account).getInt("saldo"))
     }
@@ -84,7 +84,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         profile()
         connect()
         transport = SyncTransport { throw SyncConnectionException("Sin red") }
-        val portfolio = sync.localInvestments
+        val portfolio = sync.portfolioEditor
         val id = portfolio.saveProduct(product = fund)
         val buy = sync.crearCompra(id, day, 10000, BigDecimal.ONE)
         val valuation = portfolio.saveValuation(null, id, day, 12345, 10000)
@@ -120,13 +120,13 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         profile()
         cloudProduct()
         connect()
-        val pending = sync.localInvestments.saveValuation(null, "web", day, 12345)
+        val pending = sync.portfolioEditor.saveValuation(null, "web", day, 12345)
         seed("valoraciones", """{"id":"remoto","perfil_id":"p","producto_id":"web","fecha":"$day","valor":75}""")
         seed("valoraciones", """{"id":"otro","perfil_id":"p","producto_id":"web","fecha":"${day.minusDays(2)}","valor":80}""")
         sync.pullTable("valoraciones")
         assertNull(dao.cursor("valoraciones"))
         assertNull(dao.valuation("remoto"))
-        sync.localInvestments.saveValuation(pending, "web", day.minusDays(1), 12345)
+        sync.portfolioEditor.saveValuation(pending, "web", day.minusDays(1), 12345)
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         sync.pullTable("valoraciones")
         assertEquals(7500L, dao.valuation("remoto")?.valorMinor)
@@ -140,7 +140,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","moneda":"EUR",
             "fuente":"yahoo","codigo":"WEB","identificador":"a","extra":{"otro":{"web":true}}}""")
         connect()
-        val portfolio = sync.localInvestments
+        val portfolio = sync.portfolioEditor
         dao.upsertPrecios(listOf(SyncPrecioEntity("web", day.toString(), "1", "Fondos", "2026-01-02T00:00:00Z")))
         portfolio.saveProduct("web", fund)
         assertTrue(dao.allPrecios().isEmpty())
@@ -171,7 +171,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         profile()
         connect()
         seed("ajustes_cartera", """{"perfil_id":"p","deleted_at":"2026-01-01T00:00:00Z","datos":{}}""")
-        sync.localInvestments.goals.saveMilestones(listOf(12345L))
+        sync.portfolioEditor.goals.saveMilestones(listOf(12345L))
         transport = SyncTransport {
             if (it.method == "POST" && it.pathAndQuery.endsWith("/ajustes_cartera")) SyncHttpResponse(409, "")
             else server.handle(it)
@@ -186,7 +186,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
     private fun editGoals() = runBlocking {
         profile()
         connect()
-        val goals = sync.localInvestments.goals
+        val goals = sync.portfolioEditor.goals
         goals.saveMilestones(listOf(12345L))
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertSent("ajustes_cartera", """{"perfil_id":"p","titular":null,"moneda":"EUR","datos":{"hitos":[123.45]}}""")
@@ -234,7 +234,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
             "productos":[{"id":"web","nombre":"Web","tipo":"Fondo","valor":75,"aportado":70,"ganancia":5,
             "rentabilidad":0,"unidades":0,"peso":1,"reparto":{"regiones":[["Europa",1]],"paises":[["España",1]],"sectores":[["Salud",1]]}}]}"""
         dao.upsertResumen(SyncResumenEntity("p", json, at, at))
-        sync.localInvestments.goals.saveMilestones(listOf(12345L))
+        sync.portfolioEditor.goals.saveMilestones(listOf(12345L))
         val summary = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
         assertEquals(PortfolioSource.OWN, summary.source)
         val exposure = requireNotNull(summary.products.single { it.id == "web" }.exposure)
@@ -258,7 +258,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         dao.upsertSeries(REFERENCIAS.map { SyncSerieEntity(it, "2025-12-01", "5") })
         suspend fun summary() = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
         assertEquals(PortfolioSource.PUBLISHED, summary().source)
-        sync.localInvestments.saveValuation(null, "web", day, 12345, 10000)
+        sync.portfolioEditor.saveValuation(null, "web", day, 12345, 10000)
         assertEquals(PortfolioSource.OWN, summary().source)
         assertEquals(12345L, summary().total.valueMinor)
         dao.upsertResumen(SyncResumenEntity("p", json, at, "2026-01-02T11:00:00Z"))
@@ -303,7 +303,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         profile()
         connect()
         val id = "cuenta_app:$account"
-        val portfolio = sync.localInvestments
+        val portfolio = sync.portfolioEditor
         for (change in listOf<suspend () -> Unit>(
             { portfolio.saveProduct(id, fund) }, { portfolio.saveValuation(null, id, day, 123) }, { portfolio.deleteProduct(id) },
         )) assertEquals("Ese producto ya no existe.", runCatching { change() }.exceptionOrNull()?.message)
@@ -314,7 +314,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         profile()
         connect()
         assertEquals("Las inversiones locales requieren cerrar sesión.",
-            runCatching { sync.localInvestments.clearEffect() }.exceptionOrNull()?.message)
+            runCatching { sync.portfolioEditor.clearEffect() }.exceptionOrNull()?.message)
     }
 
     @Test fun cambiarLaDivisaQuitaLaMarcaDeLaWeb() = runBlocking {
@@ -325,7 +325,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         // El servidor de pruebas redondea los decimales largos: se anota aquí.
         dao.upsertProducto(requireNotNull(dao.producto("web"))
             .copy(extra = """{"__rumbo_ausentes":["moneda"],"raro":0.1234567890123456789}"""))
-        val portfolio = sync.localInvestments
+        val portfolio = sync.portfolioEditor
         fun extra() = read("productos", "web").getJSONObject("extra")
         portfolio.saveProduct("web", fund)
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())

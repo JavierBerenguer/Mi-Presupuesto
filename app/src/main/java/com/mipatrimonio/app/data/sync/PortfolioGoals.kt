@@ -125,8 +125,8 @@ internal object GoalRules {
     private fun JSONObject.minor(key: String) = MoneyMath.toMinor(decimal(key), "EUR")
 }
 
-class LocalGoals internal constructor(
-    private val investments: LocalInvestments, private val dao: SyncDao, private val now: () -> String,
+class PortfolioGoals internal constructor(
+    private val investments: PortfolioEditor, private val dao: SyncDao, private val now: () -> String,
 ) {
     suspend fun load(): Goals = GoalRules.read(dao.goalsFor(investments.profile())?.datosJson)
 

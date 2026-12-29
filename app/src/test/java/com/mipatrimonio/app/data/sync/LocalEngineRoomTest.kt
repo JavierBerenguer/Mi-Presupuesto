@@ -76,7 +76,7 @@ class LocalEngineRoomTest {
                 points("cambios") { code, date, value -> SyncSerieEntity("${code}EUR=X", date, value) })
             db.openHelper.writableDatabase.execSQL("INSERT INTO sync_ajustes VALUES (?, ?, ?)", arrayOf(LOCAL_PROFILE, cfg.toString(), ""))
         }
-        val local = LocalInvestments(db, settings.repository, { day }, { "" }).engineInput(emptyMap()).first()
+        val local = PortfolioEditor(db, settings.repository, { day }, { "" }).engineInput(emptyMap()).first()
         val (balances, values) = local.valuations.partition { it.productoId.startsWith("cuenta_app:") }
         // El fichero ya trae los saldos ponderados que produce engineAccounts.
         val accounts = EngineAccounts(cash.map { p ->

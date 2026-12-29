@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 private const val RESERVE_DAYS = 7L
 
 class EnginePortfolioSource internal constructor(
-    private val investments: LocalInvestments, private val ledger: LedgerRepository, private val db: AppDatabase,
+    private val investments: PortfolioEditor, private val ledger: LedgerRepository, private val db: AppDatabase,
     private val clock: () -> Long, private val today: () -> LocalDate, private val productTypes: Map<String, String>,
     private val missingClose: (LocalDate, String) -> String,
 ) {

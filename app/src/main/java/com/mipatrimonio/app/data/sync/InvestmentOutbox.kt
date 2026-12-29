@@ -14,7 +14,7 @@ internal suspend fun SyncDao.failOutbox(row: SyncOutboxEntity, response: SyncHtt
 
 /** Los envíos de la cartera que no son una fila entera: borrados, ajustes y valores que chocan con los de la web. */
 internal class InvestmentOutbox(
-    private val db: AppDatabase, private val investments: LocalInvestments, private val now: () -> String,
+    private val db: AppDatabase, private val investments: PortfolioEditor, private val now: () -> String,
 ) {
     private val dao = db.syncDao()
 

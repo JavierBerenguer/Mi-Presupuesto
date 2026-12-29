@@ -80,7 +80,7 @@ fun ProductDetailScreen(
         return
     }
 
-    val vm = appViewModel { c -> ValuationViewModel(c.sync.localInvestments, productId) }
+    val vm = appViewModel { c -> ValuationViewModel(c.sync.portfolioEditor, productId) }
     val editor by vm.uiState.collectAsStateWithLifecycle()
     val rows: List<SyncValoracionEntity>? by vm.valuations.collectAsStateWithLifecycle(initialValue = null)
     if (editor.deleted) {

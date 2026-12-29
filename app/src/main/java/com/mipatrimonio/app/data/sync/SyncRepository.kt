@@ -115,12 +115,12 @@ class SyncRepository(
     /** El móvil sincroniza solo con el perfil principal de Rumbo: el llamado «Principal» o, si no existe, el primero por orden. */
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
-    val localInvestments = LocalInvestments(db, settings, today, ::nowIso, clock) { accountTouched ->
+    val portfolioEditor = PortfolioEditor(db, settings, today, ::nowIso, clock) { accountTouched ->
         onOutboxEnqueued()
         if (accountTouched) publishAccounts()
     }
-    private val investmentOutbox = InvestmentOutbox(db, localInvestments, ::nowIso)
-    val localPortfolio = EnginePortfolioSource(localInvestments, ledger, db, clock, today, productTypes, missingClose)
+    private val investmentOutbox = InvestmentOutbox(db, portfolioEditor, ::nowIso)
+    val localPortfolio = EnginePortfolioSource(portfolioEditor, ledger, db, clock, today, productTypes, missingClose)
 
     val productos: Flow<List<SyncProductoEntity>> = settings.settings.flatMapLatest { value ->
         value.investmentProfile?.let(dao::observeProductos) ?: flowOf(emptyList())
@@ -260,7 +260,7 @@ class SyncRepository(
         withContext(NonCancellable) {
             upload.send(db, client, profile, Instant.ofEpochMilli(clock()))
             db.withTransaction {
-                localInvestments.deleteAllRows()
+                portfolioEditor.deleteAllRows()
                 INVESTMENT_TABLES.forEach { dao.deleteCursor(it) }
             }
         }
@@ -550,7 +550,7 @@ class SyncRepository(
     suspend fun borrarMovimientoInversion(id: String) {
         val movement = dao.movimiento(id)
         if (movement != null && movement.canDeleteFromPortfolio()) {
-            localInvestments.deleteMovement(id)
+            portfolioEditor.deleteMovement(id)
             return
         }
         val old = editableMovement(id)
@@ -561,7 +561,7 @@ class SyncRepository(
     private suspend fun saveMovement(
         value: SyncMovimientoEntity, old: SyncMovimientoEntity? = null, clearedWithholding: Boolean = false,
     ) {
-        if (value.perfilId == LOCAL_PROFILE) return localInvestments.saveMovement(value, old)
+        if (value.perfilId == LOCAL_PROFILE) return portfolioEditor.saveMovement(value, old)
         db.withTransaction {
             if (old != null) dao.ensureBase(value.perfilId)
             dao.replaceMovimiento(value)

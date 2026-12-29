@@ -113,7 +113,7 @@ class AppContainer(context: Context) {
         cloudProfile = { settings.settings.first().syncProfileId })
     val neverless = NeverlessRepository(database, settings, sync)
     internal val investmentImport get() = LocalImport(
-        database, sync.localInvestments,
+        database, sync.portfolioEditor,
         market = { LocalImportMarket(database.syncDao(), productSearch, priceProviders, marketHttp) },
     )
     val cloudBackup = CloudBackupRepository(
