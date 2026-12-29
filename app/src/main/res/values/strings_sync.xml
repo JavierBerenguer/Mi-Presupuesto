@@ -12,6 +12,21 @@
     <string name="sync_profile">Perfil del escritorio</string>
     <string name="sync_profile_principal">Sincroniza con tu perfil principal: %1$s</string>
     <string name="sync_now">Sincronizar ahora</string>
+    <plurals name="sync_local_available">
+        <item quantity="one">Este móvil tiene %1$d producto guardado solo aquí. Puedes subirlo a tu cuenta.</item>
+        <item quantity="other">Este móvil tiene %1$d productos guardados solo aquí. Puedes subirlos a tu cuenta.</item>
+    </plurals>
+    <plurals name="sync_local_saved">
+        <item quantity="one">Tu cuenta ya tiene inversiones y son las que se ven. Este móvil conserva %1$d producto que volverás a ver al cerrar sesión.</item>
+        <item quantity="other">Tu cuenta ya tiene inversiones y son las que se ven. Las %1$d de este móvil siguen guardadas y volverán a verse al cerrar sesión.</item>
+    </plurals>
+    <string name="sync_upload">Subir a la cuenta</string>
+    <string name="sync_upload_title">¿Subir las inversiones del móvil?</string>
+    <string name="sync_upload_body">Las inversiones pasarán a tu cuenta y dejarás de verlas al cerrar sesión. Si ya tienes objetivos en la cuenta, conservarás esos objetivos en lugar de los del móvil.</string>
+    <string name="sync_upload_account_changed">Tu cuenta ya tiene productos. No se ha subido nada. Las inversiones del móvil siguen guardadas aquí.</string>
+    <string name="sync_upload_reference">Hay identificadores repetidos o falta una cuenta o un producto vinculado. Se ha detenido la sincronización para conservar las inversiones del móvil.</string>
+    <string name="sync_upload_pending">La subida de inversiones sigue pendiente. Los datos están guardados en este móvil. Pulsa «Sincronizar ahora» para reintentar la subida antes de cerrar sesión.</string>
+    <string name="sync_upload_sign_in">Este móvil tiene inversiones pendientes de subir. Inicia sesión con la misma cuenta para terminar la subida.</string>
     <string name="sync_sign_out">Cerrar sesión</string>
     <string name="sync_sign_out_confirm_title">¿Cerrar la sesión?</string>
     <string name="sync_sign_out_confirm_body">Se borrarán los datos sincronizados de este dispositivo. Tus datos en la nube no se eliminarán.</string>

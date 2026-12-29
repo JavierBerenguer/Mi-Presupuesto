@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import com.mipatrimonio.app.data.sync.PORTFOLIO_UPLOAD_CURSOR
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 
@@ -41,7 +42,9 @@ class BackupRepository(
                 investmentProducts = local?.let { db.syncDao().productosForBackup(it) }.orEmpty(),
                 investmentMovements = local?.let { db.syncDao().movimientosOf(it) }.orEmpty(),
                 investmentValuations = local?.let { db.syncDao().valoracionesForBackup(it) }.orEmpty(),
-                investmentGoals = listOfNotNull(if (localOnly) db.syncDao().observeAjustes(LOCAL_PROFILE).first() else null),
+                investmentGoals = if (localOnly || local != null) {
+                    listOfNotNull(db.syncDao().observeAjustes(LOCAL_PROFILE).first())
+                } else emptyList(),
             )
         }
     }
@@ -50,10 +53,13 @@ class BackupRepository(
         BackupValidator.validate(data)
         db.withTransaction {
             val localOnly = settings.settings.first().localOnly
-            if (data.hasInvestments && !localOnly) {
-                throw BackupException.InvalidData("Cierra sesión antes de restaurar una copia con inversiones locales.")
-            }
             val sync = db.syncDao()
+            if (!localOnly && sync.cursor(PORTFOLIO_UPLOAD_CURSOR) != null) {
+                throw BackupException.InvalidData("Termina de subir las inversiones antes de restaurar la copia.")
+            }
+            if (!localOnly && (data.hasInvestments || sync.hasInvestments(LOCAL_PROFILE))) {
+                throw BackupException.InvalidData("Cierra sesión antes de restaurar la copia para proteger las inversiones locales.")
+            }
             sync.clearOutbox()
             sync.clearResumen()
             sync.clearBases()

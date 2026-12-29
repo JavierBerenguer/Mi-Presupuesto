@@ -25,6 +25,12 @@ private fun SummaryTimes.cutoff() = instant(generadoAt)?.plusSeconds(CLOCK_MARGI
 
 @Dao
 interface SyncDao {
+    @Query("DELETE FROM sync_movimiento WHERE perfilId = :profile AND deletedAt IS NOT NULL")
+    suspend fun purgeDeletedMovements(profile: String)
+
+    @Query("DELETE FROM sync_producto WHERE perfilId = :profile AND deletedAt IS NOT NULL")
+    suspend fun purgeDeletedProducts(profile: String)
+
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId")
     suspend fun productosForBackup(perfilId: String): List<SyncProductoEntity>
 
@@ -110,7 +116,7 @@ interface SyncDao {
         stampMovement(id, listOfNotNull(instant(at), received).maxOrNull()?.toString() ?: at)
     }
     @Query("DELETE FROM sync_cursor WHERE tabla GLOB '" + LedgerNames.BASE + "*'") suspend fun clearBaseMarkers()
-    @Query("DELETE FROM sync_cursor WHERE tabla NOT GLOB '" + LedgerNames.BASE + "*'") suspend fun clearSyncCursors()
+    @Query("DELETE FROM sync_cursor WHERE tabla != 'subida_cartera' AND tabla NOT GLOB '" + LedgerNames.BASE + "*'") suspend fun clearSyncCursors()
 
     @Transaction
     suspend fun clearBases() {
@@ -196,12 +202,25 @@ interface SyncDao {
     @Upsert suspend fun upsertHistorico(values: List<SyncHistoricoEntity>)
     @Query("DELETE FROM sync_historico") suspend fun clearHistorico()
     @Query("DELETE FROM sync_historico WHERE clave = :key") suspend fun deleteHistorico(key: String)
+    // El refresco de precios de la cuenta desconoce los productos locales y los aún por enviar.
+    @Query("SELECT id FROM sync_producto WHERE perfilId = :profile UNION SELECT filaId FROM sync_outbox WHERE tabla = 'productos'")
+    suspend fun protectedPriceIds(profile: String): List<String>
+
+    @Transaction suspend fun deleteProductPrices(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val retained = protectedPriceIds(LOCAL_PROFILE).toSet()
+        removeProductHistory(ids.filterNot(retained::contains))
+    }
+
     /** Todo lo descargado de unos productos: precio, cierres y la marca de su historial. */
-    @Transaction suspend fun deleteProductPrices(ids: List<String>) = ids.chunked(500).forEach { some ->
+    @Transaction suspend fun removeProductHistory(ids: List<String>) = ids.chunked(500).forEach { some ->
         deletePrecios(some)
         deleteCierres(some)
         some.forEach { deleteHistorico("p:$it") }
     }
+    @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
+    suspend fun goalsFor(profile: String): SyncAjustesEntity?
+
     @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
     fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
     @Upsert suspend fun upsertAjustes(value: SyncAjustesEntity)
@@ -233,8 +252,18 @@ interface SyncDao {
     suspend fun countMovementsForAccount(remoteAccountId: String): Int
     @Query("SELECT * FROM sync_producto WHERE id = :id") suspend fun producto(id: String): SyncProductoEntity?
     @Query("SELECT COUNT(*) FROM sync_producto WHERE perfilId != '" + LOCAL_PROFILE + "'") suspend fun productCount(): Int
-    /** Primero las cuentas: los saldos y movimientos las referencian (clave foránea en Supabase). */
-    @Query("SELECT * FROM sync_outbox ORDER BY CASE tabla WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1 ELSE 2 END, id LIMIT 1")
+    @Query("DELETE FROM sync_cursor WHERE tabla = 'subida_cartera' AND NOT EXISTS " +
+        "(SELECT 1 FROM sync_outbox WHERE tabla IN ('productos', 'movimientos', 'valoraciones', 'ajustes_cartera'))")
+    suspend fun finishPortfolioUpload()
+
+    /** Las cuentas y ambos productos de un traspaso deben existir antes de enviar sus referencias. */
+    @Query("""
+        SELECT * FROM sync_outbox ORDER BY CASE tabla
+            WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1
+            WHEN 'productos' THEN 2 WHEN 'movimientos' THEN 3
+            WHEN 'valoraciones' THEN 4 WHEN 'ajustes_cartera' THEN 5 ELSE 6
+        END, id LIMIT 1
+    """)
     suspend fun firstOutbox(): SyncOutboxEntity?
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE tabla = :table AND filaId = :rowId")
     suspend fun pendingCount(table: String, rowId: String): Int

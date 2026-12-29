@@ -23,6 +23,8 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
     var stateUnavailable = false
     var stateChecks = 0
     var disconnectAfterWrite = false
+    var disconnectOnTable: String? = null
+    var checkPortfolioKeys = false
     var deviceDigest: String? = null
     private var requestedId: String? = null
     var sessionExpired = false
@@ -173,6 +175,14 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
             if (cutAtPost == posts.size) { cutAtPost = null; posts.removeAt(posts.lastIndex); throw SyncConnectionException("corte") }
         }
         val objects = (0 until incoming.length()).map { incoming.getJSONObject(it) }
+        if (checkPortfolioKeys) for (row in objects) {
+            for ((field, parent) in mapOf("perfil_id" to "perfiles", "cuenta_id" to "cuentas_app",
+                "producto_id" to "productos", "destino_id" to "productos")) {
+                if (!row.isNull(field) && row.getString(field) !in rows(parent)) {
+                    return SyncHttpResponse(409, """{"code":"23503","message":"$table.$field"}""")
+                }
+            }
+        }
         val reserved = CloudCipher.columns[table].orEmpty()
         if (encryption == "activo" && objects.any { row -> reserved.any { !row.isNull(it) } }) {
             return SyncHttpResponse(409, """{"code":"PT409","message":"TEXTO_EN_CLARO"}""")
@@ -183,7 +193,8 @@ internal class FakeSupabase(private val serverNow: Instant = Instant.parse("2026
         }
         val at = nextStamp()
         objects.forEach { upsert(table, it, at) }
-        if (disconnectAfterWrite) {
+        if (disconnectAfterWrite || disconnectOnTable == table) {
+            disconnectOnTable = null
             disconnectAfterWrite = false
             throw SyncConnectionException("Respuesta perdida")
         }

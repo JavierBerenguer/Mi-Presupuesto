@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -14,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.LedgerPhase
+import com.mipatrimonio.app.data.sync.LocalPortfolio
+import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.data.sync.DevicePrompt
 import com.mipatrimonio.app.data.sync.DeviceStep
@@ -38,11 +41,8 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
             OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sync_password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = passwordKeyboard)
             Button(
                 onClick = {
-                    val submitted = password
+                    viewModel.signIn(url, key, email, password)
                     password = ""
-                    viewModel.signIn(url, key, email, submitted) {
-                        if (password.isEmpty()) password = submitted
-                    }
                 },
                 enabled = !state.busy && url.isNotBlank() && key.isNotBlank() && email.isNotBlank() && password.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
@@ -63,6 +63,7 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
                     Text(stringResource(R.string.sync_profile_principal, profile.nombre), style = MaterialTheme.typography.bodyMedium)
                 }
                 Button(onClick = viewModel::synchronize, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sync_now)) }
+                state.localPortfolio?.let { LocalPortfolioCard(it, viewModel::uploadLocalPortfolio) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(stringResource(R.string.sync_ledger_switch), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     Switch(checked = state.ledgerEnabled, onCheckedChange = viewModel::setLedgerEnabled, enabled = !state.busy)
@@ -119,6 +120,30 @@ fun SyncScreen(viewModel: SyncViewModel = appViewModel { c -> SyncViewModel(c.sy
             TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.common_cancel)) }
         },
     )
+}
+
+@Composable
+private fun LocalPortfolioCard(portfolio: LocalPortfolio, onUpload: () -> Unit) {
+    val message = if (portfolio.canUpload) R.plurals.sync_local_available else R.plurals.sync_local_saved
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(pluralStringResource(message, portfolio.count, portfolio.count))
+            if (portfolio.canUpload) {
+                var confirm by remember(portfolio.count) { mutableStateOf(false) }
+                val action = stringResource(R.string.sync_upload)
+                OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(action)
+                }
+                if (confirm) ConfirmDialog(
+                    title = stringResource(R.string.sync_upload_title),
+                    text = stringResource(R.string.sync_upload_body),
+                    confirmLabel = action,
+                    onConfirm = { confirm = false; onUpload() },
+                    onDismiss = { confirm = false },
+                )
+            }
+        }
+    }
 }
 
 internal fun isMissingWithholdingColumnError(error: String?): Boolean {

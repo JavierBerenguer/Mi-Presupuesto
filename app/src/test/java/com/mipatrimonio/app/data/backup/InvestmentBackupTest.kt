@@ -5,11 +5,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncAjustesEntity
+import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import com.mipatrimonio.app.data.sync.PORTFOLIO_UPLOAD_CURSOR
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -80,6 +83,60 @@ class InvestmentBackupTest {
         assertEquals(data.investmentMovements, dao.allMovimientos())
         assertEquals(data.investmentValuations, dao.valoracionesForBackup(LOCAL_PROFILE))
         assertTrue(dao.allPrecios().isEmpty())
+    }
+
+    @Test fun connectedBackupIncludesLocalPortfolioAndGoalsAndRequiresSignOutToRestore() = runTest {
+        val dao = db.syncDao()
+        val goals = SyncAjustesEntity(LOCAL_PROFILE, """{"hitos":[5000.00]}""", time)
+        val purchase = movement.copy(deletedAt = null)
+        dao.upsertProducto(product)
+        dao.upsertMovimiento(purchase)
+        dao.upsertValoracion(valuation)
+        dao.upsertAjustes(goals)
+        settings.repository.setSyncEmail("test@example.org")
+        settings.repository.setSyncProfile("cloud")
+        dao.upsertProducto(product.copy(id = "remote", perfilId = "cloud"))
+        dao.upsertAjustes(goals.copy(perfilId = "cloud", datosJson = """{"hitos":[7000.00]}"""))
+
+        val service = BackupService(repository)
+        val key = ByteArray(32) { it.toByte() }
+        val (bytes, _) = service.createCloud(key)
+        val decoded = service.inspectCloud(bytes, key)
+        assertEquals(data.copy(
+            settings = decoded.settings,
+            investmentMovements = listOf(purchase),
+            investmentGoals = listOf(goals),
+        ), decoded)
+        for (copy in listOf(decoded, BackupData(1, "test", emptyMap()))) {
+            val error = runCatching { service.restore(copy) }.exceptionOrNull()
+            assertTrue(error is BackupException.InvalidData)
+            assertTrue(error?.message.orEmpty().contains("Cierra sesión"))
+            assertEquals(product, dao.producto(product.id))
+        }
+
+        settings.repository.setSyncProfile(null)
+        settings.repository.setSyncEmail(null)
+        dao.clearAjustes()
+        dao.clearMovimientos()
+        service.restore(decoded)
+        assertEquals(goals, dao.observeAjustes(LOCAL_PROFILE).first())
+        assertEquals(listOf(purchase), dao.allMovimientos())
+    }
+
+    @Test fun restoringAnOlderCopyCannotDiscardAnInterruptedUpload() = runTest {
+        val dao = db.syncDao()
+        settings.repository.setSyncEmail("test@example.org")
+        settings.repository.setSyncProfile("cloud")
+        val pending = SyncCursorEntity(PORTFOLIO_UPLOAD_CURSOR, "cloud")
+        dao.upsertCursor(pending)
+        dao.upsertProducto(product.copy(perfilId = "cloud"))
+        dao.upsertOutbox(SyncOutboxEntity(tabla = "productos", filaId = product.id, json = "{}", creadoAt = 1L))
+
+        val error = runCatching { repository.restore(BackupData(1, "test", emptyMap())) }.exceptionOrNull()
+        assertTrue(error is BackupException.InvalidData)
+        assertEquals(pending, dao.cursor(PORTFOLIO_UPLOAD_CURSOR))
+        assertEquals(product.id, dao.firstOutbox()?.filaId)
+        assertEquals("cloud", dao.producto(product.id)?.perfilId)
     }
 
     @Test fun goalsRoundTripUseVersionThreeAndOlderCopiesRestoreTheDefaults() = runTest {
