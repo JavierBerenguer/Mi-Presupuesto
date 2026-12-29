@@ -583,9 +583,18 @@ class SyncRepository(
 
     suspend fun publishAccounts() = publishAccounts(settings.settings.first().syncRoundUpShared)
 
-    private suspend fun publishAccounts(roundUp: Boolean) {
+    /**
+     * Cambia una cuenta y la pone en la cola a la vez: una sincronización recibe antes de enviar y desharía el cambio.
+     * Las demás cuentas esperan a esa sincronización, para no pisar lo que haya cambiado la web en ellas.
+     */
+    suspend fun editAccount(id: String, change: suspend () -> Unit) = db.withTransaction {
+        change()
+        publishAccounts(settings.settings.first().syncRoundUpShared, only = id)
+    }
+
+    private suspend fun publishAccounts(roundUp: Boolean, only: String? = null) = db.withTransaction {
         val config = settings.settings.first()
-        val profileId = config.syncProfileId ?: return
+        val profileId = config.syncProfileId ?: return@withTransaction
         val accounts = ledger.accounts.first()
         val transactions = ledger.transactions.first()
         val transfers = ledger.transfers.first()
@@ -595,7 +604,7 @@ class SyncRepository(
             accounts, transactions, ledger.roundUpRecords.first(), ledger.roundUpStructures.first(),
         )
         var enqueued = false
-        accounts.forEach { account ->
+        accounts.filter { only == null || it.id == only }.forEach { account ->
             val remoteId = accountIdToRemoteId(account.id)
             val json = JSONObject().put("id", remoteId).put("perfil_id", profileId).put("nombre", account.name)
                 .put("tipo", account.type.name.lowercase()).put("moneda", account.currency)
@@ -612,10 +621,10 @@ class SyncRepository(
                 json.put("historial", accountHistory(account, transactions, transfers, liquidityMovements, balanceRecords))
             }
             if (config.syncAccountShareSupported) json.put("parte_patrimonio", account.shareBasisPoints)
-            if (roundUp) json.put("multiplicador_redondeo", account.roundUpMultiplier)
+            if (roundUp || account.roundUpMultiplier > 0) json.put("multiplicador_redondeo", account.roundUpMultiplier)
             val payload = CloudCipher.queueJson(json)
             val fingerprint = digestText(payload.replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
-            if (dao.fingerprint(account.id)?.fingerprint != fingerprint) {
+            if (only != null || dao.fingerprint(account.id)?.fingerprint != fingerprint) {
                 dao.replaceOutbox("cuentas_app", remoteId, payload, clock())
                 dao.upsertFingerprint(SyncAccountFingerprintEntity(account.id, fingerprint))
                 enqueued = true
@@ -623,7 +632,7 @@ class SyncRepository(
         }
         val currentIds = accounts.mapTo(mutableSetOf()) { it.id }
         dao.allFingerprints().filter {
-            !it.accountId.startsWith("balance:") && it.accountId !in currentIds && it.fingerprint != DELETED_FINGERPRINT
+            (only == null || it.accountId == only) && !it.accountId.startsWith("balance:") && it.accountId !in currentIds && it.fingerprint != DELETED_FINGERPRINT
         }.forEach { missing ->
             val remoteId = accountIdToRemoteId(missing.accountId)
             val json = JSONObject().put("id", remoteId).put("deleted_at", nowIso())

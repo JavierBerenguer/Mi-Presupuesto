@@ -3,6 +3,9 @@ package com.mipatrimonio.app.data.sync
 import com.mipatrimonio.app.data.db.AccountEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.model.AccountType
+import com.mipatrimonio.app.domain.model.Transaction
+import com.mipatrimonio.app.domain.model.TransactionSource
+import com.mipatrimonio.app.domain.model.TransactionType
 import com.mipatrimonio.app.ui.accounts.AccountsViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +109,57 @@ internal class RoundUpSyncTest : PortfolioSyncTest() {
 
     @Test fun loCambiadoEnElMovilNoSeDeshaceAlSincronizar() = case(false, ::editingOnThePhone)
     @Test fun loCambiadoEnElMovilNoSeDeshaceAlSincronizarCifrado() = case(true, ::editingOnThePhone)
+
+    /** La otra cuenta tiene un gasto sin enviar: guardar esta no puede mandarla entera y pisar lo de la web. */
+    private suspend fun editingAnotherAccount() {
+        val other = "22222222-2222-2222-2222-222222222222"
+        stored(0)
+        db.accountDao().upsert(AccountEntity(other, "Otra", "CORRIENTE", "EUR", 0, false, 0, 0))
+        connect()
+        sync.synchronize()
+        LedgerRepository(db) { editedAt }.saveTransaction(Transaction("gasto", TransactionType.GASTO, 500, "EUR", day, account,
+            null, "", "", "", TransactionSource.MANUAL, 1, 1))
+        web(2, "De la web")
+        val ledger = LedgerRepository(db) { editedAt }
+        sync.editAccount(other) { ledger.setAccountArchived(other, true) }
+        assertEquals(listOf(other), dao.outboxFor("cuentas_app").map { it.filaId })
+        sync.processOutboxBatch()
+        sync.synchronize()
+        assertEquals("De la web" to 2, row().name to row().roundUpMultiplier)
+        assertEquals("De la web", read("cuentas_app", account).getString("nombre"))
+        assertEquals(2, cloud())
+        assertTrue(read("cuentas_app", other).getBoolean("archivada"))
+    }
+
+    @Test fun cambiarUnaCuentaNoPisaLoCambiadoEnLaWebEnOtra() = case(false, ::editingAnotherAccount)
+    @Test fun cambiarUnaCuentaNoPisaLoCambiadoEnLaWebEnOtraCifrado() = case(true, ::editingAnotherAccount)
+
+    @Test fun volverAlValorYaEnviadoTambienSeEnvia() = case(false) {
+        stored(2)
+        connect()
+        web(0)
+        transport = SyncTransport { request ->
+            if (request.method == "GET" && "/saldos_cuenta?" in request.pathAndQuery) throw SyncConnectionException("Sin red")
+            server.handle(request)
+        }
+        assertTrue(runCatching { sync.synchronize() }.isFailure)
+        assertEquals(0, row().roundUpMultiplier)
+        transport = SyncTransport { server.handle(it) }
+        edit(2)
+        sync.synchronize()
+        assertEquals(2, row().roundUpMultiplier)
+        assertEquals(2, cloud())
+    }
+
+    @Test fun unaCuentaBorradaNoRevive() = case(false) {
+        stored(2)
+        connect()
+        sync.synchronize()
+        sync.editAccount(account) { LedgerRepository(db) { editedAt }.deleteAccount(account) }
+        sync.synchronize()
+        assertNull(db.accountDao().getById(account))
+        assertFalse(server.rows("cuentas_app").getValue(account).isNull("deleted_at"))
+    }
 
     @Test fun activarloEnLaWebNoSumaPagosAnteriores() = case(true) {
         stored(0)
