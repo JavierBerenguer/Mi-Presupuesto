@@ -34,14 +34,18 @@ abstract class AccountDao {
     @Query("DELETE FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND deletedAt IS NOT NULL")
     protected abstract suspend fun purgeMarkedTransfers(accountId: String)
 
+    @Query("DELETE FROM recurring_rule WHERE (accountId = :accountId OR destinationAccountId = :accountId) AND deletedAt IS NOT NULL")
+    protected abstract suspend fun purgeMarkedOrders(accountId: String)
+
     @Query("DELETE FROM account WHERE id = :id")
     protected abstract suspend fun deleteRow(id: String)
 
-    /** Borrado físico de la cuenta: antes purga los apuntes y transferencias ya marcados, que su clave foránea bloquearía. */
+    /** Borrado físico de la cuenta: antes purga los apuntes, transferencias y órdenes ya marcados, que su clave foránea bloquearía. */
     @Transaction
     open suspend fun deleteById(id: String) {
         purgeMarkedTransactions(id)
         purgeMarkedTransfers(id)
+        purgeMarkedOrders(id)
         deleteRow(id)
     }
 }
@@ -122,6 +126,9 @@ interface CategoryDao {
 
 @Dao
 abstract class TransactionDao {
+    @Query("SELECT id FROM txn WHERE id IN (:ids) AND deletedAt IS NULL")
+    abstract suspend fun liveIds(ids: List<String>): List<String>
+
     /** Solo los vivos; la copia de seguridad usa [getAllIncludingDeleted]. */
     @Query("SELECT * FROM txn WHERE deletedAt IS NULL ORDER BY id")
     abstract suspend fun getAllLive(): List<TransactionEntity>
@@ -213,6 +220,9 @@ abstract class TransactionDao {
 
 @Dao
 interface TransferDao {
+    @Query("SELECT id FROM transfer WHERE id IN (:ids) AND deletedAt IS NULL")
+    suspend fun liveIds(ids: List<String>): List<String>
+
     /** Solo las vivas; la copia de seguridad usa [getAllIncludingDeleted]. */
     @Query("SELECT * FROM transfer WHERE deletedAt IS NULL ORDER BY id")
     suspend fun getAllLive(): List<TransferEntity>
@@ -559,36 +569,36 @@ interface RecurringRuleDao {
     @Insert
     suspend fun insertAllForRestore(entities: List<RecurringRuleEntity>)
 
-    @Query("SELECT * FROM recurring_rule ORDER BY archived, startEpochDay, createdAt")
+    @Query("SELECT * FROM recurring_rule ORDER BY id")
+    fun observeAllIncludingDeleted(): Flow<List<RecurringRuleEntity>>
+
+    @Query("SELECT * FROM recurring_rule WHERE deletedAt IS NULL ORDER BY archived, startEpochDay, createdAt")
     fun observeAll(): Flow<List<RecurringRuleEntity>>
 
     @Query("SELECT * FROM recurring_rule WHERE id = :id")
+    suspend fun getByIdIncludingDeleted(id: String): RecurringRuleEntity?
+
+    @Query("SELECT * FROM recurring_rule WHERE id = :id AND deletedAt IS NULL")
     suspend fun getById(id: String): RecurringRuleEntity?
 
-    @Query("SELECT * FROM recurring_rule WHERE archived = 0 ORDER BY createdAt")
+    @Query("SELECT * FROM recurring_rule WHERE deletedAt IS NULL AND archived = 0 ORDER BY createdAt")
     suspend fun getActive(): List<RecurringRuleEntity>
 
     @Upsert
     suspend fun upsert(entity: RecurringRuleEntity)
 
-    @Query("UPDATE recurring_rule SET archived = :archived, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun setArchived(id: String, archived: Boolean, updatedAt: Long)
-
-    @Query("UPDATE recurring_rule SET archived = 1, updatedAt = :updatedAt WHERE productId IS NOT NULL AND archived = 0")
+    @Query("UPDATE recurring_rule SET archived = 1, updatedAt = :updatedAt WHERE productId IS NOT NULL AND archived = 0 AND deletedAt IS NULL")
     suspend fun archiveInvestments(updatedAt: Long)
 
-    @Query("UPDATE recurring_rule SET lastGeneratedEpochDay = :epochDay, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun setLastGenerated(id: String, epochDay: Long, updatedAt: Long)
+    @Query("UPDATE recurring_rule SET lastGeneratedEpochDay = :epochDay WHERE id = :id AND deletedAt IS NULL")
+    suspend fun setLastGenerated(id: String, epochDay: Long)
 
-    @Query("DELETE FROM recurring_rule WHERE id = :id")
-    suspend fun delete(id: String)
-
-    @Query("SELECT COUNT(*) FROM recurring_rule WHERE accountId = :accountId OR destinationAccountId = :accountId")
+    @Query("SELECT COUNT(*) FROM recurring_rule WHERE (accountId = :accountId OR destinationAccountId = :accountId) AND deletedAt IS NULL")
     suspend fun countForAccount(accountId: String): Int
 
-    @Query("SELECT COUNT(*) FROM recurring_rule WHERE categoryId IN (:categoryIds)")
+    @Query("SELECT COUNT(*) FROM recurring_rule WHERE deletedAt IS NULL AND categoryId IN (:categoryIds)")
     suspend fun countForCategories(categoryIds: List<String>): Int
 
-    @Query("UPDATE recurring_rule SET categoryId = :targetId, updatedAt = :updatedAt WHERE categoryId IN (:categoryIds)")
+    @Query("UPDATE recurring_rule SET categoryId = :targetId, updatedAt = :updatedAt WHERE deletedAt IS NULL AND categoryId IN (:categoryIds)")
     suspend fun moveCategories(categoryIds: List<String>, targetId: String?, updatedAt: Long)
 }

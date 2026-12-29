@@ -313,7 +313,7 @@ class SyncRepository(
         val config = settings.settings.first()
         principalProfile(profiles)?.let { if (it.id != config.syncProfileId) settings.setSyncProfile(it.id) }
         settings.settings.first().syncProfileId?.let { dropStaleAccountRows(it) }
-        // La puerta se comprueba solo aquí: apagada, ni se envían ni se reciben las cinco tablas.
+        // La puerta se comprueba solo aquí: apagada, ni se envían ni se reciben las tablas del libro.
         val ledgerEnabled = settings.settings.first().syncLedgerEnabled
         if (ledgerEnabled) ledgerSync.beginRun()
         try {

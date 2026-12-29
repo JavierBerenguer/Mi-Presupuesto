@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
+import com.mipatrimonio.app.data.sync.LedgerIds
+import com.mipatrimonio.app.data.sync.LedgerTable
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.BudgetCalculator
 import com.mipatrimonio.app.domain.calc.AccountBalance
@@ -197,5 +199,71 @@ class RecurringRepositoryTest {
         val all = db.transactionDao().getAllIncludingDeleted()
         assertEquals(4, all.size)
         assertEquals(3, all.count { it.deletedAt != null })
+    }
+
+    @Test
+    fun `los uuid de otro movil se respetan se marcan y se reviven sin duplicar`() = runBlocking<Unit> {
+        val today = LocalDate.of(2026, 1, 2)
+        val expense = rule().copy(startDate = today, endDate = today)
+        val transfer = rule("t", RecurringKind.TRANSFERENCIA).copy(startDate = today, endDate = today)
+        recurring.saveRule(expense)
+        recurring.saveRule(transfer)
+        val dao = db.recurringRuleDao()
+        val initial = dao.getActive()
+        recurring.generatePending(today)
+
+        val txns = db.transactionDao()
+        val transfers = db.transferDao()
+        val txn = txns.getAllIncludingDeleted().single()
+        val tr = transfers.getAllIncludingDeleted().single()
+        val txnId = LedgerIds.remote(LedgerTable.APUNTES, txn.id)
+        val trId = LedgerIds.remote(LedgerTable.TRANSFERENCIAS, tr.id)
+        txns.deleteAllForRestore()
+        transfers.deleteAllForRestore()
+        txns.upsert(txn.copy(id = txnId))
+        transfers.upsert(tr.copy(id = trId))
+        initial.forEach { dao.upsert(it) }
+
+        assertEquals(0, recurring.generateAfterSync().movementsCreated)
+        initial.forEach { assertEquals(it.updatedAt, dao.getById(it.id)?.updatedAt) }
+        recurring.setArchived("r", true)
+        recurring.saveRule(transfer.copy(amountMinor = 250))
+        assertTrue(txns.getAllIncludingDeleted().single().deletedAt != null)
+        assertTrue(transfers.getAllIncludingDeleted().single().deletedAt != null)
+        recurring.setArchived("r", false)
+        assertEquals(today.minusDays(1), recurring.getRule("r")?.lastGeneratedDate)
+        assertEquals(2, recurring.generateAfterSync().movementsCreated)
+        assertEquals(0, recurring.generateAfterSync().movementsCreated)
+        assertEquals(txnId, txns.getAllIncludingDeleted().single().id)
+        assertEquals(trId, transfers.getAllIncludingDeleted().single().id)
+        assertEquals(250L, ledger.transfers.first().single().fromAmountMinor)
+    }
+
+    @Test
+    fun `una orden sin marca conserva el inicio al editar archivar y reactivar`() = runBlocking<Unit> {
+        recurring.saveRule(rule())
+        recurring.saveRule(rule().copy(amountMinor = 150))
+        recurring.setArchived("r", true)
+        recurring.setArchived("r", false)
+        assertEquals(null, recurring.getRule("r")?.lastGeneratedDate)
+        assertEquals(2, recurring.generateAfterSync().movementsCreated)
+        recurring.deleteRule("r")
+        assertEquals(listOf("r"), recurring.deletedRuleIds())
+        val deleted = requireNotNull(db.recurringRuleDao().getByIdIncludingDeleted("r"))
+        assertEquals(deleted.updatedAt, deleted.deletedAt)
+        recurring.saveRule(rule())
+        assertTrue(recurring.deletedRuleIds().isEmpty())
+        assertTrue(requireNotNull(recurring.getRule("r")).updatedAt > deleted.updatedAt)
+    }
+
+    @Test
+    fun `destino archivado aplaza la transferencia sin avanzar la marca`() = runBlocking<Unit> {
+        recurring.saveRule(rule(kind = RecurringKind.TRANSFERENCIA))
+        val destination = ledger.accounts.first().single { it.id == "b" }
+        ledger.saveAccount(destination.copy(archived = true))
+        assertEquals(0, recurring.generateAfterSync().movementsCreated)
+        assertEquals(null, recurring.getRule("r")?.lastGeneratedDate)
+        ledger.saveAccount(destination)
+        assertEquals(2, recurring.generateAfterSync().movementsCreated)
     }
 }

@@ -8,6 +8,7 @@ import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.BudgetCategoryEntity
 import com.mipatrimonio.app.data.db.BudgetEntity
 import com.mipatrimonio.app.data.db.CategoryEntity
+import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
@@ -37,6 +38,36 @@ class BackupBorradosTest {
     }
 
     @After fun tearDown() = db.close()
+
+    @Test fun ordenMarcadaEnCopiaNuevaYOrdenVivaEnCopiaAntigua() = runTest {
+        db.accountDao().upsert(AccountEntity("a", "Cuenta", "CORRIENTE", "EUR", 0, false, 1, 1))
+        db.categoryDao().upsertAll(listOf(CategoryEntity("c", "Casa", "GASTO", null, 1, false, 0, deletedAt = 3)))
+        val order = RecurringRuleEntity(
+            "r", "GASTO", 123, "EUR", "a", null, "c", "", "", 1, 1, "MES",
+            null, "NO", null, 32, false, 1, 2, deletedAt = 2,
+        )
+        val dao = db.recurringRuleDao()
+        dao.upsert(order)
+        assertEquals(0, dao.countForCategories(listOf("c")))
+        dao.moveCategories(listOf("c"), null, 4)
+        val repository = BackupRepository(db, settingsRule.repository, "test")
+        val data = repository.export()
+        assertEquals(1, data.counts()["recurring_rule"])
+        assertEquals(0, data.visibleCounts()["recurring_rule"])
+        val json = BackupJson()
+        val bytes = json.encode(data)
+        dao.deleteAllForRestore()
+        repository.restore(json.decode(bytes))
+        assertEquals(order, dao.getAllForBackup().single())
+        assertNull(dao.getById("r"))
+
+        val old = JSONObject(bytes.toString(Charsets.UTF_8))
+        val tables = old.getJSONObject("tables")
+        tables.getJSONArray("recurring_rule").getJSONObject(0).remove("deletedAt")
+        tables.getJSONArray("category").getJSONObject(0).remove("deletedAt")
+        repository.restore(json.decode(old.toString().toByteArray()))
+        assertEquals(order.copy(deletedAt = null), dao.getActive().single())
+    }
 
     @Test fun `una copia exportada y restaurada conserva el orden guardado`() = runTest {
         db.categoryDao().upsertAll(listOf(

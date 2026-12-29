@@ -27,6 +27,27 @@ class CloudCipherTest {
     private val key = vectors.bytes("clave")
     private val codec = CloudCipher(key)
 
+    @Test fun ordenesSoloCifranLasColumnasReservadasYRespetanOmisiones() {
+        val table = "ordenes_permanentes"
+        val fields = setOf(
+            "tipo", "importe", "moneda", "descripcion", "comercio", "unidades", "comision", "retencion",
+            "fecha_inicio", "periodo_cantidad", "periodo_unidad", "fecha_fin", "recordatorio", "recordatorio_dias",
+            "generada_hasta",
+        )
+        assertEquals(fields, CloudCipher.columns.getValue(table))
+        val row = JSONObject().put("id", "11111111-1111-1111-1111-111111111111").put("archivada", true)
+        val clear = codec.decrypt(table, row, true)
+        assertTrue(clear.getBoolean("archivada"))
+        for (field in fields) {
+            val expected = when (field) {
+                "descripcion", "comercio" -> ""
+                "recordatorio" -> "NO"
+                else -> JSONObject.NULL
+            }
+            assertEquals(field, expected, clear.get(field))
+        }
+    }
+
     @Test fun valoresCompartidosEnAmbosSentidos() {
         eachVector("valores") { vector ->
             val table = vector.getString("tabla")

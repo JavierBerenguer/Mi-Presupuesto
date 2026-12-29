@@ -230,7 +230,10 @@ class AppContainer(context: Context) {
                 if (!local && lastSuccess == null) return@collect
                 try {
                     notifications.reprocessPending()
-                    recurring.resumeInvestments()
+                    if (local) recurring.resumeInvestments() else {
+                        recurring.generateAfterSync()
+                        recurringReminderScheduler.scheduleAll()
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -270,6 +273,7 @@ class AppContainer(context: Context) {
         }
         scope.launch {
             combine(ledger.accounts, ledger.transactions, ledger.transfers, ledger.categories, ledger.budgets) { _, _, _, _, _ -> Unit }
+                .combine(database.recurringRuleDao().observeAllIncludingDeleted().distinctUntilChanged()) { _, _ -> Unit }
                 .drop(1).debounce(30_000).collect { SyncScheduler.enqueueAccountPublish(context.applicationContext) }
         }
     }

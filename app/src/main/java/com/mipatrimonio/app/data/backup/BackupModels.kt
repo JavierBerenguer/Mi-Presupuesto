@@ -92,6 +92,7 @@ data class BackupData(
         put("category", categories.count { it.deletedAt == null })
         put("txn", transactions.count { it.deletedAt == null })
         put("transfer", transfers.count { it.deletedAt == null })
+        put("recurring_rule", recurringRules.count { it.deletedAt == null })
         put("budget", budgets.count { it.deletedAt == null })
         put("budget_category", budgetCategories.count { it.deletedAt == null })
         if (hasInvestments) {

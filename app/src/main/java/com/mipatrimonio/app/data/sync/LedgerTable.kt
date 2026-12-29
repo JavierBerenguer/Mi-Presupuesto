@@ -8,7 +8,8 @@ internal enum class LedgerTable(val remote: String) {
     PRESUPUESTOS(LedgerNames.PRESUPUESTOS),
     REGLAS(LedgerNames.REGLAS),
     APUNTES(LedgerNames.APUNTES),
-    TRANSFERENCIAS(LedgerNames.TRANSFERENCIAS);
+    TRANSFERENCIAS(LedgerNames.TRANSFERENCIAS),
+    ORDENES(LedgerNames.ORDENES);
 
     val markPrefix: String get() = "${LedgerNames.MARK}$remote:"
     val waitPrefix: String get() = "${LedgerNames.WAIT}$remote:"

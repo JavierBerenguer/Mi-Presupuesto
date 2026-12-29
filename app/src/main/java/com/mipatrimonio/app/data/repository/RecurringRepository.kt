@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.repository
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.data.db.insertOrRevive
@@ -10,6 +11,8 @@ import com.mipatrimonio.app.data.db.toEntity
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.InvestmentMovementType
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import com.mipatrimonio.app.data.sync.LedgerIds
+import com.mipatrimonio.app.data.sync.LedgerTable
 import com.mipatrimonio.app.domain.calc.RecurringGenerator
 import com.mipatrimonio.app.domain.model.RecurringKind
 import com.mipatrimonio.app.domain.model.RecurringRule
@@ -81,65 +84,75 @@ class RecurringRepository(
                 "Las órdenes permanentes entre cuentas requieren la misma divisa"
             }
         }
-        val existing = ruleDao.getById(rule.id)?.toDomain()
-        val generationMark = when {
-            existing == null -> rule.lastGeneratedDate
-            existing.kind.isInvestment() -> existing.lastGeneratedDate
-            else -> {
-                deleteGeneratedFrom(rule.id, today())
-                today().minusDays(1)
-            }
-        }
-        ruleDao.upsert(
-            rule.copy(
-                createdAt = existing?.createdAt ?: rule.createdAt,
-                lastGeneratedDate = generationMark,
-                updatedAt = clock(),
-            ).toEntity(),
-        )
+        val existing = ruleDao.getByIdIncludingDeleted(rule.id)
+        val edited = rule.copy(createdAt = existing?.createdAt ?: rule.createdAt, updatedAt = clock()).toEntity()
+        saveEdit(existing, edited)
     }
 
     suspend fun setArchived(id: String, archived: Boolean) = db.withTransaction {
-        val rule = ruleDao.getById(id)?.toDomain()
-        if (archived && rule?.kind?.isInvestment() != true) {
-            deleteGeneratedFrom(id, today())
-            ruleDao.setLastGenerated(id, today().minusDays(1).toEpochDay(), clock())
-        }
-        ruleDao.setArchived(id, archived, clock())
+        val existing = ruleDao.getById(id) ?: return@withTransaction
+        if (existing.archived != archived) saveEdit(existing, existing.copy(archived = archived, updatedAt = clock()))
     }
 
     suspend fun deleteRule(id: String) = db.withTransaction {
-        val rule = ruleDao.getById(id)?.toDomain()
-        if (rule?.kind?.isInvestment() != true) deleteGeneratedFrom(id, today())
-        ruleDao.delete(id)
+        val existing = ruleDao.getById(id) ?: return@withTransaction
+        val now = clock()
+        saveEdit(existing, existing.copy(deletedAt = now, updatedAt = now))
     }
 
-    suspend fun generatePending(limitInclusive: LocalDate): GenerationResult = generationMutex.withLock {
+    private suspend fun saveEdit(existing: RecurringRuleEntity?, edited: RecurringRuleEntity) {
+        val date = today()
+        ruleDao.upsert(
+            if (existing == null) edited
+            else db.applyRecurringEdit(existing, edited, date, date, edited.updatedAt),
+        )
+    }
+
+    internal suspend fun deletedRuleIds(): List<String> =
+        ruleDao.getAllForBackup().filter { it.deletedAt != null }.map { it.id }
+
+    suspend fun generatePending(limitInclusive: LocalDate): GenerationResult =
+        generatePending(limitInclusive, resume = false)
+
+    internal suspend fun generateAfterSync(): GenerationResult =
+        generatePending(generationLimit(today()), resume = true)
+
+    internal suspend fun resumeInvestments(): GenerationResult =
+        generatePending(today(), resume = true, investmentsOnly = true)
+
+    private suspend fun generatePending(
+        limitInclusive: LocalDate,
+        resume: Boolean,
+        investmentsOnly: Boolean = false,
+    ) = generationMutex.withLock {
         var created = 0
         var processed = 0
         ruleDao.getActive().forEach { row ->
-            val rule = row.toDomain()
-            if (rule.kind.isInvestment()) {
-                created += generateInvestment(rule, minOf(limitInclusive, today()))
+            val count = when {
+                // Cada operación abre su propia transacción: dentro de otra, su fallo desharía también lo demás.
+                RecurringKind.valueOf(row.kind).isInvestment() ->
+                    activeRule(row.id)?.let { generateInvestment(it, minOf(limitInclusive, today()), resume) }
+                investmentsOnly -> null
+                else -> db.withTransaction { activeRule(row.id)?.let { generateLocal(it, limitInclusive) } }
+            }
+            if (count != null) {
+                created += count
                 processed++
-            } else {
-                val local = generateLocal(rule, limitInclusive)
-                if (local != null) {
-                    created += local
-                    processed++
-                }
             }
         }
         GenerationResult(created, processed)
     }
 
-    private suspend fun generateLocal(rule: RecurringRule, limitInclusive: LocalDate): Int? = db.withTransaction {
+    /** Releída justo antes de generar: puede haber cambiado desde que se leyó la lista. */
+    private suspend fun activeRule(id: String) = ruleDao.getById(id)?.toDomain()?.takeUnless { it.archived }
+
+    private suspend fun generateLocal(rule: RecurringRule, limitInclusive: LocalDate): Int? {
         val source = db.accountDao().getById(rule.accountId)
         val destination = rule.destinationAccountId?.let { db.accountDao().getById(it) }
         val validAccounts = source != null && !source.archived && source.currency == rule.currency &&
             (rule.kind != RecurringKind.TRANSFERENCIA ||
                 (destination != null && !destination.archived && destination.currency == rule.currency))
-        if (!validAccounts) return@withTransaction null
+        if (!validAccounts) return null
         var created = 0
         val dates = RecurringGenerator.pendingDates(rule, limitInclusive)
         dates.forEach { date ->
@@ -152,7 +165,14 @@ class RecurringRepository(
                         rule.accountId, rule.categoryId, rule.description, rule.merchant, "",
                         TransactionSource.RECURRENTE.name, now, now,
                     )
-                    db.transactionDao().insertOrRevive(entity)
+                    val dao = db.transactionDao()
+                    val remote = LedgerIds.remote(LedgerTable.APUNTES, generatedId)
+                    val received = dao.getByIdIncludingDeleted(remote)
+                    when {
+                        received == null -> dao.insertOrRevive(entity)
+                        received.deletedAt == null || dao.getById(generatedId) != null -> false
+                        else -> dao.insertOrRevive(entity.copy(id = remote))
+                    }
                 }
                 RecurringKind.TRANSFERENCIA -> {
                     val entity = TransferEntity(
@@ -160,25 +180,24 @@ class RecurringRepository(
                         rule.amountMinor, rule.amountMinor, date.toEpochDay(), rule.description,
                         now, now, rule.categoryId,
                     )
-                    db.transferDao().insertOrRevive(entity)
+                    val dao = db.transferDao()
+                    val remote = LedgerIds.remote(LedgerTable.TRANSFERENCIAS, generatedId)
+                    val received = dao.getByIdIncludingDeleted(remote)
+                    when {
+                        received == null -> dao.insertOrRevive(entity)
+                        received.deletedAt == null || dao.getById(generatedId) != null -> false
+                        else -> dao.insertOrRevive(entity.copy(id = remote))
+                    }
                 }
                 else -> error("Tipo recurrente de inversión en generación local")
             }
             if (inserted) created++
         }
-        dates.lastOrNull()?.let { ruleDao.setLastGenerated(rule.id, it.toEpochDay(), clock()) }
-        created
+        dates.lastOrNull()?.let { ruleDao.setLastGenerated(rule.id, it.toEpochDay()) }
+        return created
     }
 
-    internal suspend fun resumeInvestments() = generationMutex.withLock {
-        val date = today()
-        ruleDao.getActive().forEach { row ->
-            val rule = row.toDomain()
-            if (rule.kind.isInvestment()) generateInvestment(rule, date, resume = true)
-        }
-    }
-
-    private suspend fun generateInvestment(rule: RecurringRule, limitInclusive: LocalDate, resume: Boolean = false): Int {
+    private suspend fun generateInvestment(rule: RecurringRule, limitInclusive: LocalDate, resume: Boolean): Int {
         val product = rule.productId?.let { db.syncDao().producto(it) }
         if (resume && product == null) return 0
         if (product?.perfilId == LOCAL_PROFILE && !localOnly()) return 0
@@ -194,13 +213,11 @@ class RecurringRepository(
                         rule.description.takeIf(String::isNotBlank),
                     )
                 }.exceptionOrNull()
-                ruleDao.setLastGenerated(rule.id, date.toEpochDay(), clock())
                 if (failure == null) created++ else notifyInvestmentFailure(
                     rule, date, failure.message ?: "Error desconocido",
                 )
-            } else {
-                ruleDao.setLastGenerated(rule.id, date.toEpochDay(), clock())
             }
+            ruleDao.setLastGenerated(rule.id, date.toEpochDay())
         }
         return created
     }
@@ -243,13 +260,6 @@ class RecurringRepository(
         }
     }
 
-    private suspend fun deleteGeneratedFrom(ruleId: String, date: LocalDate) {
-        val idPrefix = "recurrente:$ruleId:%"
-        val timestamp = clock()
-        db.transactionDao().markRecurringFutureDeleted(idPrefix, date.toEpochDay(), timestamp)
-        db.transferDao().markRecurringFutureDeleted(idPrefix, date.toEpochDay(), timestamp)
-    }
-
     companion object {
         const val GENERATION_HORIZON_DAYS = 31L
 
@@ -272,3 +282,33 @@ private fun RecurringKind.toInvestmentType(): InvestmentMovementType = when (thi
 }
 
 private fun RecurringKind.toWireName(): String = toInvestmentType().wireName
+
+internal suspend fun AppDatabase.applyRecurringEdit(
+    previous: RecurringRuleEntity,
+    edited: RecurringRuleEntity,
+    from: LocalDate,
+    today: LocalDate,
+    now: Long,
+): RecurringRuleEntity {
+    val mark = previous.lastGeneratedEpochDay
+    val reactivated = previous.archived && !edited.archived && edited.deletedAt == null
+    if (reactivated || RecurringKind.valueOf(previous.kind).isInvestment()) {
+        return edited.copy(lastGeneratedEpochDay = mark)
+    }
+
+    val prefix = "recurrente:${previous.id}:%"
+    transactionDao().markRecurringFutureDeleted(prefix, from.toEpochDay(), now)
+    transferDao().markRecurringFutureDeleted(prefix, from.toEpochDay(), now)
+
+    // En otro móvil solo queda el UUID del apunte, sin el prefijo de la orden.
+    val horizon = RecurringRepository.generationLimit(today).toEpochDay()
+    val days = from.toEpochDay()..maxOf(mark ?: horizon, horizon)
+    days.asSequence().chunked(500).forEach { batch ->
+        val ids = batch.map { RecurringRepository.generatedId(previous.id, LocalDate.ofEpochDay(it)) }
+        transactionDao().liveIds(ids.map { LedgerIds.remote(LedgerTable.APUNTES, it) })
+            .forEach { transactionDao().markDeleted(it, now) }
+        transferDao().liveIds(ids.map { LedgerIds.remote(LedgerTable.TRANSFERENCIAS, it) })
+            .forEach { transferDao().markDeleted(it, now) }
+    }
+    return edited.copy(lastGeneratedEpochDay = mark?.let { from.minusDays(1).toEpochDay() })
+}

@@ -105,6 +105,7 @@ class RecurringReminderScheduler(
     }
 
     suspend fun scheduleAll() {
+        repository.deletedRuleIds().forEach(::cancel)
         repository.rules.first().forEach { schedule(it) }
     }
 

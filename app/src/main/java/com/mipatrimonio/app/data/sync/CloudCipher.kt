@@ -97,6 +97,11 @@ internal class CloudCipher(val key: ByteArray) {
             "saldos_cuenta" to setOf("saldo"),
             "apuntes" to setOf("tipo", "importe", "moneda", "fecha", "descripcion", "comercio", "notas", "origen"),
             "transferencias" to setOf("importe_origen", "importe_destino", "fecha", "descripcion"),
+            "ordenes_permanentes" to setOf(
+                "tipo", "importe", "moneda", "descripcion", "comercio", "unidades", "comision", "retencion",
+                "fecha_inicio", "periodo_cantidad", "periodo_unidad", "fecha_fin", "recordatorio",
+                "recordatorio_dias", "generada_hasta",
+            ),
             "categorias" to setOf("nombre", "color_argb", "icono", "tipo_inversion"),
             "presupuestos" to setOf(
                 "nombre", "periodo", "limite", "moneda", "fecha_inicio", "fecha_fin", "umbral_alerta_porcentaje",
@@ -123,7 +128,8 @@ internal class CloudCipher(val key: ByteArray) {
             "productos.extra", "movimientos.extra" -> JSONObject()
             "movimientos.origen" -> "escritorio"
             "apuntes.descripcion", "apuntes.comercio", "apuntes.notas", "transferencias.descripcion",
-            "presupuestos.nombre" -> ""
+            "presupuestos.nombre", "ordenes_permanentes.descripcion", "ordenes_permanentes.comercio" -> ""
+            "ordenes_permanentes.recordatorio" -> "NO"
             "presupuestos.umbral_alerta_porcentaje" -> 90
             else -> JSONObject.NULL
         }

@@ -4,6 +4,7 @@ import com.mipatrimonio.app.data.db.BudgetCategoryEntity
 import com.mipatrimonio.app.data.db.BudgetEntity
 import com.mipatrimonio.app.data.db.CategoryEntity
 import com.mipatrimonio.app.data.db.LedgerNames
+import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -20,7 +21,7 @@ import java.util.UUID
  * (para la web, T-140): un id local que ya es un UUID canónico (8-4-4-4-12 hexadecimal) viaja tal cual, en minúsculas;
  * cualquier otro es `UUID.nameUUIDFromBytes("mipatrimonio:<tabla>:<id local>".getBytes(UTF-8))`, es decir MD5 versión 3
  * de Java **sin espacio de nombres** (no `uuid3` de Python, que antepone uno). `<tabla>` es `apuntes`,
- * `transferencias`, `categorias` o `presupuestos`.
+ * `transferencias`, `categorias`, `presupuestos` u `ordenes_permanentes`.
  * Id de `presupuesto_categorias`: la misma función sobre
  * `"mipatrimonio:presupuesto_categorias:<uuid del presupuesto>:<uuid de la categoría>"`.
  * Las cuentas siguen con `SyncRepository.accountIdToRemoteId`.
@@ -93,6 +94,27 @@ internal object LedgerMapper {
             .put("created_at", iso(e.createdAt)),
     )
 
+    fun order(e: RecurringRuleEntity, env: LedgerEnv) = LedgerRow(
+        e.id,
+        JSONObject().base(env, env.id(LedgerTable.ORDENES, e.id), e.deletedAt, editedAt(e))
+            .put("tipo", e.kind).put("importe", MoneyMath.toDecimal(e.amountMinor, e.currency)).put("moneda", e.currency)
+            .put("cuenta_id", LedgerIds.account(e.accountId))
+            .put("cuenta_destino_id", e.destinationAccountId?.let(LedgerIds::account) ?: JSONObject.NULL)
+            .put("categoria_id", e.categoryId?.let { env.id(LedgerTable.CATEGORIAS, it) } ?: JSONObject.NULL)
+            .put("producto_id", e.productId ?: JSONObject.NULL)
+            .put("descripcion", e.description).put("comercio", e.merchant)
+            .put("unidades", e.units?.toBigDecimal() ?: JSONObject.NULL)
+            .put("comision", e.commissionMinor?.let { MoneyMath.toDecimal(it, e.currency) } ?: JSONObject.NULL)
+            .put("retencion", e.withholdingMinor?.let { MoneyMath.toDecimal(it, e.currency) } ?: JSONObject.NULL)
+            .put("fecha_inicio", LocalDate.ofEpochDay(e.startEpochDay).toString())
+            .put("fecha_fin", e.endEpochDay?.let { LocalDate.ofEpochDay(it).toString() } ?: JSONObject.NULL)
+            .put("periodo_cantidad", e.periodQuantity).put("periodo_unidad", e.periodUnit)
+            .put("recordatorio", e.reminder).put("recordatorio_dias", e.reminderCustomDays ?: JSONObject.NULL)
+            .put("archivada", e.archived)
+            .put("generada_hasta", e.lastGeneratedEpochDay?.let { LocalDate.ofEpochDay(it).toString() } ?: JSONObject.NULL)
+            .put("created_at", iso(e.createdAt)),
+    )
+
     fun category(e: CategoryEntity, env: LedgerEnv) = LedgerRow(
         e.id,
         JSONObject().base(env, env.id(LedgerTable.CATEGORIAS, e.id), e.deletedAt, editedAt(e))
@@ -131,6 +153,7 @@ internal object LedgerMapper {
      * Hora efectiva de edición de cada fila local, la misma para enviar y para decidir conflictos. Las anteriores a
      * T-138 (hora 0) usan la de creación si existe; las sembradas (hora 0, sin creación) valen el origen de los tiempos.
      */
+    fun editedAt(e: RecurringRuleEntity) = effective(e.updatedAt, e.createdAt)
     fun editedAt(e: TransactionEntity) = effective(e.updatedAt, e.createdAt)
     fun editedAt(e: TransferEntity) = effective(e.updatedAt, e.createdAt)
     fun editedAt(e: CategoryEntity) = effective(e.updatedAt, 0)

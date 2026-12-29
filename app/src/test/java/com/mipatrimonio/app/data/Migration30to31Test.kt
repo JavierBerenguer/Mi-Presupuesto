@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.db.SyncSerieEntity
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_30_31
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_31_32
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_32_33
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_33_34
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -25,7 +26,7 @@ class Migration30to31Test {
             it.execSQL("INSERT INTO sync_producto(id,perfilId,nombre,tipo,moneda,updatedAt) VALUES ('f','local','Fondo','fondo','EUR','a')")
         }
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34).allowMainThreadQueries().build()
         try {
             val dao = db.syncDao()
             assertNull(dao.observeAjustes("local").first())

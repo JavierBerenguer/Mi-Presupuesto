@@ -14,4 +14,5 @@ object LedgerNames {
     const val REGLAS = "presupuesto_categorias"
     const val APUNTES = "apuntes"
     const val TRANSFERENCIAS = "transferencias"
+    const val ORDENES = "ordenes_permanentes"
 }

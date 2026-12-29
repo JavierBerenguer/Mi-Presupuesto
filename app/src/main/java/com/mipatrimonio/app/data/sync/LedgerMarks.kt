@@ -36,10 +36,10 @@ internal class LedgerMarks(private val dao: SyncDao) {
 
     suspend fun clearWaiting(table: LedgerTable, remoteId: String) = dao.deleteCursor(table.waitPrefix + remoteId)
 
-    /** Filas en espera de las cinco tablas. */
+    /** Filas en espera de las tablas del libro. */
     suspend fun countWaiting(): Int = LedgerTable.entries.sumOf { loadWaiting(it).size }
 
-    /** Todos los problemas persistidos (de las cinco tablas), para contarlos al empezar una vuelta. */
+    /** Todos los problemas persistidos (de las tablas del libro), para contarlos al empezar una vuelta. */
     suspend fun allProblems(): List<String> = LedgerTable.entries.flatMap { loadProblems(it).values }
 
     /** Motivo del rechazo si la marca corresponde a este contenido de la fila. */
