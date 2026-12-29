@@ -15,6 +15,7 @@
     <string name="inv_counts">Operaciones nuevas: %1$d\nRepetidas: %2$d\nValores: %3$d\nProductos nuevos: %4$d\nOperaciones sustituidas: %5$d\nCompras a las que se añaden las unidades: %6$d</string>
     <string name="inv_confirm">Confirmar importación</string>
     <string name="inv_success">Importación guardada</string>
+    <string name="inv_unsent">Falta por enviar una parte a tu cuenta. Se enviará sola cuando haya conexión.</string>
     <string name="inv_restart">Revisar otros datos</string>
     <string name="inv_dirty">Actualiza la vista previa antes de confirmar.</string>
     <string name="inv_refresh">Actualizar vista previa</string>

@@ -30,6 +30,7 @@ import com.mipatrimonio.app.data.sync.SupabaseHttpTransport
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.SyncScheduler
+import com.mipatrimonio.app.data.sync.receiveForImport
 import com.mipatrimonio.app.data.importer.NeverlessDocumentReader
 import com.mipatrimonio.app.data.importer.NeverlessRepository
 import com.mipatrimonio.app.data.sync.CloudBackupRepository
@@ -113,7 +114,7 @@ class AppContainer(context: Context) {
         cloudProfile = { settings.settings.first().syncProfileId })
     val neverless = NeverlessRepository(database, settings, sync)
     internal val investmentImport get() = LocalImport(
-        database, sync.portfolioEditor,
+        database, sync.portfolioEditor, sync::receiveForImport,
         market = { LocalImportMarket(database.syncDao(), productSearch, priceProviders, marketHttp) },
     )
     val cloudBackup = CloudBackupRepository(

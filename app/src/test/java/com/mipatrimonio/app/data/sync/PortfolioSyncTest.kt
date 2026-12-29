@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 internal abstract class PortfolioSyncTest {
     @get:Rule val settings = SettingsStoreRule()
     @get:Rule val otherSettings = SettingsStoreRule()
-    protected val server = FakeSupabase().apply { checkPortfolioKeys = true }
+    protected var server = FakeSupabase().apply { checkPortfolioKeys = true }
     protected val cipher = CloudCipher(ByteArray(32) { it.toByte() })
     protected val day = LocalDate.of(2026, 1, 2)
     protected val fund = LocalProduct("Fondo privado", "fondo")

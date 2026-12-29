@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.data.sync.importUnsent
 import com.mipatrimonio.app.data.importer.investments.Registro
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.ui.common.DateField
@@ -41,8 +42,9 @@ import java.time.LocalDate
 @Composable
 internal fun InvestmentImportScreen(myInvestor: Boolean) {
     val app = LocalContext.current.applicationContext
-    val model = appViewModel { InvestmentImportModel(app, it.investmentImport, myInvestor) }
+    val model = appViewModel { InvestmentImportModel(app, it.investmentImport, myInvestor, it.sync.importUnsent) }
     val state by model.uiState.collectAsStateWithLifecycle()
+    val unsent by model.unsent.collectAsStateWithLifecycle(initialValue = false)
     val many = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         if (it.isNotEmpty()) model.open(it)
     }
@@ -53,7 +55,7 @@ internal fun InvestmentImportScreen(myInvestor: Boolean) {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )) { it?.let(model::saveTemplate) }
     InvestmentImportContent(
-        state, myInvestor, importHideAmounts(),
+        state, myInvestor, importHideAmounts(), unsent = unsent,
         onOpen = { if (myInvestor) many.launch(arrayOf("*/*")) else single.launch(arrayOf("*/*")) },
         onSave = { save.launch("plantilla_inversiones.xlsx") },
         onText = model::text, onReview = model::review, onConfirm = model::confirm,
@@ -68,6 +70,7 @@ internal fun InvestmentImportContent(
     state: InvestmentReview,
     myInvestor: Boolean,
     hide: Boolean,
+    unsent: Boolean,
     onOpen: () -> Unit,
     onSave: () -> Unit,
     onText: (String) -> Unit,
@@ -109,6 +112,7 @@ internal fun InvestmentImportContent(
                 else Text(stringResource(R.string.inv_counts, report["añadidos"] ?: 0, report["repetidos"] ?: 0,
                     report["saldos"] ?: 0, report.rows("productosNuevos").size, report["sustituidos"] ?: 0,
                     report["completados"] ?: 0))
+                if (state.saved && unsent) Notice(stringResource(R.string.inv_unsent))
                 TextButton(onReset, actionWidth) { Text(stringResource(R.string.inv_restart)) }
             }
         }

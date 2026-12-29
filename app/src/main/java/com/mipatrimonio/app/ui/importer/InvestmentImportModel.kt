@@ -10,9 +10,13 @@ import com.mipatrimonio.app.data.importer.investments.LocalImport
 import com.mipatrimonio.app.data.importer.investments.MAX_IMPORT_BYTES
 import com.mipatrimonio.app.data.importer.investments.Registro
 import com.mipatrimonio.app.data.importer.readLimited
+import com.mipatrimonio.app.data.sync.CloudAccessException
+import com.mipatrimonio.app.data.sync.SyncConnectionException
+import com.mipatrimonio.app.data.sync.SyncSessionExpiredException
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -56,6 +60,8 @@ internal class InvestmentImportModel(
     private val app: Context,
     private val repo: LocalImport,
     private val myInvestor: Boolean,
+    /** Si aún falta por enviar a la cuenta algo de la importación. */
+    val unsent: Flow<Boolean>,
 ) : ViewModel() {
     private val state = MutableStateFlow(InvestmentReview())
     val uiState = state.asStateFlow()
@@ -124,10 +130,16 @@ internal class InvestmentImportModel(
                 throw e
             } catch (e: Exception) {
                 if (old.preview == null) files = emptyList()
-                old.copy(message = (e as? IllegalArgumentException)?.message ?: app.getString(failure),
+                old.copy(message = reason(e) ?: app.getString(failure),
                     dirty = old.dirty || retry)
             }
         }
+    }
+
+    private fun reason(error: Exception) = when (error) {
+        is CloudAccessException -> app.getString(error.reason)
+        is IllegalArgumentException, is SyncConnectionException, is SyncSessionExpiredException -> error.message
+        else -> null
     }
 
     private fun readFile(uri: Uri): Pair<String, ByteArray> {

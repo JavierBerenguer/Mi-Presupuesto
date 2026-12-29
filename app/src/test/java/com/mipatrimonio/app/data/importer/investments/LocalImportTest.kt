@@ -35,7 +35,7 @@ class LocalImportTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
         local = PortfolioEditor(db, settings.repository, { LocalDate.of(2026, 1, 1) }, { "2026-01-01T00:00:00Z" })
-        imports = LocalImport(db, local, market = {
+        imports = LocalImport(db, local, { emptyMap() }, market = {
             object : MercadoImportacion {
                 override suspend fun buscar(identificador: String): Registro {
                     searches++
@@ -137,7 +137,7 @@ class LocalImportTest {
 
     @Test fun trasUnFalloDeRedSePuedeVolverAIntentar() = runTest {
         var offline = true
-        val repo = LocalImport(db, local, market = {
+        val repo = LocalImport(db, local, { emptyMap() }, market = {
             object : MercadoImportacion {
                 override suspend fun buscar(identificador: String) = mapOf("fuente" to "yahoo", "codigo" to identificador, "nombre" to "ETF", "tipo" to "etf")
                 override suspend fun serie(producto: Registro) =
@@ -160,7 +160,7 @@ class LocalImportTest {
         val cases = webCases()
         val case = (cases["casos"] as List<*>).map { it as Registro }.first { it["nombre"] == "traspaso, estimada" }
         val files = (case["archivos"] as List<*>).map { (it as List<*>)[0].toString() to java.util.Base64.getDecoder().decode(it[1].toString()) }
-        val repo = LocalImport(db, local, market = { ImportCases(cases).market })
+        val repo = LocalImport(db, local, { emptyMap() }, market = { ImportCases(cases).market })
         suspend fun import(): ResultadoImportacion {
             val transfer = (repo.preview(true, files, null).previa["traspasosMyInvestor"] as List<*>).single() as Registro
             val products = dao.productosForBackup(LOCAL_PROFILE)

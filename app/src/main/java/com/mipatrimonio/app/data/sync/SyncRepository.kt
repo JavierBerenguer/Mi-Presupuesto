@@ -60,24 +60,29 @@ internal class ImportedBatch {
     }
 
     private suspend fun download(client: SyncAuthClient, profile: String): ImportedIndex {
-        val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
         val groups = mutableMapOf<Pair<String, String>, MutableList<JSONObject>>()
-        val limit = 1000
-        var offset = 0
-        do {
-            val page = "$path&order=id.asc&limit=$limit&offset=$offset"
-            val response = client.authorized(SyncHttpRequest("GET", page))
-            if (response.status !in 200..299) throw LookupFailure(response)
-            val rows = CloudCipher.parseJson(response.body) as JSONArray
-            repeat(rows.length()) { i ->
-                val movement = rows.getJSONObject(i)
-                val id = movement.optJSONObject("extra")?.presentText(NEVERLESS_ID) ?: return@repeat
-                groups.getOrPut(movement.getString("tipo") to id) { mutableListOf() }.add(movement)
-            }
-            offset += rows.length()
-        } while (rows.length() == limit)
+        client.eachMovement(profile, ::LookupFailure) { movement ->
+            val id = movement.optJSONObject("extra")?.presentText(NEVERLESS_ID) ?: return@eachMovement
+            groups.getOrPut(movement.getString("tipo") to id) { mutableListOf() }.add(movement)
+        }
         return groups
     }
+}
+
+/** Recorre las operaciones vivas de la nube tal como están allí, con todo su `extra`. */
+internal suspend fun SyncAuthClient.eachMovement(
+    profile: String, failure: (SyncHttpResponse) -> Exception = ::remoteError, action: (JSONObject) -> Unit,
+) {
+    val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
+    val limit = 1000
+    var offset = 0
+    do {
+        val response = authorized(SyncHttpRequest("GET", "$path&order=id.asc&limit=$limit&offset=$offset"))
+        if (response.status !in 200..299) throw failure(response)
+        val rows = CloudCipher.parseJson(response.body) as JSONArray
+        repeat(rows.length()) { action(rows.getJSONObject(it)) }
+        offset += rows.length()
+    } while (rows.length() == limit)
 }
 
 enum class OutboxResult { EMPTY, SENT, RETRY, BLOCKED }

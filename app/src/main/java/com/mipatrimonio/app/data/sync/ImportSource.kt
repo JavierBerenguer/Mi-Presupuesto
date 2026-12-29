@@ -1,0 +1,39 @@
+package com.mipatrimonio.app.data.sync
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import org.json.JSONObject
+
+/** Los datos adicionales de cada operación, por su id. */
+internal typealias MovementExtras = Map<String, JSONObject>
+
+private val importedTables = setOf("productos", "movimientos", "valoraciones")
+
+/** Si falta por enviar algo de lo que cambia una importación. */
+internal val SyncRepository.importUnsent: Flow<Boolean>
+    get() = outbox.map { rows -> rows.any { it.tabla in importedTables } }
+
+/**
+ * Antes de importar un archivo envía lo pendiente y recibe lo último de la nube: comparado con una cartera atrasada,
+ * repetiría lo que ya anotó la web. Devuelve el `extra` de cada operación, que el móvil solo guarda en los traspasos y
+ * dice qué extracto la trajo. Sin cuenta no hay nada que recibir.
+ */
+internal suspend fun SyncRepository.receiveForImport(): MovementExtras {
+    if (portfolioEditor.isLocal()) return emptyMap()
+    // Lo que se acaba de enviar vuelve tal como lo guarda la nube.
+    if (importUnsent.first()) synchronize()
+    synchronize()
+    require(!importUnsent.first()) {
+        "Hay cambios de tus inversiones sin enviar a la cuenta. Revísalos en Sincronización y vuelve a intentarlo."
+    }
+    require(localPortfolioOffer.first()?.partial != true) {
+        "Falta terminar de subir las inversiones de este móvil a la cuenta. Hazlo en Sincronización antes de importar."
+    }
+    val client = authenticatedClient() ?: throw SyncSessionExpiredException()
+    val extras = mutableMapOf<String, JSONObject>()
+    client.eachMovement(portfolioEditor.profile()) { row ->
+        row.optJSONObject("extra")?.let { extras[row.getString("id")] = it }
+    }
+    return extras
+}

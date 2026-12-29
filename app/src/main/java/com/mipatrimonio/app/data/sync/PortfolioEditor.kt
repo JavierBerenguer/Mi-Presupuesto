@@ -150,16 +150,28 @@ class PortfolioEditor internal constructor(
         db.withTransaction { block() }
     }
 
+    internal suspend fun isLocal() = settings.settings.first().localOnly
+
     internal suspend fun profile() = settings.settings.first().requireProfile()
 
     private fun Settings.requireProfile() = checkNotNull(investmentProfile) {
         "Falta el perfil de la cuenta. Puedes cerrar sesión para usar la cartera local."
     }
 
-    internal suspend fun <T> edit(block: suspend Edit.() -> T): T = settings.investmentModeLock.withLock {
+    private suspend fun editableProfile(): String {
         val config = settings.settings.first()
         check(config.canEditPortfolio) { "La versión lite no permite este cambio." }
-        val edit = Edit(config.requireProfile())
+        return config.requireProfile()
+    }
+
+    /** Lee de una vez la cartera que se va a cambiar con [edit]. */
+    internal suspend fun <T> read(block: suspend (profile: String) -> T): T = settings.investmentModeLock.withLock {
+        val profile = editableProfile()
+        db.withTransaction { block(profile) }
+    }
+
+    internal suspend fun <T> edit(block: suspend Edit.() -> T): T = settings.investmentModeLock.withLock {
+        val edit = Edit(editableProfile())
         db.withTransaction {
             if (edit.profile != LOCAL_PROFILE) {
                 dao.markEdited(edit.profile)
@@ -188,12 +200,49 @@ class PortfolioEditor internal constructor(
         var accountTouched = false
             private set
 
+        suspend fun storeProduct(row: SyncProductoEntity) {
+            dao.upsertProducto(row)
+            queue("productos", row.id, JSONObject().put("nombre", row.nombre).put("tipo", row.tipo)
+                .put("corto", row.corto ?: JSONObject.NULL).put("fuente", row.fuente ?: JSONObject.NULL)
+                .put("codigo", row.codigo ?: JSONObject.NULL).put("moneda", row.moneda)
+                .put("identificador", row.identificador ?: JSONObject.NULL)
+                .put("extra", CloudCipher.parseJson(row.extra ?: "{}")))
+        }
+
+        suspend fun storeValuation(row: SyncValoracionEntity) {
+            dao.upsertValoracion(row)
+            queue("valoraciones", row.id, JSONObject().put("deleted_at", JSONObject.NULL).put("producto_id", row.productoId)
+                .put("fecha", row.fecha).put("valor", row.valorMinor.amount()).put("aportado", row.aportadoMinor.amount()))
+        }
+
+        /** Una operación nueva. Con cuenta queda como la devolverá la nube, que le pone la hora al recibirla. */
+        suspend fun addMovement(row: SyncMovimientoEntity) {
+            if (profile == LOCAL_PROFILE) return dao.upsertMovimiento(row)
+            val fields = row.uploadRow(profile)
+            dao.replaceMovimiento(fields.toSyncMovement(row.updatedAt).copy(creadoAt = null))
+            queue("movimientos", row.id, fields)
+            if (row.cuentaId != null) accountTouched = true
+        }
+
+        /** Las unidades que le faltaban a una operación. Sin `extra` en el envío, la nube conserva el suyo. */
+        suspend fun completeMovement(id: String, units: String, at: String) {
+            val row = checkNotNull(dao.movimiento(id)).copy(unidades = units, updatedAt = at)
+            if (profile == LOCAL_PROFILE) return dao.upsertMovimiento(row)
+            dao.replaceMovimiento(row)
+            queue("movimientos", id, row.uploadRow(profile).apply { remove("extra") })
+        }
+
         suspend fun retireMovement(row: SyncMovimientoEntity, at: String) {
             require(row.perfilId == profile && row.deletedAt == null) { "Esta operación ya no existe." }
             if (row.cuentaId != null) accountTouched = true
             val deleted = row.copy(deletedAt = at, updatedAt = at)
             if (profile == LOCAL_PROFILE) dao.upsertMovimiento(deleted) else dao.replaceMovimiento(deleted)
             queue("movimientos", row.id, JSONObject().put("deleted_at", at))
+        }
+
+        /** Una operación que sustituye el archivo que se importa. */
+        suspend fun dropMovement(id: String, at: String) {
+            if (profile == LOCAL_PROFILE) dao.deleteMovement(id) else retireMovement(checkNotNull(dao.movimiento(id)), at)
         }
 
         suspend fun retireValuation(id: String, at: String) {
@@ -208,12 +257,7 @@ class PortfolioEditor internal constructor(
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
             dao.forceDeleteProductPrices(listOf(old.id))
         }
-        dao.upsertProducto(row)
-        queue("productos", row.id, JSONObject().put("nombre", row.nombre).put("tipo", row.tipo)
-            .put("corto", row.corto ?: JSONObject.NULL).put("fuente", row.fuente ?: JSONObject.NULL)
-            .put("codigo", row.codigo ?: JSONObject.NULL).put("moneda", row.moneda)
-            .put("identificador", row.identificador ?: JSONObject.NULL)
-            .put("extra", CloudCipher.parseJson(row.extra ?: "{}")))
+        storeProduct(row)
         row.id
     }
 
@@ -244,10 +288,7 @@ class PortfolioEditor internal constructor(
         val existing = dao.valuationOn(profile, productId, date.toString())
         val key = id ?: existing ?: UUID.randomUUID().toString()
         if (existing != null && existing != key) retireValuation(existing, now())
-        dao.upsertValoracion(SyncValoracionEntity(key, profile, productId, date.toString(), valueMinor, contributedMinor))
-        queue("valoraciones", key, JSONObject().put("deleted_at", JSONObject.NULL).put("producto_id", productId).put("fecha", date.toString())
-            .put("valor", MoneyMath.toDecimal(valueMinor, "EUR"))
-            .put("aportado", contributedMinor?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL))
+        storeValuation(SyncValoracionEntity(key, profile, productId, date.toString(), valueMinor, contributedMinor))
         key
     }
 

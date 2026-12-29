@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.ui.common.LocalOnly
+import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.components.SectionCard
 
 @Composable
@@ -37,12 +38,13 @@ internal fun ImportMenuScreen(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         SectionCard {
             ImportRow(R.string.import_menu_tr, R.string.import_tr_entry_description, onTradeRepublic)
-            if (LocalOnly.current) {
+            if (PortfolioEditable.current) {
                 HorizontalDivider()
                 ImportRow(R.string.inv_my, R.string.inv_my_description, onMyInvestor)
                 HorizontalDivider()
                 ImportRow(R.string.inv_template, R.string.inv_template_description, onTemplate)
-            } else {
+            }
+            if (!LocalOnly.current) {
                 HorizontalDivider()
                 ImportRow(R.string.import_menu_neverless, R.string.import_menu_neverless_description, onNeverless)
             }
