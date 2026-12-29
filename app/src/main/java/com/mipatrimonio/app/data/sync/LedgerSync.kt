@@ -5,15 +5,23 @@ import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.BudgetCategoryEntity
 import com.mipatrimonio.app.data.db.BudgetEntity
 import com.mipatrimonio.app.data.db.CategoryEntity
+import com.mipatrimonio.app.data.db.RecurringRuleEntity
 import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.repository.lastGeneratedDay
+import com.mipatrimonio.app.data.repository.retireGenerated
+import com.mipatrimonio.app.data.repository.retireGeneratedAndPrepareRule
 import com.mipatrimonio.app.domain.model.BudgetPeriod
 import com.mipatrimonio.app.domain.model.InvestmentKind
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.domain.model.RecurringKind
+import com.mipatrimonio.app.domain.model.RecurringPeriodUnit
+import com.mipatrimonio.app.domain.model.ReminderOption
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
+import com.mipatrimonio.app.domain.model.isInvestment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -25,8 +33,10 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.net.URLEncoder
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /** Resultado de aplicar una fila remota. [HELD]: falta algo de lo que depende (p. ej. su categoría); queda en espera. */
 internal enum class LedgerApply { APPLIED, IGNORED, HELD, SKIPPED }
@@ -43,7 +53,7 @@ data class LedgerProgress(
 class LedgerSyncException(message: String) : Exception(message)
 
 /**
- * Sincronización de `categorias`, `presupuestos`, `presupuesto_categorias`, `apuntes` y `transferencias` (T-139).
+ * Sincronización de `categorias`, `presupuestos`, `presupuesto_categorias`, `apuntes`, `transferencias` y `ordenes_permanentes`.
  *
  * Envío: no hay hooks en cada escritura. Cada fila se compara con la marca de lo último enviado ([LedgerMarks]);
  * la diferencia es lo pendiente. Cubre cualquier camino que escriba y se reanuda sola tras un corte: la marca
@@ -134,6 +144,9 @@ internal class LedgerSync(
                     }
                     // Si ninguna fila de la tabla entró, el rechazo es del servicio y no se marca nada (se reintentará).
                     if (accepted) flushRejected()
+                } catch (_: OrdersUnavailable) {
+                    // Sin la migración remota, las órdenes pendientes conservan sus marcas.
+                    continue
                 } catch (abort: TableAbort) {
                     if (accepted) flushRejected()
                     recordFailure(table.remote, abort.message.orEmpty()) // solo se corta esta tabla; siguen las demás
@@ -144,13 +157,22 @@ internal class LedgerSync(
         }
     }
 
+    private class OrdersUnavailable : Exception()
+
+    private suspend fun SyncAuthClient.requestTable(table: LedgerTable, request: SyncHttpRequest): SyncHttpResponse {
+        val response = authorized(request)
+        if (table == LedgerTable.ORDENES && response.status == 404) throw OrdersUnavailable()
+        return response
+    }
+
     private class TableAbort(message: String) : Exception(message)
 
     /** Un lote; si el servidor lo rechaza (4xx) se reintenta fila a fila. `null` = aceptada, texto = motivo. */
     private suspend fun postWithFallback(
         client: SyncAuthClient, table: LedgerTable, batch: List<LedgerRow>, remoteError: (SyncHttpResponse) -> Exception,
     ): List<Pair<LedgerRow, String?>> {
-        val response = client.authorized(
+        val response = client.requestTable(
+            table,
             SyncHttpRequest(
                 "POST", "/rest/v1/${table.remote}?on_conflict=id", body = JSONArray(batch.map { it.json }).let {
                     if (client.isEncrypted()) CloudCipher.json(it) else it.toString()
@@ -172,6 +194,7 @@ internal class LedgerSync(
 
     private suspend fun forEachPage(table: LedgerTable, env: LedgerEnv, block: suspend (List<LedgerRow>) -> Unit) {
         when (table) {
+            LedgerTable.ORDENES -> block(db.recurringRuleDao().getAllForBackup().map { LedgerMapper.order(it, env) })
             LedgerTable.CATEGORIAS -> block(db.categoryDao().getAllIncludingDeleted().map { LedgerMapper.category(it, env) })
             LedgerTable.PRESUPUESTOS -> block(db.budgetDao().getAllIncludingDeleted().map { LedgerMapper.budget(it, env) })
             LedgerTable.REGLAS -> block(db.budgetDao().getAllRulesIncludingDeleted().map { LedgerMapper.rule(it, env) })
@@ -212,7 +235,7 @@ internal class LedgerSync(
             val encrypted = client.isEncrypted()
             var last = start
             do {
-                val response = client.authorized(SyncHttpRequest("GET", pagePath(table, last)))
+                val response = client.requestTable(table, SyncHttpRequest("GET", pagePath(table, last)))
                 if (response.status !in 200..299) throw remoteError(response)
                 val rows = CloudCipher.parseJson(response.body) as JSONArray
                 db.withTransaction {
@@ -225,6 +248,8 @@ internal class LedgerSync(
                 }
             } while (rows.length() == PAGE_SIZE)
             if (encrypted && last != start) sync.upsertCursor(SyncCursorEntity(table.remote, "${last.first}|${last.second}"))
+        } catch (_: OrdersUnavailable) {
+            return
         } finally {
             waiting = marks.countWaiting(); publishProblems()
         }
@@ -236,7 +261,7 @@ internal class LedgerSync(
         problems: MutableMap<String, String>, waitingIds: MutableSet<String>,
     ) {
         for (chunk in waitingIds.toList().chunked(WAIT_CHUNK)) {
-            val response = client.authorized(SyncHttpRequest("GET", "/rest/v1/${table.remote}?select=*&id=in.(${chunk.joinToString(",")})"))
+            val response = client.requestTable(table, SyncHttpRequest("GET", "/rest/v1/${table.remote}?select=*&id=in.(${chunk.joinToString(",")})"))
             if (response.status !in 200..299) throw remoteError(response)
             val rows = CloudCipher.parseJson(response.body) as JSONArray
             db.withTransaction {
@@ -288,6 +313,7 @@ internal class LedgerSync(
             LedgerTable.REGLAS -> applyRule(row, ctx)
             LedgerTable.APUNTES -> applyTransaction(row, ctx)
             LedgerTable.TRANSFERENCIAS -> applyTransfer(row, ctx)
+            LedgerTable.ORDENES -> applyOrder(row, ctx)
         }
     } catch (_: JSONException) { LedgerApply.SKIPPED }
     catch (_: IllegalArgumentException) { LedgerApply.SKIPPED }
@@ -358,6 +384,68 @@ internal class LedgerSync(
         )
         dao.upsert(entity)
         return confirm(LedgerTable.TRANSFERENCIAS, ctx) { LedgerMapper.transfer(entity, it) }
+    }
+
+    private suspend fun applyOrder(row: JSONObject, ctx: LedgerPull): LedgerApply {
+        val local = ctx.order(row.getString("id"))
+        val decision = decide(row, local?.let(LedgerMapper::editedAt), local?.deletedAt != null, keepUnknownDeleted = true)
+        if (decision == Decision.IGNORE) return LedgerApply.IGNORED
+        val kind = enumValueOf<RecurringKind>(row.getString("tipo"))
+        val period = enumValueOf<RecurringPeriodUnit>(row.getString("periodo_unidad"))
+        val reminder = enumValueOf<ReminderOption>(row.text("recordatorio") ?: "NO")
+        val deleted = row.text("deleted_at") != null
+        // El móvil no guarda cuentas borradas que no conocía: una orden borrada se queda con las que ya tenía.
+        val missingAccount = if (deleted) LedgerApply.IGNORED else LedgerApply.HELD
+        val account = ctx.account(row.getString("cuenta_id")) ?: local?.accountId?.takeIf { deleted } ?: return missingAccount
+        val destination = row.text("cuenta_destino_id")?.let {
+            ctx.account(it) ?: if (deleted && local != null) local.destinationAccountId else return missingAccount
+        }
+        val category = row.text("categoria_id")?.let { ctx.category(it) ?: return LedgerApply.HELD }
+        val currency = row.getString("moneda")
+        val remote = RecurringRuleEntity(
+            id = local?.id ?: row.getString("id"), kind = kind.name,
+            amountMinor = MoneyMath.toMinor(row.decimal("importe"), currency), currency = currency,
+            accountId = account, destinationAccountId = destination, categoryId = category,
+            productId = row.text("producto_id"), description = row.text("descripcion").orEmpty(),
+            merchant = row.text("comercio").orEmpty(),
+            units = row.text("unidades")?.toBigDecimal()?.stripTrailingZeros()?.toPlainString(),
+            commissionMinor = row.text("comision")?.let { MoneyMath.toMinor(it.toBigDecimal(), currency) },
+            withholdingMinor = row.text("retencion")?.let { MoneyMath.toMinor(it.toBigDecimal(), currency) },
+            startEpochDay = LocalDate.parse(row.getString("fecha_inicio")).toEpochDay(),
+            endEpochDay = row.text("fecha_fin")?.let { LocalDate.parse(it).toEpochDay() },
+            periodQuantity = row.getInt("periodo_cantidad"), periodUnit = period.name,
+            reminder = reminder.name, reminderCustomDays = row.text("recordatorio_dias")?.toInt(),
+            archived = row.getBoolean("archivada"),
+            lastGeneratedEpochDay = row.text("generada_hasta")?.let { LocalDate.parse(it).toEpochDay() },
+            createdAt = local?.createdAt ?: createdAt(row), updatedAt = editedAt(row),
+            deletedAt = row.text("deleted_at")?.let(::millis),
+        )
+        val sameContent = local?.copy(updatedAt = remote.updatedAt, lastGeneratedEpochDay = remote.lastGeneratedEpochDay) == remote
+        val web = row.text("editado_por") == "web"
+        val now = clock()
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val date = OffsetDateTime.parse(row.getString("editado_en")).atZoneSameInstant(zone).toLocalDate()
+        val from = minOf(date, today)
+        val generatedSinceEdit = remote.lastGeneratedEpochDay?.let { it >= from.toEpochDay() } == true
+        val merged = when {
+            sameContent || kind.isInvestment() -> remote.copy(
+                lastGeneratedEpochDay = listOfNotNull(local?.lastGeneratedEpochDay, remote.lastGeneratedEpochDay).maxOrNull(),
+            )
+            remote.deletedAt != null || web && (local != null || generatedSinceEdit) ->
+                db.retireGeneratedAndPrepareRule(local ?: remote, remote, from, today, now)
+            local != null -> {
+                // Lo cambió otro móvil, que ya retiró lo suyo: aquí sobra lo generado con la versión anterior.
+                val until = lastGeneratedDay(today, local.lastGeneratedEpochDay, remote.lastGeneratedEpochDay)
+                val first = db.retireGenerated(local.id, from, until, now, unsentOnly = true)
+                remote.copy(lastGeneratedEpochDay = remote.lastGeneratedEpochDay?.let { minOf(it, first?.minus(1) ?: it) })
+            }
+            else -> remote
+        }
+        db.recurringRuleDao().upsert(merged)
+        // El reenvío con autor móvil evita que otra instalación repita la edición web.
+        if (web) return LedgerApply.APPLIED
+        return confirm(LedgerTable.ORDENES, ctx) { LedgerMapper.order(remote, it) }
     }
 
     private suspend fun applyCategory(row: JSONObject, ctx: LedgerPull): LedgerApply {
@@ -482,6 +570,14 @@ internal class LedgerPull(private val db: AppDatabase, val env: LedgerEnv) {
     suspend fun transfer(remote: String): TransferEntity? =
         resolve(LedgerTable.TRANSFERENCIAS, remote, sync::transferIdsIncludingDeleted) { db.transferDao().getByIdIncludingDeleted(it) != null }
             ?.let { db.transferDao().getByIdIncludingDeleted(it) }
+
+    suspend fun order(remote: String): RecurringRuleEntity? {
+        val dao = db.recurringRuleDao()
+        val id = resolve(LedgerTable.ORDENES, remote, { dao.getAllForBackup().map { it.id } }) {
+            dao.getByIdIncludingDeleted(it) != null
+        }
+        return id?.let { dao.getByIdIncludingDeleted(it) }
+    }
 
     suspend fun category(remote: String): String? = resolve(LedgerTable.CATEGORIAS, remote, sync::categoryIdsIncludingDeleted) {
         sync.categoryIncludingDeleted(it) != null

@@ -338,4 +338,5 @@ data class RecurringRuleEntity(
     val units: String? = null,
     val commissionMinor: Long? = null,
     val withholdingMinor: Long? = null,
+    val deletedAt: Long? = null,
 )

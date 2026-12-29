@@ -87,7 +87,7 @@ class LedgerSyncRepositoryTest {
     private fun nameUuid(text: String) = UUID.nameUUIDFromBytes(text.toByteArray(Charsets.UTF_8)).toString()
     private fun progress() = runBlocking { sync.ledgerProgress.first() }
 
-    @Test fun `la primera subida envia las cinco tablas con editado_en real y ids traducidos`() = runBlocking {
+    @Test fun `la primera subida envia las tablas del libro con editado_en real y ids traducidos`() = runBlocking {
         val categoryId = "gasto-comida"
         db.categoryDao().upsert(category(categoryId))
         db.transactionDao().upsert(txn("rec:regla1:2026-03-05", category = categoryId))

@@ -15,6 +15,7 @@ Decisiones vigentes:
 - Carga de datos gradual: sin conversores ni migraciones del histórico; la carga inicial no se toca.
 - Las inversiones se calculan en `domain/calc/motor/`, con cuenta y sin ella (con cuenta, el resumen del ordenador queda de reserva: `EnginePortfolioSource`). El motor da las mismas cifras que `motor.py` de la web. Un cambio en uno va también en el otro: se regeneran los casos con `tests/generar_motor.py` de la web (`casos_motor.json.gz`) y tienen que salir 0 diferencias.
 - La importación de inversiones (`data/importer/investments/`, solo sin cuenta) sigue a `importar.py` de la web: un cambio en uno va también en el otro. Los casos salen de `tests/generar_importar.py` (`casos_importar.json.gz`).
+- Trade Republic se importa igual en la web (`app/trade_republic.py`): mismas reglas e identificadores; un cambio en uno va también en el otro.
 - Al cambiar una regla de datos, revisa `BackupValidator` y prueba la copia de extremo a extremo.
 
 ## Salidas

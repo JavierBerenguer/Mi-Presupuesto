@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
@@ -20,6 +21,7 @@ import com.mipatrimonio.app.domain.model.ReminderOption
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -76,6 +78,65 @@ class InvestmentRecurringRepositoryTest {
 
     @After fun tearDown() = db.close()
 
+    @Test
+    fun `omite ordenes archivadas o borradas despues de leer la lista`() = runBlocking<Unit> {
+        repository.saveRule(rule())
+        repository.saveRule(rule("segunda").copy(createdAt = 2))
+        repository.saveRule(rule("tercera").copy(createdAt = 3))
+        val generator = RecurringRepository(
+            db,
+            today = { today },
+            createInvestmentMovement = { _, _, _, _, _, _, _, _, _, _ ->
+                repository.setArchived("segunda", true)
+                repository.deleteRule("tercera")
+            },
+        )
+
+        val result = generator.generatePending(today)
+        assertEquals(1, result.rulesProcessed)
+        assertEquals(null, repository.getRule("segunda")?.lastGeneratedDate)
+        assertEquals(null, repository.getRule("tercera"))
+    }
+
+    @Test
+    fun `cancelar una operacion interrumpe la generacion sin avanzar la marca`() = runBlocking<Unit> {
+        repository.saveRule(rule())
+        val cancelled = CancellationException("Cancelada")
+        val generator = RecurringRepository(
+            db,
+            today = { today },
+            createInvestmentMovement = { _, _, _, _, _, _, _, _, _, _ -> throw cancelled },
+        )
+        val failure = runCatching { generator.generatePending(today) }.exceptionOrNull()
+        assertEquals(cancelled, failure)
+        assertEquals(null, repository.getRule("r")?.lastGeneratedDate)
+    }
+
+    @Test
+    fun `una operacion que falla en su transaccion no deshace las demas`() = runBlocking<Unit> {
+        repository.saveRule(rule().copy(startDate = today.minusDays(2), periodQuantity = 1, periodUnit = RecurringPeriodUnit.DIA))
+        val saved = mutableListOf<LocalDate>()
+        val generator = RecurringRepository(
+            db,
+            today = { today },
+            createInvestmentMovement = { _, _, _, date, _, _, _, _, _, _ ->
+                db.withTransaction {
+                    db.accountDao().getById("a")!!.let { db.accountDao().upsert(it.copy(name = "Tras $date")) }
+                    check(date != today) { "Sin unidades" }
+                }
+                saved += date
+            },
+            notifyInvestmentFailure = { rule, date, reason -> failures += Triple(rule.id, date, reason) },
+        )
+
+        generator.generatePending(today)
+        generator.generatePending(today)
+        assertEquals(listOf(today.minusDays(2), today.minusDays(1)), saved)
+        assertEquals(1, failures.size)
+        assertEquals("Tras ${today.minusDays(1)}", db.accountDao().getById("a")?.name)
+        assertEquals(today, repository.getRule("r")?.lastGeneratedDate)
+    }
+
     @Test fun ordenLocalTrasSubir() = checkDeferredOrder(upload = true)
     @Test fun ordenLocalTrasCerrarSesion() = checkDeferredOrder(upload = false)
 
@@ -85,7 +146,11 @@ class InvestmentRecurringRepositoryTest {
         assertEquals(0, repository.generatePending(today).movementsCreated)
         assertEquals(null, repository.getRule("r")?.lastGeneratedDate)
         if (upload) db.syncDao().upsertProducto(product()) else localOnly = true
-        repeat(2) { repository.resumeInvestments() }
+        val editedAt = repository.getRule("r")?.updatedAt
+        repeat(2) {
+            repository.resumePending()
+        }
+        assertEquals(editedAt, repository.getRule("r")?.updatedAt)
         assertEquals(1, db.syncDao().allMovimientos().size)
         assertEquals(today, repository.getRule("r")?.lastGeneratedDate)
         assertTrue(failures.isEmpty())

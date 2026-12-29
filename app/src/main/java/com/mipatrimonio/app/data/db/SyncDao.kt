@@ -291,12 +291,14 @@ interface SyncDao {
     /** Marcas de envío del libro: clave `env:<tabla>:<id local>` y huella de lo último enviado (reutiliza `sync_cursor`). */
     @Query("SELECT * FROM sync_cursor WHERE substr(tabla, 1, length(:prefix)) = :prefix") suspend fun cursorsWithPrefix(prefix: String): List<SyncCursorEntity>
     @Upsert suspend fun upsertCursors(values: List<SyncCursorEntity>)
-    /** Apuntes y transferencias de la cuenta, marcados o no, cuya fila no se ha enviado nunca. */
+    /** Apuntes, transferencias y órdenes de la cuenta, marcados o no, cuya fila no se ha enviado nunca. */
     @Query(
         "SELECT (SELECT COUNT(*) FROM txn WHERE accountId = :accountId AND NOT EXISTS " +
             "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.APUNTES + ":' || txn.id)) + " +
             "(SELECT COUNT(*) FROM transfer WHERE (fromAccountId = :accountId OR toAccountId = :accountId) AND NOT EXISTS " +
-            "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.TRANSFERENCIAS + ":' || transfer.id))",
+            "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.TRANSFERENCIAS + ":' || transfer.id)) + " +
+            "(SELECT COUNT(*) FROM recurring_rule WHERE (accountId = :accountId OR destinationAccountId = :accountId) AND NOT EXISTS " +
+            "(SELECT 1 FROM sync_cursor WHERE tabla = '" + LedgerNames.MARK + LedgerNames.ORDENES + ":' || recurring_rule.id))",
     )
     suspend fun countUnsentRowsOfAccountIncludingDeleted(accountId: String): Int
     @Query("SELECT * FROM sync_account_fingerprint") suspend fun allFingerprints(): List<SyncAccountFingerprintEntity>

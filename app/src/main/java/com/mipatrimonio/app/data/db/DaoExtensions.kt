@@ -16,3 +16,14 @@ suspend fun TransferDao.insertOrRevive(entity: TransferEntity): Boolean = when {
     getByIdIncludingDeleted(entity.id)?.deletedAt != null -> { upsert(entity); true }
     else -> false
 }
+
+/** [remoteId]: el id con el que llega de la nube el mismo movimiento, generado en otro móvil. */
+suspend fun TransactionDao.insertOrRevive(entity: TransactionEntity, remoteId: String): Boolean {
+    val received = getByIdIncludingDeleted(remoteId) ?: return insertOrRevive(entity)
+    return received.deletedAt != null && getById(entity.id) == null && insertOrRevive(entity.copy(id = remoteId))
+}
+
+suspend fun TransferDao.insertOrRevive(entity: TransferEntity, remoteId: String): Boolean {
+    val received = getByIdIncludingDeleted(remoteId) ?: return insertOrRevive(entity)
+    return received.deletedAt != null && getById(entity.id) == null && insertOrRevive(entity.copy(id = remoteId))
+}

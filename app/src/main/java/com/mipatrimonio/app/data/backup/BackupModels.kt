@@ -23,7 +23,8 @@ const val BACKUP_FORMAT = "mipatrimonio-backup"
 const val BACKUP_FORMAT_VERSION = 3
 internal const val INVESTMENTS_FORMAT_VERSION = 2
 internal const val GOALS_FORMAT_VERSION = 3
-const val BACKUP_DB_VERSION = 27
+internal const val LEGACY_BACKUP_DB_VERSION = 27
+const val BACKUP_DB_VERSION = 34
 
 internal val investmentTables = listOf("investment_product", "investment_movement", "investment_valuation")
 val BACKUP_TABLE_NAMES = listOf(
@@ -92,6 +93,7 @@ data class BackupData(
         put("category", categories.count { it.deletedAt == null })
         put("txn", transactions.count { it.deletedAt == null })
         put("transfer", transfers.count { it.deletedAt == null })
+        put("recurring_rule", recurringRules.count { it.deletedAt == null })
         put("budget", budgets.count { it.deletedAt == null })
         put("budget_category", budgetCategories.count { it.deletedAt == null })
         if (hasInvestments) {

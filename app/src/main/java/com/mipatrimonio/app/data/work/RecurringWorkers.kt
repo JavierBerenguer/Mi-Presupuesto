@@ -32,6 +32,7 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 class RecurringGenerationWorker(context: Context, parameters: WorkerParameters) :
@@ -105,7 +106,16 @@ class RecurringReminderScheduler(
     }
 
     suspend fun scheduleAll() {
-        repository.rules.first().forEach { schedule(it) }
+        repository.deletedRuleIds().forEach(::cancel)
+        repository.rules.first().forEach { rule ->
+            try {
+                schedule(rule)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Una orden con un calendario imposible no deja sin avisos a las demás.
+            }
+        }
     }
 
     fun cancel(ruleId: String) {
@@ -118,7 +128,7 @@ class RecurringReminderScheduler(
         val current = now()
         val today = current.toLocalDate()
         val reminderLead = if (rule.reminder == ReminderOption.PERSONALIZADO) {
-            rule.reminderCustomDays?.coerceAtLeast(0) ?: 0
+            rule.reminderCustomDays?.coerceIn(0, RecurringRepository.MAX_REMINDER_DAYS) ?: 0
         } else {
             2
         }

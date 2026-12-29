@@ -259,10 +259,10 @@ class RecurringFormViewModel(
                     .getOrNull()?.takeIf { it >= 0 } ?: return fail(RecurringFormError.WITHHOLDING)
             }
         } else null
-        val quantity = form.periodQuantity.toIntOrNull()?.takeIf { it > 0 }
+        val quantity = form.periodQuantity.toIntOrNull()?.takeIf { it in 1..RecurringRepository.MAX_PERIOD_QUANTITY }
             ?: return fail(RecurringFormError.PERIOD)
         val customDays = if (form.reminder == ReminderOption.PERSONALIZADO) {
-            form.reminderCustomDays.toIntOrNull()?.takeIf { it >= 0 }
+            form.reminderCustomDays.toIntOrNull()?.takeIf { it in 0..RecurringRepository.MAX_REMINDER_DAYS }
                 ?: return fail(RecurringFormError.CUSTOM_REMINDER)
         } else null
         if (form.hasExpiration && form.endDate.isBefore(form.startDate)) {
