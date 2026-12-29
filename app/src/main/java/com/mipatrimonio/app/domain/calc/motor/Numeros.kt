@@ -26,6 +26,7 @@ internal fun tir(flujos: List<Flujo>): Double? {
     val lista = flujos.filter { it.importe != 0.0 }
     if (lista.none { it.importe > 0 } || lista.none { it.importe < 0 }) return null
     val inicio = lista.minOf { it.fecha }
+    if (lista.all { it.fecha == inicio }) return null   // todo el mismo día: aún no hay tasa que calcular
     fun van(tasa: Double): Double {
         var s = 0.0
         for (f in lista) s += f.importe / (1 + tasa).pow((f.fecha - inicio) / 365.0)
