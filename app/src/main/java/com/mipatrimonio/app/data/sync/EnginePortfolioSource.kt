@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 private const val RESERVE_DAYS = 7L
 
 class EnginePortfolioSource internal constructor(
-    private val investments: LocalInvestments, private val ledger: LedgerRepository, private val db: AppDatabase,
+    private val investments: PortfolioEditor, private val ledger: LedgerRepository, private val db: AppDatabase,
     private val clock: () -> Long, private val today: () -> LocalDate, private val productTypes: Map<String, String>,
     private val missingClose: (LocalDate, String) -> String,
 ) {
@@ -57,16 +57,18 @@ class EnginePortfolioSource internal constructor(
         val reserve = if (local) flowOf(null) else dao.observeResumen(profile).distinctUntilChanged().map { raw ->
             (raw?.let { PortfolioSummaryParser.parse(it.datosJson) } as? PortfolioSummaryResult.Success)?.summary
         }
+        val edited = if (local) flowOf(false) else dao.observeEdited(profile).distinctUntilChanged()
         var initial = true   // Con cuenta, al abrir se calcula sin esperar a que se calmen los cambios.
-        val own = combine(calculation(profile), received, reserve, ::Triple).debounce {
+        val own = combine(calculation(profile), received, combine(reserve, edited) { data, changed -> data to changed }, ::Triple).debounce {
             val delay = if (initial && !local) 0L else 100L
             initial = false
             delay
-        }.conflate().map { (current, goals, reserve) ->
+        }.conflate().map { (current, goals, publication) ->
+            val (reserve, changed) = publication
             try {
                 val date = today()
                 val now = Instant.ofEpochMilli(clock())
-                if (!local && (!goals || !current.input.readyInsteadOf(reserve, profile, now))) return@map null
+                if (!local && (!goals || !current.input.readyInsteadOf(reserve, profile, now, changed))) return@map null
                 val result = current.input.summary(date, now, current.cash(date), missingClose)
                 if (reserve == null || result !is PortfolioSummaryResult.Success) result
                 else PortfolioSummaryResult.Success(result.summary.withComposition(reserve, current.input.ownExposure))
@@ -84,14 +86,14 @@ class EnginePortfolioSource internal constructor(
     }
 
     /** Se decide con los mismos datos con los que se va a calcular; sin nada publicado, mejor lo que se tenga. */
-    private suspend fun EngineInput.readyInsteadOf(reserve: PortfolioSummary?, profile: String, now: Instant): Boolean {
+    private suspend fun EngineInput.readyInsteadOf(reserve: PortfolioSummary?, profile: String, now: Instant, edited: Boolean): Boolean {
         if (missingValuations) return false
         if (reserve == null) return true
         val publishedAt = reserve.pricesUpdated?.let { parseSummaryTime(it) }
         // Si el ordenador lleva días sin publicar, no se espera a lo que ningún proveedor da.
         val abandoned = (publishedAt ?: parseSummaryTime(reserve.generated))?.let { it < now.minus(RESERVE_DAYS, ChronoUnit.DAYS) } != false
         val own = if (abandoned) pricesAt else oldestPriceAt
-        if (own != null && publishedAt != null && publishedAt > own) return false
+        if (!edited && own != null && publishedAt != null && publishedAt > own) return false
         val firstCloses = market.closes.groupingBy { it.productoId }.fold("9999-12-31") { first, row -> minOf(first, row.fecha) }
             .mapValues { LocalDate.parse(it.value) }
         val missing = db.missingHistory(profile, now.atZone(java.time.ZoneOffset.UTC).toLocalDate(), firstCloses,
@@ -108,7 +110,7 @@ class EnginePortfolioSource internal constructor(
 
     /** Lo que se puede repartir en el objetivo. */
     suspend fun allocationCandidates(): List<CandidatoReparto> = withContext(Dispatchers.Default) {
-        val current = calculation(LOCAL_PROFILE).first()
+        val current = calculation(investments.profile()).first()
         val date = today()
         candidatosReparto(current.input.input(date, current.cash(date)) { _, _ -> })
     }

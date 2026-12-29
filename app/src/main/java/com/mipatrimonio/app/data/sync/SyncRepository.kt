@@ -115,8 +115,12 @@ class SyncRepository(
     /** El móvil sincroniza solo con el perfil principal de Rumbo: el llamado «Principal» o, si no existe, el primero por orden. */
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
-    val localInvestments = LocalInvestments(db, settings, today, ::nowIso)
-    val localPortfolio = EnginePortfolioSource(localInvestments, ledger, db, clock, today, productTypes, missingClose)
+    val portfolioEditor = PortfolioEditor(db, settings, today, ::nowIso, clock) { accountTouched ->
+        onOutboxEnqueued()
+        if (accountTouched) publishAccounts()
+    }
+    private val investmentOutbox = InvestmentOutbox(db, portfolioEditor, ::nowIso)
+    val localPortfolio = EnginePortfolioSource(portfolioEditor, ledger, db, clock, today, productTypes, missingClose)
 
     val productos: Flow<List<SyncProductoEntity>> = settings.settings.flatMapLatest { value ->
         value.investmentProfile?.let(dao::observeProductos) ?: flowOf(emptyList())
@@ -256,7 +260,7 @@ class SyncRepository(
         withContext(NonCancellable) {
             upload.send(db, client, profile, Instant.ofEpochMilli(clock()))
             db.withTransaction {
-                localInvestments.deleteAllRows()
+                portfolioEditor.deleteAllRows()
                 INVESTMENT_TABLES.forEach { dao.deleteCursor(it) }
             }
         }
@@ -372,7 +376,10 @@ class SyncRepository(
             dao.deleteBasesOf(vanished)
             clearAccountPrices()
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteValoracionesOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
-            dao.outboxFor("movimientos").filter { JSONObject(it.json).optString("perfil_id") in vanished }.forEach { dao.deleteOutbox(it.id) }
+            for (table in INVESTMENT_TABLES) {
+                dao.outboxFor(table).filter { JSONObject(it.json).optString("perfil_id") in vanished }
+                    .forEach { dao.deleteOutbox(it.id) }
+            }
             dao.clearSyncCursors(); dao.clearFingerprints()
         }
         if (settings.settings.first().syncProfileId in vanished) settings.setSyncProfile(null)
@@ -408,6 +415,7 @@ class SyncRepository(
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
         val deferCursor = localIds.isNotEmpty() || client.isEncrypted() || table == "ajustes_cartera"
+        var replay = false
         var greatest = cursor
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
@@ -424,15 +432,16 @@ class SyncRepository(
                         skipped++
                         return@repeat
                     }
-                    upsertDownloaded(table, row)
+                    if (!upsertDownloaded(table, row)) replay = true
                     greatest = maxOf(greatest, row.getString("updated_at"))
                 }
-                if (!deferCursor && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
+                if (replay) dao.deleteCursor(table)
+                else if (!deferCursor && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
             }
             offset += rows.length()
         } while (rows.length() == PAGE_SIZE)
         if (skipped > 0) return skipped
-        if (deferCursor && (greatest != cursor || table == "ajustes_cartera")) dao.upsertCursor(SyncCursorEntity(table, greatest))
+        if (!replay && deferCursor && (greatest != cursor || table == "ajustes_cartera")) dao.upsertCursor(SyncCursorEntity(table, greatest))
         return 0
     }
 
@@ -539,7 +548,12 @@ class SyncRepository(
     }
 
     suspend fun borrarMovimientoInversion(id: String) {
-        val old = dao.movimiento(id)?.takeIf { it.isLocalDeletable() } ?: editableMovement(id)
+        val movement = dao.movimiento(id)
+        if (movement != null && movement.canDeleteFromPortfolio()) {
+            portfolioEditor.deleteMovement(id)
+            return
+        }
+        val old = editableMovement(id)
         val value = old.copy(deletedAt = nowIso(), updatedAt = nowIso())
         saveMovement(value, old)
     }
@@ -547,7 +561,7 @@ class SyncRepository(
     private suspend fun saveMovement(
         value: SyncMovimientoEntity, old: SyncMovimientoEntity? = null, clearedWithholding: Boolean = false,
     ) {
-        if (value.perfilId == LOCAL_PROFILE) return localInvestments.saveMovement(value, old)
+        if (value.perfilId == LOCAL_PROFILE) return portfolioEditor.saveMovement(value, old)
         db.withTransaction {
             if (old != null) dao.ensureBase(value.perfilId)
             dao.replaceMovimiento(value)
@@ -589,7 +603,7 @@ class SyncRepository(
             val payload = CloudCipher.queueJson(json)
             val fingerprint = digestText(payload.replace(Regex("\"saldo_fecha\":\"[^\"]+\""), "\"saldo_fecha\":null"))
             if (dao.fingerprint(account.id)?.fingerprint != fingerprint) {
-                dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = payload, creadoAt = clock()))
+                dao.replaceOutbox("cuentas_app", remoteId, payload, clock())
                 dao.upsertFingerprint(SyncAccountFingerprintEntity(account.id, fingerprint))
                 enqueued = true
             }
@@ -600,7 +614,7 @@ class SyncRepository(
         }.forEach { missing ->
             val remoteId = accountIdToRemoteId(missing.accountId)
             val json = JSONObject().put("id", remoteId).put("deleted_at", nowIso())
-            dao.deletePendingFor("cuentas_app", remoteId); dao.upsertOutbox(SyncOutboxEntity(tabla = "cuentas_app", filaId = remoteId, json = CloudCipher.queueJson(json), creadoAt = clock()))
+            dao.replaceOutbox("cuentas_app", remoteId, CloudCipher.queueJson(json), clock())
             dao.upsertFingerprint(missing.copy(fingerprint = DELETED_FINGERPRINT))
             enqueued = true
         }
@@ -685,7 +699,7 @@ class SyncRepository(
         val payload = CloudCipher.queueJson(json)
         val fingerprint = digestText(payload)
         if (dao.fingerprint(key)?.fingerprint != fingerprint) {
-            dao.deletePendingFor("saldos_cuenta", balance.id); dao.upsertOutbox(SyncOutboxEntity(tabla = "saldos_cuenta", filaId = balance.id, json = payload, creadoAt = clock()))
+            dao.replaceOutbox("saldos_cuenta", balance.id, payload, clock())
             dao.upsertFingerprint(SyncAccountFingerprintEntity(key, fingerprint))
             return true
         }
@@ -725,26 +739,33 @@ class SyncRepository(
         val client = configuredAuth() ?: return OutboxResult.RETRY
         val response = try {
             if (row.tabla == "movimientos") resolveImportedMovement(row, client, imported)?.let { return it }
-            client.authorizedRequest(
-                SyncHttpRequest("POST", "/rest/v1/${row.tabla}?on_conflict=id", body = row.json,
-                    headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")),
-                outboxId = row.id,
-            )
+            if (row.tabla == "ajustes_cartera") return investmentOutbox.sendGoal(row, client)
+            val retirement = if (row.tabla in INVESTMENT_TABLES) investmentOutbox.retirement(row) else null
+            val request = retirement ?: SyncHttpRequest("POST", "/rest/v1/${row.tabla}?on_conflict=id", body = row.json,
+                headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"))
+            var result = client.authorizedRequest(request, outboxId = row.id)
+            if (result.status == 409 && row.tabla == "valoraciones" && retirement == null) {
+                investmentOutbox.resolveValuation(row, client, result)?.let { return it }
+                result = client.authorizedRequest(request, outboxId = row.id)
+            }
+            result
         } catch (_: SyncConnectionException) { return OutboxResult.RETRY }
         return when {
             response.status in 200..299 -> {
-                if (row.tabla == "movimientos") dao.movementSent(row.id, row.filaId, nowIso()) else dao.deleteOutbox(row.id)
+                when (row.tabla) {
+                    "movimientos" -> dao.movementSent(row.id, row.filaId, nowIso())
+                    "productos", "valoraciones" -> db.withTransaction {
+                        dao.markEdited(JSONObject(row.json).getString("perfil_id"))
+                        dao.deleteOutbox(row.id)
+                    }
+                    else -> dao.deleteOutbox(row.id)
+                }
                 OutboxResult.SENT
             }
             response.status == 409 && row.tabla == "saldos_cuenta" -> resolveBalanceConflict(row, client, response)
-            response.status in 400..499 -> failedResponse(row, response)
+            response.status in 400..499 -> dao.failOutbox(row, response)
             else -> { dao.markOutboxFailed(row.id, row.ultimoError); OutboxResult.RETRY }
         }
-    }
-
-    private suspend fun failedResponse(row: SyncOutboxEntity, response: SyncHttpResponse): OutboxResult {
-        dao.markOutboxFailed(row.id, "El servidor rechazó los datos (${response.status}): " + response.body.take(300))
-        return if (response.status in 400..499) OutboxResult.BLOCKED else OutboxResult.RETRY
     }
 
     private suspend fun resolveBalanceConflict(
@@ -757,7 +778,7 @@ class SyncRepository(
         } catch (_: SyncConnectionException) {
             return OutboxResult.RETRY
         }
-        if (dao.pendingCount(row.tabla, row.filaId) > 0) return failedResponse(row, response)
+        if (dao.pendingCount(row.tabla, row.filaId) > 0) return dao.failOutbox(row, response)
         publishAccounts()
         return OutboxResult.SENT
     }
@@ -777,14 +798,14 @@ class SyncRepository(
                 val filtered = "$path&tipo=eq.${encodePathSegment(type)}" +
                     "&${encodePathSegment("extra->>$NEVERLESS_ID")}=eq.${encodePathSegment(externalId)}&deleted_at=is.null"
                 val response = client.authorized(SyncHttpRequest("GET", filtered))
-                if (response.status !in 200..299) return failedResponse(row, response)
+                if (response.status !in 200..299) return dao.failOutbox(row, response)
                 val rows = CloudCipher.parseJson(response.body) as JSONArray
                 List(rows.length()) { rows.getJSONObject(it) }
             }
             if (matches.isEmpty() || matches.any { it.getString("id") == row.filaId }) return null
             matches.first().toSyncMovement()
         } catch (error: LookupFailure) {
-            return failedResponse(row, error.response)
+            return dao.failOutbox(row, error.response)
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: CloudAccessException) {
@@ -845,7 +866,13 @@ class SyncRepository(
         dao.upsertOutbox(SyncOutboxEntity(tabla = "movimientos", filaId = value.id, json = CloudCipher.queueJson(json), creadoAt = clock()))
     }
 
-    private suspend fun upsertDownloaded(table: String, row: JSONObject) {
+    /** Lo pendiente de enviar manda. Falso si una fila no se ha podido guardar y hay que volver a recibirla. */
+    private suspend fun upsertDownloaded(table: String, row: JSONObject): Boolean {
+        if (investmentOutbox.hasPendingEdit(table, row)) return true
+        if (table == "valoraciones" && row.isNull("deleted_at")) {
+            val existing = dao.valuationOn(row.getString("perfil_id"), row.getString("producto_id"), row.getString("fecha"))
+            if (existing != null && dao.pendingCount(table, existing) > 0) return false
+        }
         val deleted = row.nullableString("deleted_at")
         val updated = row.getString("updated_at")
         when (table) {
@@ -873,6 +900,7 @@ class SyncRepository(
             "cuentas_app" -> applyRemoteAccount(row, deleted, updated)
             "saldos_cuenta" -> applyRemoteBalance(row, deleted, updated)
         }
+        return true
     }
 
     /**
@@ -1038,6 +1066,7 @@ internal fun JSONObject.toSyncMovement(updatedAt: String = getString("updated_at
     nullableDecimal("unidades_destino")?.toPlainString(),
     nullableDecimal("retencion")?.let { MoneyMath.toMinor(it, "EUR") },
     creadoAt = presentText("created_at") ?: updatedAt, total = nullableString("total"),
+    extra = optJSONObject("extra")?.takeIf { getString("tipo") == "traspaso" }?.toString(),
 )
 
 internal fun JSONObject.nullableString(name: String): String? = if (!has(name) || isNull(name)) null else getString(name)

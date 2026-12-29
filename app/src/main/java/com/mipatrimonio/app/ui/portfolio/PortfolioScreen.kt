@@ -40,8 +40,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,7 +47,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,11 +76,7 @@ import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.domain.calc.PortfolioReturn
-import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.ui.common.AmountField
-import com.mipatrimonio.app.ui.common.DateField
-import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.EmptyState
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
@@ -220,8 +213,14 @@ internal fun PortfolioContent(
                 actionLabel = stringResource(R.string.cartera_connect), onAction = onConnect,
             )
             PortfolioStatus.NO_SUMMARY -> EmptyState(
-                Icons.Filled.ShowChart, stringResource(R.string.cartera_no_summary),
+                Icons.Filled.ShowChart,
+                stringResource(if (state.canEditPortfolio) R.string.cartera_summary_pending else R.string.cartera_no_summary),
                 actionLabel = refreshLabel, onAction = onRefresh,
+                secondaryAction = {
+                    if (state.canEditPortfolio) TextButton(onClick = onAddProduct) {
+                        Text(stringResource(R.string.product_form_add))
+                    }
+                },
             )
             PortfolioStatus.ERROR -> EmptyState(
                 Icons.Filled.ShowChart, state.error?.takeUnless { state.hideAmounts } ?: stringResource(R.string.cartera_summary_error),
@@ -276,11 +275,11 @@ internal fun PortfolioContent(
                         val allocation = detail?.allocation?.takeIf { it.rows.isNotEmpty() }
                         if (state.portfolio == null && allocation != null) item {
                             AllocationCard(allocation, detail.projection?.monthlyPaceMinor, state.hideAmounts,
-                                onEditAllocation.takeIf { state.localOnly })
-                        } else if (state.portfolio == null && state.localOnly) item { NoAllocationCard(onEditAllocation) }
+                                onEditAllocation.takeIf { state.canEditPortfolio })
+                        } else if (state.portfolio == null && state.canEditPortfolio) item { NoAllocationCard(onEditAllocation) }
                         item {
                             SectionCard {
-                                PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport, onAddProduct.takeIf { state.localOnly })
+                                PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport, onAddProduct.takeIf { state.canEditPortfolio })
                                 summary.productsByValue().forEach { product ->
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                     ProductRow(product, summary.currency, colors.product(product.id), state.portfolio != null, hiddenAmount, formatValue) {
@@ -642,47 +641,6 @@ private fun SecondaryText(text: String) {
 @StringRes
 internal fun unitsLabel(product: SyncProductoEntity?): Int =
     if (InvestmentMovementRules.isPrivateEquity(product)) R.string.cartera_units else R.string.cartera_units_optional
-
-@Composable
-fun PurchaseDialog(
-    products: List<SyncProductoEntity>, accounts: List<Account>, error: String?,
-    onDismiss: () -> Unit,
-    onSave: (String?, LocalDate, String, String, String, String?, String) -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    var product by remember { mutableStateOf<SyncProductoEntity?>(null) }
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    var amount by remember { mutableStateOf("") }
-    var units by remember { mutableStateOf("") }
-    var commission by remember { mutableStateOf("") }
-    var account by remember { mutableStateOf<Account?>(null) }
-    var note by remember { mutableStateOf("") }
-    val filtered = products.filter { it.nombre.contains(query, ignoreCase = true) || it.corto.orEmpty().contains(query, ignoreCase = true) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.cartera_purchase_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (products.isEmpty()) Text(stringResource(R.string.cartera_no_products_help)) else {
-                    OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.cartera_search_product)) }, singleLine = true)
-                    DropdownField(stringResource(R.string.cartera_product), filtered, product, { it.nombre }, { product = it })
-                }
-                DateField(stringResource(R.string.cartera_date), date, { date = it })
-                AmountField(stringResource(R.string.cartera_amount), amount, { amount = it }, suffix = "EUR")
-                AmountField(stringResource(unitsLabel(product)), units, { units = it })
-                AmountField(stringResource(R.string.cartera_commission_optional), commission, { commission = it }, suffix = "EUR")
-                DropdownField(
-                    stringResource(R.string.cartera_liquidity_account), accounts.filter { it.currency == "EUR" && !it.archived }, account,
-                    { it.name }, { account = it }, noneLabel = stringResource(R.string.cartera_no_account),
-                )
-                OutlinedTextField(note, { note = it }, label = { Text(stringResource(R.string.cartera_note)) }, modifier = Modifier.fillMaxWidth())
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = { Button(enabled = products.isNotEmpty(), onClick = { onSave(product?.id, date, amount, units, commission, account?.id, note) }) { Text(stringResource(R.string.common_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
-    )
-}
 
 private const val UNIT_DECIMALS = 8
 

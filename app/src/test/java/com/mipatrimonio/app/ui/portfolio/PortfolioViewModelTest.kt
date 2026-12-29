@@ -19,6 +19,7 @@ import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.ui.components.WealthAmounts
 import com.mipatrimonio.app.ui.components.WealthState
+import com.mipatrimonio.app.ui.settings.SettingsViewModel
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -68,7 +69,30 @@ class PortfolioViewModelTest {
         assertEquals(PortfolioStatus.READY, PortfolioViewModel(ready, ledger, settingsRule.repository).uiState.first { !it.loading }.status)
     }
 
-    @Test fun `con cuenta la TIR y los bloques vacíos distinguen el origen sin habilitar la edición local`() {
+    @Test fun `la versión lite se conserva y solo limita la edición con cuenta`() = runTest {
+        val settings = settingsRule.repository
+        val preferences = SettingsViewModel(settings)
+        val model = PortfolioViewModel(FakeGateway(true), ledger, settings)
+        val local = model.uiState.first { !it.loading && it.localOnly }
+        assertTrue(local.canEditPortfolio)
+        assertFalse(preferences.uiState.first { !it.isLoading }.liteMode)
+
+        settings.setSyncProfile("profile")
+        settings.setSyncEmail("test@example.org")
+        assertTrue(model.uiState.first { !it.loading && !it.localOnly }.canEditPortfolio)
+        assertFalse(preferences.uiState.first { it.signedIn }.liteMode)
+        preferences.setLiteMode(true)
+        assertTrue(preferences.uiState.first { it.liteMode }.signedIn)
+        assertFalse(model.uiState.first { !it.loading && !it.canEditPortfolio }.localOnly)
+        assertFalse(settingsRule.reopen().settings.first { it.liteMode }.canEditPortfolio)
+
+        settings.setSyncEmail(null)
+        settings.setSyncProfile(null)
+        assertTrue(model.uiState.first { !it.loading && it.localOnly }.canEditPortfolio)
+        assertTrue(preferences.uiState.first { !it.signedIn }.liteMode)
+    }
+
+    @Test fun `con cuenta la TIR y los bloques vacíos distinguen el origen`() {
         val base = (PortfolioSummaryParser.parse(VALID_JSON) as PortfolioSummaryResult.Success).summary
         val published = base.copy(source = PortfolioSource.PUBLISHED, localPricesAt = Instant.EPOCH)
         val own = published.copy(source = PortfolioSource.OWN)

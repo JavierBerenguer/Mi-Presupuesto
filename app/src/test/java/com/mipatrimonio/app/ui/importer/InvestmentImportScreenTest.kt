@@ -22,7 +22,7 @@ import com.mipatrimonio.app.data.importer.investments.LocalImport
 import com.mipatrimonio.app.data.importer.investments.MercadoImportacion
 import com.mipatrimonio.app.data.importer.investments.Registro
 import com.mipatrimonio.app.data.repository.LedgerRepository
-import com.mipatrimonio.app.data.sync.LocalInvestments
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.ui.common.LocalOnly
@@ -69,7 +69,7 @@ class InvestmentImportScreenTest {
                 override suspend fun serie(producto: Registro) = error("Sin serie")
                 override suspend fun cambio(moneda: String) = error("Sin cambio")
             }
-            val model = InvestmentImportModel(app, LocalImport(db, sync.localInvestments, { market }), false)
+            val model = InvestmentImportModel(app, LocalImport(db, sync.portfolioEditor, { market }), false)
             val restoration = StateRestorationTester(compose)
             restoration.setContent {
                 val state by model.uiState.collectAsStateWithLifecycle()
@@ -97,7 +97,7 @@ class InvestmentImportScreenTest {
 
     @Test fun hayQueConfirmarTrasLeerElEfectoSobreLasCuentas() {
         var confirmed = false
-        compose.setContent { ClearInvestmentsDialog(LocalInvestments.ClearEffect(3, 2), { confirmed = true }, {}) }
+        compose.setContent { ClearInvestmentsDialog(PortfolioEditor.ClearEffect(3, 2), { confirmed = true }, {}) }
         compose.onNodeWithText("cuentas: 3", substring = true).assertExists()
         compose.onNodeWithText("archivarán: 2", substring = true).assertExists()
         compose.onNodeWithText("saldo", substring = true).assertExists()

@@ -36,6 +36,7 @@ import com.mipatrimonio.app.ui.common.ConfirmDialog
 import com.mipatrimonio.app.ui.common.DropdownField
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.LocalOnly
+import com.mipatrimonio.app.ui.common.SwitchRow
 import com.mipatrimonio.app.ui.navigation.Rutas
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.common.appViewModel
@@ -87,6 +88,14 @@ fun SettingsScreen(
                 ) {
                     Text(stringResource(R.string.aj_dark_mode), modifier = Modifier.weight(1f))
                     Switch(checked = state.darkMode, onCheckedChange = viewModel::setDarkMode)
+                }
+                if (state.signedIn) {
+                    SwitchRow(
+                        label = stringResource(R.string.aj_lite_mode),
+                        checked = state.liteMode,
+                        note = stringResource(R.string.aj_lite_mode_note),
+                        onChange = viewModel::setLiteMode,
+                    )
                 }
                 DropdownField(
                     label = stringResource(R.string.aj_base_currency),

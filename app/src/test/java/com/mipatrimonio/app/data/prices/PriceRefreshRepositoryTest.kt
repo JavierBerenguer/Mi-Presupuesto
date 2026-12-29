@@ -125,7 +125,7 @@ class PriceRefreshRepositoryTest {
         assertEquals(4, dao.observeSeries().first().size)
         repository.completeHistory()
         assertEquals(5, requests.size)
-        sync.localInvestments.saveProduct("a", requireNotNull(dao.producto("a")).let {
+        sync.portfolioEditor.saveProduct("a", requireNotNull(dao.producto("a")).let {
             com.mipatrimonio.app.data.sync.LocalProduct(it.nombre, it.tipo, fuente = "yahoo", codigo = "X")
         })
         assertFalse(dao.historico().any { it.clave == "p:a" })

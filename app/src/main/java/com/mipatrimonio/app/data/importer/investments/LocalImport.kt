@@ -1,7 +1,7 @@
 package com.mipatrimonio.app.data.importer.investments
 
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.sync.LocalInvestments
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 /** Una instancia por pantalla. Los archivos y las respuestas solo se conservan hasta confirmar o salir. */
 internal class LocalImport(
     private val db: AppDatabase,
-    private val local: LocalInvestments,
+    private val local: PortfolioEditor,
     private val market: () -> MercadoImportacion,
 ) {
     private val dao = db.syncDao()

@@ -161,7 +161,7 @@ class EngineCloudTest {
                 val cfg = case.getJSONObject("cfg")
                 receive(sync, cfg)
                 prices(db, case, root.getJSONArray("series"))
-                val input = LocalInvestments(db, settings.repository, { day }, { "" }).engineInput(emptyMap(), profile).first()
+                val input = PortfolioEditor(db, settings.repository, { day }, { "" }).engineInput(emptyMap(), profile).first()
                 val accounts = ledger.accounts.first()
                 val cash = engineAccounts(accounts, emptyList(), emptyList(), ledger.accountBalances.first(),
                     input.rows, emptyMap(), day)
@@ -335,7 +335,7 @@ class EngineCloudTest {
             })
             val dao = db.syncDao()
             dao.upsertMovimiento(checkNotNull(dao.movimiento("a")).copy(id = "0", creadoAt = null))
-            val source = LocalInvestments(db, settings.repository, { day }, { "" }).engineInput(emptyMap(), profile)
+            val source = PortfolioEditor(db, settings.repository, { day }, { "" }).engineInput(emptyMap(), profile)
             suspend fun entry() = source.first().input(day, EngineAccounts()) { _, _ -> error("Falta un cierre") }
             assertEquals(listOf("z", "a", "b", "0"), entry().movimientos.map { it.id })
             assertEquals(7512L, source.first().valuations.single().valorMinor)

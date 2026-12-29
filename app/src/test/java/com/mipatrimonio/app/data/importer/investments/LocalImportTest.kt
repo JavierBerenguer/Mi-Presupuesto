@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 class LocalImportTest {
     @get:Rule val settings = SettingsStoreRule()
     private lateinit var db: AppDatabase
-    private lateinit var local: LocalInvestments
+    private lateinit var local: PortfolioEditor
     private lateinit var imports: LocalImport
     private val dao get() = db.syncDao()
     private var searches = 0
@@ -34,7 +34,7 @@ class LocalImportTest {
     @Before fun setup() {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
-        local = LocalInvestments(db, settings.repository, { LocalDate.of(2026, 1, 1) }, { "2026-01-01T00:00:00Z" })
+        local = PortfolioEditor(db, settings.repository, { LocalDate.of(2026, 1, 1) }, { "2026-01-01T00:00:00Z" })
         imports = LocalImport(db, local, market = {
             object : MercadoImportacion {
                 override suspend fun buscar(identificador: String): Registro {
@@ -221,7 +221,7 @@ class LocalImportTest {
         preview()
         settings.repository.setSyncEmail("prueba@example.org")
         assertTrue(runCatching { confirm() }.isFailure)
-        assertTrue(runCatching { local.clear(LocalInvestments.ClearEffect(0, 0)) }.isFailure)
+        assertTrue(runCatching { local.clear(PortfolioEditor.ClearEffect(0, 0)) }.isFailure)
         assertFalse(dao.hasInvestments(LOCAL_PROFILE))
     }
 
@@ -254,10 +254,10 @@ class LocalImportTest {
         val rule = RecurringRuleEntity("r", "INVERSION", 5000, "EUR", "a", null, null, "", "", 0, 1, "MONTHS", null, "NO", null, null, false, 0, 0, productId = product.id)
         db.recurringRuleDao().upsert(rule)
         db.recurringRuleDao().upsert(rule.copy(id = "gasto", productId = null))
-        assertEquals(LocalInvestments.ClearEffect(1, 1), local.clearEffect())
-        assertTrue(runCatching { local.clear(LocalInvestments.ClearEffect(0, 1)) }.isFailure)
+        assertEquals(PortfolioEditor.ClearEffect(1, 1), local.clearEffect())
+        assertTrue(runCatching { local.clear(PortfolioEditor.ClearEffect(0, 1)) }.isFailure)
         assertTrue(dao.hasInvestments(LOCAL_PROFILE))
-        local.clear(LocalInvestments.ClearEffect(1, 1))
+        local.clear(PortfolioEditor.ClearEffect(1, 1))
         assertEquals(listOf("gasto"), db.recurringRuleDao().getActive().map { it.id })
         assertFalse(dao.hasInvestments(LOCAL_PROFILE))
         assertNull(dao.observeAjustes(LOCAL_PROFILE).first())

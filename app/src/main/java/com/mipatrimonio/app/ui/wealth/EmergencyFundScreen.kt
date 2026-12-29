@@ -61,7 +61,7 @@ internal fun EmergencyFundContent(
     val fund = detail?.fund
     if (detail == null || fund == null) {
         MissingWealthBlock(amounts)
-        if (amounts.localOnly) EditFundButton(R.string.goal_fund_set, onEditGoal)
+        if (amounts.canEditPortfolio) EditFundButton(R.string.goal_fund_set, onEditGoal)
     } else {
         FundHeadline(fund, cushion?.averageLivingExpenseMinor?.takeIf { baseCurrency == WEALTH_CURRENCY }, amounts, onEditGoal)
         FundAccounts(fund, detail.names, amounts)
@@ -100,11 +100,11 @@ private fun FundHeadline(fund: EmergencyFund, averageExpenseMinor: Long?, amount
                 amounts.money(kotlin.math.abs(surplus)),
                 valueColor = amountColor(surplus, amounts.hidden),
             )
-            if (!amounts.localOnly) WealthNote(stringResource(R.string.wealth_fund_edit_goal))
-        } else if (!amounts.localOnly) {
+            if (!amounts.canEditPortfolio) WealthNote(stringResource(R.string.wealth_fund_edit_goal))
+        } else if (!amounts.canEditPortfolio) {
             WealthNote(stringResource(R.string.wealth_fund_set_goal))
         }
-        if (amounts.localOnly) EditFundButton(if (goal == null) R.string.goal_fund_set else R.string.goal_fund_edit, onEditGoal)
+        if (amounts.canEditPortfolio) EditFundButton(if (goal == null) R.string.goal_fund_set else R.string.goal_fund_edit, onEditGoal)
     }
 }
 
@@ -129,7 +129,7 @@ private fun FundAccounts(fund: EmergencyFund, names: Map<String, String>, amount
                 }
             }
         }
-        WealthNote(stringResource(if (amounts.localOnly) R.string.wealth_fund_edit_accounts_local else R.string.wealth_fund_edit_accounts))
+        WealthNote(stringResource(if (amounts.canEditPortfolio) R.string.wealth_fund_edit_accounts_local else R.string.wealth_fund_edit_accounts))
     }
 }
 

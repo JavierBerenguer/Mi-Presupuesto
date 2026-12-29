@@ -142,7 +142,7 @@ class RecurringViewModelsTest {
     @Test
     fun `compra recurrente permite seleccionar el fondo local sin cuenta conectada`() = runTest {
         val sync = SyncRepository(db, settings, ledger, { _, _ -> error("Sin red") }, clock = { 10L }, today = { today })
-        val id = sync.localInvestments.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
+        val id = sync.portfolioEditor.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
         val vm = RecurringFormViewModel(
             recurring, ledger, null, { today },
             products = sync.productos,

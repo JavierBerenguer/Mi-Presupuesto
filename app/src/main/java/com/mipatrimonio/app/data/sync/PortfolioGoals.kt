@@ -5,7 +5,6 @@ import com.mipatrimonio.app.data.db.SyncDao
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
 import java.math.RoundingMode.HALF_EVEN
-import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -126,11 +125,10 @@ internal object GoalRules {
     private fun JSONObject.minor(key: String) = MoneyMath.toMinor(decimal(key), "EUR")
 }
 
-/** Objetivos de quien usa solo la app. Con cuenta se guardan en ella y se cambian en la web. */
-class LocalGoals internal constructor(
-    private val investments: LocalInvestments, private val dao: SyncDao, private val now: () -> String,
+class PortfolioGoals internal constructor(
+    private val investments: PortfolioEditor, private val dao: SyncDao, private val now: () -> String,
 ) {
-    suspend fun load(): Goals = GoalRules.read(dao.observeAjustes(LOCAL_PROFILE).first()?.datosJson)
+    suspend fun load(): Goals = GoalRules.read(dao.goalsFor(investments.profile())?.datosJson)
 
     suspend fun saveFund(goal: FundGoal?) = save("colchon", goal?.let(GoalRules::fund))
     suspend fun saveAllocation(goal: AllocationGoal?) = save("objetivoReparto", goal?.let(GoalRules::allocation))
@@ -138,10 +136,13 @@ class LocalGoals internal constructor(
     /** Sin importes, vuelven los de partida. */
     suspend fun saveMilestones(amounts: List<Long>?) = save("hitos", amounts?.let(GoalRules::milestones))
 
-    private suspend fun save(key: String, value: Any?) = investments.write {
-        val data = dao.observeAjustes(LOCAL_PROFILE).first()?.datosJson?.let(::JSONObject) ?: JSONObject()
+    private suspend fun save(key: String, value: Any?) = investments.edit {
+        val data = dao.goalsFor(profile)?.datosJson?.let { CloudCipher.parseJson(it) as JSONObject } ?: JSONObject()
         data.put(key, value)
-        if (data.length() == 0) dao.deleteAjustes(LOCAL_PROFILE)
-        else dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE, data.toString(), now()))
+        if (data.length() == 0) dao.deleteAjustes(profile)
+        else {
+            dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), now()))
+        }
+        queue("ajustes_cartera", "$profile:$key", JSONObject().put("datos", JSONObject().put(key, value ?: JSONObject.NULL)))
     }
 }

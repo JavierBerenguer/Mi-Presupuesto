@@ -6,6 +6,7 @@ import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.prices.ProductCandidate
+import com.mipatrimonio.app.data.repository.Settings
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.calc.motor.esMonetario
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -22,11 +23,13 @@ import org.json.JSONObject
 const val LOCAL_PROFILE = "local"
 
 /**
- * Sin cuenta, un traspaso o un ajuste de la plantilla solo se corrige borrándolo. Los de MyInvestor se corrigen
+ * Un traspaso o un ajuste de la plantilla solo se corrige borrándolo. Los de MyInvestor se corrigen
  * volviendo a importar: borrar solo el traspaso dejaría en el fondo de origen unidades que ya salieron.
  */
-internal fun SyncMovimientoEntity.isLocalDeletable() =
-    perfilId == LOCAL_PROFILE && !(tipo == "traspaso" && origen == "myinvestor")
+internal fun SyncMovimientoEntity.canDeleteFromPortfolio() =
+    (perfilId == LOCAL_PROFILE || tipo == "traspaso" || tipo == "ajuste") &&
+        !(tipo == "traspaso" && (origen == "myinvestor" ||
+            (origen == "importacion" && extra == null) || extra?.let { JSONObject(it).optString("origen") } == "myinvestor"))
 
 data class LocalProduct(
     val nombre: String,
@@ -79,16 +82,18 @@ fun SyncProductoEntity.toLocalProduct(): LocalProduct {
     )
 }
 
-class LocalInvestments internal constructor(
+class PortfolioEditor internal constructor(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
     private val today: () -> LocalDate,
     private val now: () -> String,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val onEdited: suspend (Boolean) -> Unit = {},
 ) {
     private val dao = db.syncDao()
-    val goals = LocalGoals(this, dao, now)
+    val goals = PortfolioGoals(this, dao, now)
     val valuations: Flow<List<SyncValoracionEntity>> = settings.settings.flatMapLatest {
-        if (it.localOnly) dao.observeValoraciones(LOCAL_PROFILE) else flowOf(emptyList())
+        it.investmentProfile?.let(dao::observeValoraciones) ?: flowOf(emptyList())
     }
 
     internal fun engineInput(productTypes: Map<String, String>, perfilId: String = LOCAL_PROFILE): Flow<EngineInput> {
@@ -127,10 +132,11 @@ class LocalInvestments internal constructor(
         db.recurringRuleDao().archiveInvestments(System.currentTimeMillis())
     }
 
-    // Los avisos pueden tener ya la transacción de Room. Esperar aquí al bloqueo de modo invertiría el orden.
+    // Las operaciones no pasan por [edit]: también se anotan en la versión lite y desde los avisos, que pueden tener ya
+    // la transacción de Room. Esperar aquí al bloqueo de modo invertiría el orden.
     internal suspend fun saveMovement(value: SyncMovimientoEntity, old: SyncMovimientoEntity?) = db.withTransaction {
         check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }
-        product(value.productoId)
+        product(LOCAL_PROFILE, value.productoId)
         val current = dao.movimiento(value.id)
         if (old == null && current != null) return@withTransaction
         require(old == null || current?.perfilId == LOCAL_PROFILE && current.deletedAt == null) {
@@ -144,43 +150,118 @@ class LocalInvestments internal constructor(
         db.withTransaction { block() }
     }
 
-    private suspend fun product(id: String) = requireNotNull(
-        dao.producto(id)?.takeIf { it.perfilId == LOCAL_PROFILE && it.deletedAt == null },
-    ) { "Ese producto ya no existe." }
+    internal suspend fun profile() = settings.settings.first().requireProfile()
 
-    suspend fun saveProduct(id: String? = null, product: LocalProduct): String = write {
-        val old = id?.let { this.product(it) }
-        val row = LocalInvestmentRules.product(product, old, now())
+    private fun Settings.requireProfile() = checkNotNull(investmentProfile) {
+        "Falta el perfil de la cuenta. Puedes cerrar sesión para usar la cartera local."
+    }
+
+    internal suspend fun <T> edit(block: suspend Edit.() -> T): T = settings.investmentModeLock.withLock {
+        val config = settings.settings.first()
+        check(config.canEditPortfolio) { "La versión lite no permite este cambio." }
+        val edit = Edit(config.requireProfile())
+        db.withTransaction {
+            if (edit.profile != LOCAL_PROFILE) {
+                dao.markEdited(edit.profile)
+                dao.ensureBase(edit.profile)
+            }
+            edit.block()
+        }.also {
+            if (edit.profile != LOCAL_PROFILE) onEdited(edit.accountTouched)
+        }
+    }
+
+    private suspend fun product(profile: String, id: String): SyncProductoEntity {
+        val row = dao.producto(id)
+        check(row == null || row.perfilId == profile) { "Ha cambiado la cartera." }
+        return requireNotNull(row?.takeIf { it.deletedAt == null }) { "Ese producto ya no existe." }
+    }
+
+    internal inner class Edit(val profile: String) {
+        suspend fun queue(table: String, id: String, fields: JSONObject) {
+            if (profile == LOCAL_PROFILE) return
+            fields.put("perfil_id", profile)
+            if (table != "ajustes_cartera") fields.put("id", id)
+            dao.replaceOutbox(table, id, CloudCipher.queueJson(fields), clock())
+        }
+
+        var accountTouched = false
+            private set
+
+        suspend fun retireMovement(row: SyncMovimientoEntity, at: String) {
+            require(row.perfilId == profile && row.deletedAt == null) { "Esta operación ya no existe." }
+            if (row.cuentaId != null) accountTouched = true
+            val deleted = row.copy(deletedAt = at, updatedAt = at)
+            if (profile == LOCAL_PROFILE) dao.upsertMovimiento(deleted) else dao.replaceMovimiento(deleted)
+            queue("movimientos", row.id, JSONObject().put("deleted_at", at))
+        }
+
+        suspend fun retireValuation(id: String, at: String) {
+            dao.deleteValoracion(id)
+            queue("valoraciones", id, JSONObject().put("deleted_at", at))
+        }
+    }
+
+    suspend fun saveProduct(id: String? = null, product: LocalProduct): String = edit {
+        val old = id?.let { this@PortfolioEditor.product(profile, it) }
+        val row = LocalInvestmentRules.product(product, old, now()).copy(perfilId = profile)
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
             dao.forceDeleteProductPrices(listOf(old.id))
         }
         dao.upsertProducto(row)
+        queue("productos", row.id, JSONObject().put("nombre", row.nombre).put("tipo", row.tipo)
+            .put("corto", row.corto ?: JSONObject.NULL).put("fuente", row.fuente ?: JSONObject.NULL)
+            .put("codigo", row.codigo ?: JSONObject.NULL).put("moneda", row.moneda)
+            .put("identificador", row.identificador ?: JSONObject.NULL)
+            .put("extra", CloudCipher.parseJson(row.extra ?: "{}")))
         row.id
     }
 
-    suspend fun deleteProduct(id: String) = write {
+    suspend fun deleteProduct(id: String) = edit {
         val at = now()
-        dao.upsertProducto(product(id).copy(deletedAt = at, updatedAt = at))
-        dao.markProductMovementsDeleted(LOCAL_PROFILE, id, at)
-        dao.deleteProductValuations(LOCAL_PROFILE, id)
+        dao.upsertProducto(product(profile, id).copy(deletedAt = at, updatedAt = at))
+        queue("productos", id, JSONObject().put("deleted_at", at))
+        dao.movimientosOf(profile).filter { it.deletedAt == null && (it.productoId == id || it.destinoId == id) }
+            .forEach { retireMovement(it, at) }
+        dao.valoracionesForBackup(profile).filter { it.productoId == id }.forEach { retireValuation(it.id, at) }
         dao.forceDeleteProductPrices(listOf(id))
+    }
+
+    internal suspend fun deleteMovement(id: String) = edit {
+        val row = requireNotNull(dao.movimiento(id)?.takeIf { it.canDeleteFromPortfolio() })
+        product(profile, row.productoId)
+        retireMovement(row, now())
     }
 
     suspend fun saveValuation(
         id: String? = null, productId: String, date: LocalDate, valueMinor: Long, contributedMinor: Long? = null,
-    ): String = write {
-        product(productId)
+    ): String = edit {
+        product(profile, productId)
         LocalInvestmentRules.valuation(date, valueMinor, contributedMinor, today())
-        require(id == null || dao.hasValuation(LOCAL_PROFILE, id)) { "Ese valor ya no existe." }
-        val existing = dao.valuationOn(LOCAL_PROFILE, productId, date.toString())
+        require(id == null || dao.valuation(id)?.let { it.perfilId == profile && it.productoId == productId } == true) {
+            "Ese valor ya no existe."
+        }
+        val existing = dao.valuationOn(profile, productId, date.toString())
         val key = id ?: existing ?: UUID.randomUUID().toString()
-        if (existing != null && existing != key) dao.deleteValoracion(existing)
-        dao.upsertValoracion(SyncValoracionEntity(key, LOCAL_PROFILE, productId, date.toString(), valueMinor, contributedMinor))
+        if (existing != null && existing != key) retireValuation(existing, now())
+        dao.upsertValoracion(SyncValoracionEntity(key, profile, productId, date.toString(), valueMinor, contributedMinor))
+        queue("valoraciones", key, JSONObject().put("deleted_at", JSONObject.NULL).put("producto_id", productId).put("fecha", date.toString())
+            .put("valor", MoneyMath.toDecimal(valueMinor, "EUR"))
+            .put("aportado", contributedMinor?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL))
         key
     }
 
-    suspend fun deleteValuation(id: String) = write {
-        require(dao.hasValuation(LOCAL_PROFILE, id)) { "Ese valor ya no existe." }
-        dao.deleteValoracion(id)
+    /** El valor pasa a la fila que ya tiene la nube ese día. Va dentro de la transacción del envío, en cualquier modo. */
+    internal suspend fun adoptValuationId(value: SyncValoracionEntity, remote: String, fields: JSONObject) {
+        val edit = Edit(value.perfilId)
+        edit.retireValuation(value.id, now())
+        dao.upsertValoracion(value.copy(id = remote))
+        edit.queue("valoraciones", remote, fields)
+    }
+
+    suspend fun deleteValuation(id: String) = edit {
+        val row = requireNotNull(dao.valuation(id)?.takeIf { it.perfilId == profile }) { "Ese valor ya no existe." }
+        product(profile, row.productoId)
+        retireValuation(id, now())
     }
 }

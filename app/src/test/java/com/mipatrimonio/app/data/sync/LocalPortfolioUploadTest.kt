@@ -1,10 +1,6 @@
 package com.mipatrimonio.app.data.sync
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.backup.BackupRepository
-import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncHistoricoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
@@ -14,99 +10,25 @@ import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountBalanceRecord
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.model.MoneyMath
-import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.math.BigDecimal
-import java.time.LocalDate
-import java.util.Base64
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
-class LocalPortfolioUploadTest {
-    @get:Rule val settings = SettingsStoreRule()
-    @get:Rule val otherSettings = SettingsStoreRule()
-    private val server = FakeSupabase().apply { checkPortfolioKeys = true }
-    private val cipher = CloudCipher(ByteArray(32) { it.toByte() })
-    private val day = LocalDate.of(2026, 1, 2)
-    private val fund = LocalProduct("Fondo privado", "fondo")
-    private val account = "11111111-1111-1111-1111-111111111111"
-    private lateinit var db: AppDatabase
-    private val dao get() = db.syncDao()
-    private lateinit var sync: SyncRepository
-    private lateinit var vault: FakeVault
-
-    private fun database() = Room.inMemoryDatabaseBuilder(
-        ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java,
-    ).allowMainThreadQueries().build()
-
-    private fun device() = FakeVault().apply {
-        if (server.encryption != null) record.write(JSONObject().put("owner", server.userId).put("id", "m")
-            .put("key", Base64.getEncoder().encodeToString(cipher.key)).toString())
-    }
-
-    private var transport = SyncTransport { server.handle(it) }
-
-    private fun repository(database: AppDatabase, store: SettingsStoreRule, storage: FakeVault): SyncRepository =
-        SyncRepository(database, store.repository, LedgerRepository(database), { _, _ ->
-            server.client(storage) { transport.execute(it) }
-        },
-            clock = { 1767355200000L }, today = { day })
-
-    @Before fun setup() {
-        db = database()
-        vault = device()
-        sync = repository(db, settings, vault)
-    }
-
-    @After fun close() = db.close()
-
-    private fun encrypted() {
-        server.encryption = "activo"
-        server.device = JSONObject("""{"id":"m","estado":"autorizado"}""")
-        vault = device()
-        sync = repository(db, settings, vault)
-    }
-
-    private suspend fun connect(repo: SyncRepository = sync) {
-        repo.signIn("https://example.supabase.co", "sb_publishable_test", "test@example.org", "test")
-    }
-
-    private fun seed(table: String, data: String) {
-        val row = JSONObject(data)
-        server.seed(table, if (server.encryption == null) row else cipher.encrypt(table, row))
-    }
-
-    private fun read(table: String, id: String): JSONObject {
-        val row = server.rows(table).getValue(id)
-        if (server.encryption == null) return row
-        assertTrue(table, row.getJSONObject("cifrado").length() > 0)
-        return cipher.decrypt(table, row, active = true)
-    }
-
-    private fun profile() = seed("perfiles", """{"id":"p","nombre":"Principal","orden":0}""")
-    private fun cloudProduct() = seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","moneda":"EUR"}""")
-
+internal class LocalPortfolioUploadTest : PortfolioSyncTest() {
     @Test fun conservaLaCarteraAlConectar() = isolation()
     @Test fun conservaLaCarteraAlConectarConCifrado() { encrypted(); isolation() }
 
     private fun isolation() = runBlocking {
         profile()
         cloudProduct()
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         val op = sync.crearCompra(id, day, 100, BigDecimal.ONE)
-        sync.localInvestments.saveValuation(null, id, day, 130, 100)
-        sync.localInvestments.goals.saveMilestones(listOf(12300L))
+        sync.portfolioEditor.saveValuation(null, id, day, 130, 100)
+        sync.portfolioEditor.goals.saveMilestones(listOf(12300L))
         val date = day.toString()
         dao.upsertPrecios(listOf(SyncPrecioEntity(id, date, "1", "Fondos", "2026-01-02T00:00:00Z")))
         dao.upsertCierres(listOf(SyncCierreEntity(id, date, "1")))
@@ -122,8 +44,8 @@ class LocalPortfolioUploadTest {
         sync.signOut()
         assertEquals(original, sync.productos.first().single())
         assertEquals(op, sync.movimientos.first().single().id)
-        assertEquals(130L, sync.localInvestments.valuations.first().single().valorMinor)
-        assertEquals(listOf(12300L), sync.localInvestments.goals.load().milestonesMinor)
+        assertEquals(130L, sync.portfolioEditor.valuations.first().single().valorMinor)
+        assertEquals(listOf(12300L), sync.portfolioEditor.goals.load().milestonesMinor)
         assertEquals(id, dao.allPrecios().single().productoId)
         assertEquals(id, dao.cierreIds().single())
         assertEquals("p:$id", dao.historico().single().clave)
@@ -131,7 +53,7 @@ class LocalPortfolioUploadTest {
 
     @Test fun productoNuevoEntreLaSincronizacionYElEnvio() = runBlocking {
         profile()
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         connect()
         assertTrue(requireNotNull(sync.localPortfolioOffer.first()).canUpload)
         transport = SyncTransport { request ->
@@ -147,8 +69,8 @@ class LocalPortfolioUploadTest {
     @Test fun conservaObjetivosExistentes() = runBlocking {
         profile()
         seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200]}}""")
-        sync.localInvestments.saveProduct(product = fund)
-        sync.localInvestments.goals.saveMilestones(listOf(12300L))
+        sync.portfolioEditor.saveProduct(product = fund)
+        sync.portfolioEditor.goals.saveMilestones(listOf(12300L))
         connect()
         assertTrue(sync.uploadLocalPortfolio())
         assertEquals(200, read("ajustes_cartera", "p").getJSONObject("datos").getJSONArray("hitos").getInt(0))
@@ -157,7 +79,7 @@ class LocalPortfolioUploadTest {
     @Test fun productoBorradoEnLaCuentaTambienImpideLaSubida() = runBlocking {
         profile()
         seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","deleted_at":"2026-01-01T00:00:00Z"}""")
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         connect()
         assertFalse(requireNotNull(sync.localPortfolioOffer.first()).canUpload)
         assertFalse(sync.uploadLocalPortfolio())
@@ -168,7 +90,7 @@ class LocalPortfolioUploadTest {
     @Test fun dividendoRepetidoNoDetieneCuentasNiApuntes() = runBlocking {
         profile()
         cloudProduct()
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         val op = sync.crearCompra(id, day, 100, BigDecimal.ONE)
         dao.upsertMovimiento(requireNotNull(dao.movimiento(op)).copy(tipo = "dividendo", unidades = "0"))
         seed("movimientos", """{"id":"$op","perfil_id":"p","producto_id":"web","tipo":"dividendo",
@@ -185,7 +107,7 @@ class LocalPortfolioUploadTest {
         assertEquals("Banco", db.accountDao().getById(account)?.name)
         assertEquals(500L, db.transactionDao().getById(entry)?.amountMinor)
         sync.signOut()
-        sync.localInvestments.clear(sync.localInvestments.clearEffect())
+        sync.portfolioEditor.clear(sync.portfolioEditor.clearEffect())
         server.events.clear()
         connect()
         assertEquals(1, server.events.count { it == "GET productos" })
@@ -193,7 +115,7 @@ class LocalPortfolioUploadTest {
     }
 
     @Test fun referenciasAusentesImpidenInclusoCrearElPerfil() = runBlocking {
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         val op = sync.crearCompra(id, day, 100, BigDecimal.ONE)
         val row = requireNotNull(dao.movimiento(op))
         connect()
@@ -220,7 +142,7 @@ class LocalPortfolioUploadTest {
 
     private fun roundTrip() = runBlocking {
         saveAccount()
-        val local = sync.localInvestments
+        val local = sync.portfolioEditor
         val id = local.saveProduct(product = fund)
         val target = local.saveProduct(product = fund.copy(nombre = "Destino"))
         dao.upsertProducto(requireNotNull(dao.producto(id)).copy(extra = """{"otra":42}"""))
@@ -299,7 +221,7 @@ class LocalPortfolioUploadTest {
     @Test fun reinicioTrasCadaEnvioCifrado() { encrypted(); restarts() }
 
     private fun restarts() = runBlocking {
-        val local = sync.localInvestments
+        val local = sync.portfolioEditor
         val id = local.saveProduct(product = fund)
         val buy = sync.crearCompra(id, day.minusDays(1), 100, BigDecimal.ONE)
         val row = requireNotNull(dao.movimiento(buy))
@@ -364,7 +286,7 @@ class LocalPortfolioUploadTest {
     @Test fun loEditadoEntreDosIntentosLlegaCifrado() { encrypted(); editedBetweenAttempts() }
 
     private fun editedBetweenAttempts() = runBlocking {
-        val local = sync.localInvestments
+        val local = sync.portfolioEditor
         val id = local.saveProduct(product = fund)
         val buy = sync.crearCompra(id, day, 10000, BigDecimal.ONE)
         val first = requireNotNull(dao.movimiento(buy))
@@ -383,8 +305,8 @@ class LocalPortfolioUploadTest {
         sync.signOut()
         dao.upsertProducto(requireNotNull(dao.producto(id)).copy(nombre = "Corregido", updatedAt = "2026-01-02T14:00:00Z"))
         dao.upsertMovimiento(first.copy(importeMinor = 15000, updatedAt = "2026-01-02T14:00:00Z"))
-        sync.localInvestments.deleteValuation(valuation)
-        sync.localInvestments.saveValuation(null, id, day, 140, 100)
+        sync.portfolioEditor.deleteValuation(valuation)
+        sync.portfolioEditor.saveValuation(null, id, day, 140, 100)
         vault = device()
         sync = repository(db, settings, vault)
         connect()
@@ -402,7 +324,7 @@ class LocalPortfolioUploadTest {
 
     private fun rejection() = runBlocking {
         profile()
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         val buy = sync.crearCompra(id, day, 100, BigDecimal.ONE)
         connect()
         server.rejectedIds += buy
@@ -425,7 +347,7 @@ class LocalPortfolioUploadTest {
     @Test fun saldoRechazadoImpideEnviarLaCartera() = runBlocking {
         profile()
         saveAccount()
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         sync.crearCompra(id, day, 100, BigDecimal.ONE, cuentaId = account)
         server.rejectedIds += "balance"
         connect()
@@ -438,7 +360,7 @@ class LocalPortfolioUploadTest {
         profile()
         cloudProduct()
         LedgerRepository(db) { 1000L }.saveAccount(Account(account, "Banco", AccountType.OTRA, "EUR", 50000, false, 1))
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         sync.crearCompra(id, day, 10000, BigDecimal.ONE, cuentaId = account)
         connect()
         assertEquals("web", sync.productos.first().single().id)
@@ -450,7 +372,7 @@ class LocalPortfolioUploadTest {
     @Test fun movilSinAutorizarNoOfreceNiMueveProductos() = runBlocking {
         server.encryption = "activo"
         server.authorized = false
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         connect()
         assertNull(sync.localPortfolioOffer.first())
         assertTrue(runCatching { sync.uploadLocalPortfolio() }.exceptionOrNull() is CloudAccessException)
@@ -459,7 +381,7 @@ class LocalPortfolioUploadTest {
     }
 
     @Test fun sesionCaducadaAlConfirmar() = runBlocking {
-        val id = sync.localInvestments.saveProduct(product = fund)
+        val id = sync.portfolioEditor.saveProduct(product = fund)
         connect()
         server.sessionExpired = true
         sync = repository(db, settings, vault)

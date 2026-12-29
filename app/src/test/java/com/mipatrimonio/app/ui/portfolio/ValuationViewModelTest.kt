@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.sync.LocalInvestments
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.data.sync.LocalProduct
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.time.LocalDate
@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 class ValuationViewModelTest {
     @get:Rule val settings = SettingsStoreRule()
     private lateinit var db: AppDatabase
-    private lateinit var repository: LocalInvestments
+    private lateinit var repository: PortfolioEditor
     private lateinit var vm: ValuationViewModel
     private val today = LocalDate.of(2026, 12, 28)
 
@@ -40,7 +40,7 @@ class ValuationViewModelTest {
         Dispatchers.setMain(Dispatchers.Unconfined)
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
-        repository = LocalInvestments(db, settings.repository, { today }, { "2026-12-28T12:00:00Z" })
+        repository = PortfolioEditor(db, settings.repository, { today }, { "2026-12-28T12:00:00Z" })
         val id = repository.saveProduct(product = LocalProduct("Piso", "inmueble"))
         vm = ValuationViewModel(repository, id) { today }
     }

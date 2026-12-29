@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
-import com.mipatrimonio.app.data.sync.LocalInvestments
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -29,7 +29,7 @@ internal data class ValuationState(
 )
 
 internal class ValuationViewModel(
-    private val repository: LocalInvestments,
+    private val repository: PortfolioEditor,
     private val productId: String,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {

@@ -42,6 +42,8 @@ class ProductFormViewModel internal constructor(
     internal constructor(id: String?, container: AppContainer) : this(
         id,
         load = {
+            val settings = container.settings.settings.first()
+            check(settings.canEditPortfolio)
             val products = container.sync.productos.first()
             val accounts = container.ledger.accounts.first()
             ProductFormState(
@@ -49,15 +51,15 @@ class ProductFormViewModel internal constructor(
                 brokers = accounts.filterNot { it.archived }.mapNotNull { it.institution }
                     .filter(String::isNotBlank).distinct().sorted(),
                 classes = products.mapNotNull { it.clase }.filter(String::isNotBlank).distinct().sorted(),
-                hideAmounts = container.settings.settings.first().hideAmounts,
+                hideAmounts = settings.hideAmounts,
             )
         },
         searchProducts = container.productSearch::search,
-        saveProduct = container.sync.localInvestments::saveProduct,
+        saveProduct = container.sync.portfolioEditor::saveProduct,
         refreshPrices = {
             container.scope.launch {
                 try {
-                    container.prices.refresh()
+                    container.sync.refreshPortfolio(container.prices)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

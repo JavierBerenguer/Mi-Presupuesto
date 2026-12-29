@@ -8,6 +8,8 @@ import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import org.json.JSONObject
 
 private fun instant(value: String) = try {
     OffsetDateTime.parse(value.trim().replace(' ', 'T')).toInstant()
@@ -40,9 +42,6 @@ interface SyncDao {
     @Query("SELECT id FROM sync_valoracion WHERE perfilId = :profile AND productoId = :product AND fecha = :date LIMIT 1")
     suspend fun valuationOn(profile: String, product: String, date: String): String?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM sync_valoracion WHERE perfilId = :profile AND id = :id)")
-    suspend fun hasValuation(profile: String, id: String): Boolean
-
     @Query("SELECT * FROM sync_valoracion WHERE perfilId = :perfilId ORDER BY fecha DESC")
     fun observeValoraciones(perfilId: String): Flow<List<SyncValoracionEntity>>
 
@@ -53,20 +52,24 @@ interface SyncDao {
     """)
     suspend fun hasInvestments(profile: String): Boolean
 
-    @Query("""
-        UPDATE sync_movimiento SET deletedAt = :at, updatedAt = :at
-        WHERE perfilId = :profile AND deletedAt IS NULL AND (productoId = :id OR destinoId = :id)
-    """)
-    suspend fun markProductMovementsDeleted(profile: String, id: String, at: String)
-
-    @Query("DELETE FROM sync_valoracion WHERE perfilId = :profile AND productoId = :id")
-    suspend fun deleteProductValuations(profile: String, id: String)
-
-
     @Query("SELECT * FROM sync_perfil WHERE deletedAt IS NULL ORDER BY orden, nombre") fun observePerfiles(): Flow<List<SyncPerfilEntity>>
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY nombre") fun observeProductos(perfilId: String): Flow<List<SyncProductoEntity>>
     @Query("SELECT * FROM sync_movimiento WHERE perfilId = :perfilId AND deletedAt IS NULL ORDER BY fecha DESC") fun observeMovimientos(perfilId: String): Flow<List<SyncMovimientoEntity>>
-    @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId") fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
+    @Query("SELECT * FROM sync_resumen WHERE perfilId = :perfilId")
+    fun observeResumen(perfilId: String): Flow<SyncResumenEntity?>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_resumen JOIN sync_cursor ON ultimoUpdatedAt = updatedAt " +
+        "WHERE perfilId = :perfilId AND tabla = '" + LedgerNames.EDIT + "' || :perfilId)")
+    fun observeEditMarker(perfilId: String): Flow<Boolean>
+
+    @Query("SELECT json FROM sync_outbox WHERE tabla IN ('productos', 'valoraciones', 'ajustes_cartera')")
+    fun observePendingEdits(): Flow<List<String>>
+
+    fun observeEdited(perfilId: String): Flow<Boolean> =
+        combine(observeEditMarker(perfilId), observePendingEdits()) { marked, pending ->
+            marked || pending.any { JSONObject(it).optString("perfil_id") == perfilId }
+        }
+
     @Query("SELECT perfilId FROM sync_resumen") suspend fun summaryProfiles(): List<String>
     @Query("SELECT generadoAt, updatedAt FROM sync_resumen WHERE perfilId = :perfilId") suspend fun summaryTimes(perfilId: String): SummaryTimes?
 
@@ -166,6 +169,7 @@ interface SyncDao {
     }
 
     @Query("SELECT productoId, MAX(fecha) AS fecha FROM sync_valoracion GROUP BY productoId") fun observeLastValuations(): Flow<List<LastValuation>>
+    @Query("SELECT * FROM sync_valoracion WHERE id = :id") suspend fun valuation(id: String): SyncValoracionEntity?
     @Upsert suspend fun upsertValoracion(value: SyncValoracionEntity)
     @Query("DELETE FROM sync_valoracion WHERE id = :id") suspend fun deleteValoracion(id: String)
     @Query("DELETE FROM sync_valoracion WHERE perfilId IN (:ids)") suspend fun deleteValoracionesOf(ids: List<String>)
@@ -266,7 +270,7 @@ interface SyncDao {
     @Query("SELECT * FROM sync_producto WHERE id = :id") suspend fun producto(id: String): SyncProductoEntity?
     @Query("SELECT COUNT(*) FROM sync_producto WHERE perfilId != '" + LOCAL_PROFILE + "'") suspend fun productCount(): Int
     /** Primero las cuentas: los saldos y movimientos las referencian (clave foránea en Supabase). */
-    @Query("SELECT * FROM sync_outbox ORDER BY CASE tabla WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1 ELSE 2 END, id LIMIT 1")
+    @Query("SELECT * FROM sync_outbox ORDER BY CASE tabla WHEN 'cuentas_app' THEN 0 WHEN 'saldos_cuenta' THEN 1 WHEN 'productos' THEN 2 ELSE 3 END, id LIMIT 1")
     suspend fun firstOutbox(): SyncOutboxEntity?
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE tabla = :table AND filaId = :rowId")
     suspend fun pendingCount(table: String, rowId: String): Int
@@ -320,12 +324,16 @@ interface SyncDao {
     """)
     suspend fun conflictingBalances(account: String, day: Long, remoteId: String): List<String>
     @Query("DELETE FROM sync_outbox WHERE tabla = :table AND filaId = :rowId") suspend fun deletePendingFor(table: String, rowId: String)
+    @Transaction suspend fun replaceOutbox(table: String, rowId: String, json: String, at: Long) {
+        deletePendingFor(table, rowId)
+        upsertOutbox(SyncOutboxEntity(tabla = table, filaId = rowId, json = json, creadoAt = at))
+    }
     @Query("SELECT id FROM sync_perfil") suspend fun perfilIds(): List<String>
     @Query("SELECT * FROM sync_outbox WHERE tabla = :table") suspend fun outboxFor(table: String): List<SyncOutboxEntity>
     @Query("UPDATE sync_outbox SET intentos = 0") suspend fun resetOutboxAttempts()
     /** UPDATE y no upsert: si la fila se sustituyó mientras se enviaba, no debe resucitar. */
     @Query("UPDATE sync_outbox SET intentos = intentos + 1, ultimoError = :error WHERE id = :id") suspend fun markOutboxFailed(id: Long, error: String?)
-    /** Cada envío es el estado completo de la fila: solo vale el último encolado de cada una. */
+    /** Un envío es la fila entera, un borrado o un ajuste, y siempre sustituye al anterior: solo vale el último encolado de cada una. */
     @Query("DELETE FROM sync_outbox WHERE id NOT IN (SELECT MAX(id) FROM sync_outbox GROUP BY tabla, filaId)") suspend fun dropSupersededOutbox()
     @Query("DELETE FROM sync_account_fingerprint WHERE accountId = :id") suspend fun deleteFingerprint(id: String)
     @Query("DELETE FROM sync_perfil WHERE id IN (:ids)") suspend fun deletePerfiles(ids: List<String>)

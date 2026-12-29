@@ -21,12 +21,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class LocalGoalsTest {
+class PortfolioGoalsTest {
     @get:Rule val settings = SettingsStoreRule()
     private lateinit var db: AppDatabase
     private lateinit var sync: SyncRepository
     private val dao get() = db.syncDao()
-    private val goals get() = sync.localInvestments.goals
+    private val goals get() = sync.portfolioEditor.goals
     private val day = LocalDate.of(2026, 1, 2)
     private fun allocation(vararg weights: Pair<String, String>) =
         AllocationGoal(weights = weights.associate { it.first to it.second.toBigDecimal() })
@@ -48,7 +48,7 @@ class LocalGoalsTest {
 
     @Test fun `los objetivos se guardan, llegan al calculo y se quitan`() = runBlocking {
         assertEquals(Goals(), goals.load())
-        val local = sync.localInvestments
+        val local = sync.portfolioEditor
         val fund = local.saveProduct(product = LocalProduct("Fondo", "fondo", clase = "RV Global"))
         val deposit = local.saveProduct(product = LocalProduct("Bono", "bono"))
         for ((id, value) in listOf(fund to 60000L, deposit to 40000L)) local.saveValuation(null, id, day, value, value)
@@ -77,7 +77,7 @@ class LocalGoalsTest {
     }
 
     @Test fun `el reparto por producto reconoce un nombre corto que acaba en espacio`() = runBlocking {
-        val local = sync.localInvestments
+        val local = sync.portfolioEditor
         val id = local.saveProduct(product = LocalProduct("iShares Core MSCI World UCITS ETF", "etf"))
         assertEquals("iShares Core MSCI World", dao.producto(id)?.corto)
         dao.upsertProducto(requireNotNull(dao.producto(id)).copy(corto = "iShares Core MSCI World "))
@@ -119,14 +119,14 @@ class LocalGoalsTest {
     }
 
     @Test fun `la comision se escribe en porcentaje y se guarda en tanto por uno`() = runBlocking {
-        val id = sync.localInvestments.saveProduct(product = LocalProduct("Fondo", "fondo", comision = "0,12"))
+        val id = sync.portfolioEditor.saveProduct(product = LocalProduct("Fondo", "fondo", comision = "0,12"))
         val row = requireNotNull(dao.producto(id))
         assertEquals(0.0012, JSONObject(requireNotNull(row.extra)).getDouble("ter"), 0.0)
         assertEquals("0.12", row.toLocalProduct().comision)
     }
 
     @Test fun `la composicion a mano se guarda, llega al resumen y valida nombres y suma`() = runBlocking {
-        val local = sync.localInvestments
+        val local = sync.portfolioEditor
         val typed = LocalProduct("Fondo", "fondo", paises = listOf(ExposureRow("España", "60"), ExposureRow("Francia", "12.5")),
             sectores = listOf(ExposureRow("Salud", "100")))
         val id = local.saveProduct(product = typed)

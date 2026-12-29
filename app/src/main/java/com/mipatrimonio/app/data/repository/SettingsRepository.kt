@@ -41,9 +41,11 @@ data class Settings(
     /** Puerta de T-139: apagada por defecto, ni se envían ni se reciben apuntes, transferencias, categorías y presupuestos. */
     val syncLedgerEnabled: Boolean = false,
     val pricesNoticeSeen: Boolean = false,
+    val liteMode: Boolean = false,
 ) {
     /** El correo se guarda al iniciar sesión en Sincronización y se borra al cerrarla. */
     val localOnly: Boolean get() = syncProfileId == null && syncEmail == null
+    val canEditPortfolio: Boolean get() = localOnly || !liteMode
     val investmentProfile: String? get() = if (localOnly) LOCAL_PROFILE else syncProfileId
     val signedIn: Boolean get() = syncEmail != null
 }
@@ -55,6 +57,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     constructor(context: Context) : this(context.applicationContext.settingsStore)
 
     private val baseCurrencyKey = stringPreferencesKey("base_currency")
+    private val liteModeKey = booleanPreferencesKey("lite_mode")
     private val darkModeKey = booleanPreferencesKey("dark_mode")
     private val hideAmountsKey = booleanPreferencesKey("hide_amounts")
     private val pricesNoticeSeenKey = booleanPreferencesKey("prices_notice_seen")
@@ -80,6 +83,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     val settings: Flow<Settings> = store.data.map { p ->
         Settings(
             baseCurrency = p[baseCurrencyKey] ?: Currencies.EUR,
+            liteMode = p[liteModeKey] ?: false,
             darkMode = p[darkModeKey] ?: true,
             hideAmounts = p[hideAmountsKey] ?: false,
             pricesNoticeSeen = p[pricesNoticeSeenKey] ?: false,
@@ -105,6 +109,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setBaseCurrency(code: String) {
         store.edit { it[baseCurrencyKey] = code }
+    }
+
+    suspend fun setLiteMode(enabled: Boolean) {
+        store.edit { it[liteModeKey] = enabled }
     }
 
     suspend fun setDarkMode(enabled: Boolean) {

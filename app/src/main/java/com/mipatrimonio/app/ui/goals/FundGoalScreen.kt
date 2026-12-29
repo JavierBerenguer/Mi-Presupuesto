@@ -25,7 +25,7 @@ import com.mipatrimonio.app.ui.home.LiquidityCushion
 internal fun FundGoalScreen(
     onDone: () -> Unit,
     homeViewModel: HomeViewModel = appViewModel { c -> HomeViewModel(c.ledger, c.settings, c.sync) },
-    viewModel: GoalsViewModel = appViewModel { c -> GoalsViewModel(c.sync.localInvestments.goals) },
+    viewModel: GoalsViewModel = appViewModel { c -> GoalsViewModel(c.sync.portfolioEditor.goals) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val home by homeViewModel.state.collectAsStateWithLifecycle()

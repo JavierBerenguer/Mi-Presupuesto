@@ -79,6 +79,7 @@ data class PortfolioUiState(
     val hideAmounts: Boolean = false,
     val groupSmallExposures: Boolean = false,
     val localOnly: Boolean = false,
+    val canEditPortfolio: Boolean = false,
 ) {
     /** Lo que se enseña: la cartera elegida o, si no hay o ya no existe, el total. */
     val shown: PortfolioSummary? get() = summary?.portfolio(portfolio)
@@ -194,6 +195,7 @@ class PortfolioViewModel(
         PortfolioUiState(
             loading = !preferences.localOnly && values[0] == null, status = status,
             localOnly = preferences.localOnly,
+            canEditPortfolio = preferences.canEditPortfolio,
             summary = summary,
             products = products.filter { it.tipo != "deuda" },
             movements = movements, accounts = accounts, syncing = local.syncing,
