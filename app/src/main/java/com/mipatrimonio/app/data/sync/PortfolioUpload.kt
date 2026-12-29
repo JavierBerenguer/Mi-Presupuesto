@@ -111,10 +111,10 @@ internal class PortfolioUpload(
     }
 }
 
-private fun Long?.amount() = this?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL
+internal fun Long?.amount() = this?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL
 private fun String.units() = toBigDecimal().setScale(10, RoundingMode.HALF_EVEN).stripTrailingZeros()
 
-private fun SyncMovimientoEntity.uploadRow(profile: String): JSONObject {
+internal fun SyncMovimientoEntity.uploadRow(profile: String): JSONObject {
     val metadata = CloudCipher.parseJson(extra ?: "{}") as JSONObject
     val origin = when (origen) {
         "escritorio", "movil", "notificacion", "importacion" -> origen

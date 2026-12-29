@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class LocalImportMarketTest {
+class ImportMarketTest {
     private lateinit var db: AppDatabase
     private val etf = mapOf("id" to "p", "tipo" to "etf", "fuente" to "yahoo", "codigo" to "ABC", "moneda" to "EUR")
     private val body = """{"chart":{"result":[{"meta":{"dataGranularity":"1d"},"timestamp":[1797552000],"indicators":{"quote":[{"close":[12]}]}}]}}"""
@@ -34,10 +34,10 @@ class LocalImportMarketTest {
 
     @After fun close() = db.close()
 
-    private fun market(http: MarketHttp): LocalImportMarket {
+    private fun market(http: MarketHttp): ImportMarket {
         val providers = PriceProviderRepository({ error("Acceso a la nube") }, MemoryTextStore(),
             ReservePrices(http, MemoryTextStore()), http, localOnly = { true })
-        return LocalImportMarket(db.syncDao(), ProductSearch(providers, http), providers, http)
+        return ImportMarket(db.syncDao(), ProductSearch(providers, http), providers, http)
     }
 
     @Test fun completaLoGuardadoQueEmpiezaTarde() = runTest {

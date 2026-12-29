@@ -60,24 +60,29 @@ internal class ImportedBatch {
     }
 
     private suspend fun download(client: SyncAuthClient, profile: String): ImportedIndex {
-        val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
         val groups = mutableMapOf<Pair<String, String>, MutableList<JSONObject>>()
-        val limit = 1000
-        var offset = 0
-        do {
-            val page = "$path&order=id.asc&limit=$limit&offset=$offset"
-            val response = client.authorized(SyncHttpRequest("GET", page))
-            if (response.status !in 200..299) throw LookupFailure(response)
-            val rows = CloudCipher.parseJson(response.body) as JSONArray
-            repeat(rows.length()) { i ->
-                val movement = rows.getJSONObject(i)
-                val id = movement.optJSONObject("extra")?.presentText(NEVERLESS_ID) ?: return@repeat
-                groups.getOrPut(movement.getString("tipo") to id) { mutableListOf() }.add(movement)
-            }
-            offset += rows.length()
-        } while (rows.length() == limit)
+        client.eachMovement(profile, ::LookupFailure) { movement ->
+            val id = movement.optJSONObject("extra")?.presentText(NEVERLESS_ID) ?: return@eachMovement
+            groups.getOrPut(movement.getString("tipo") to id) { mutableListOf() }.add(movement)
+        }
         return groups
     }
+}
+
+/** Recorre las operaciones vivas de la nube tal como están allí, con todo su `extra`. */
+internal suspend fun SyncAuthClient.eachMovement(
+    profile: String, failure: (SyncHttpResponse) -> Exception = ::remoteError, action: (JSONObject) -> Unit,
+) {
+    val path = "/rest/v1/movimientos?select=*&perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
+    val limit = 1000
+    var offset = 0
+    do {
+        val response = authorized(SyncHttpRequest("GET", "$path&order=id.asc&limit=$limit&offset=$offset"))
+        if (response.status !in 200..299) throw failure(response)
+        val rows = CloudCipher.parseJson(response.body) as JSONArray
+        repeat(rows.length()) { action(rows.getJSONObject(it)) }
+        offset += rows.length()
+    } while (rows.length() == limit)
 }
 
 enum class OutboxResult { EMPTY, SENT, RETRY, BLOCKED }
@@ -414,12 +419,14 @@ class SyncRepository(
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
+        // Sin desempate, un lote grande con la misma hora puede saltarse filas al pasar de página.
+        val order = if (table == "movimientos") "updated_at.asc,id.asc" else "updated_at.asc"
         val deferCursor = localIds.isNotEmpty() || client.isEncrypted() || table == "ajustes_cartera"
         var replay = false
         var greatest = cursor
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
-            val path = "/rest/v1/$table?select=*&updated_at=gte.$encoded&order=updated_at.asc&limit=$PAGE_SIZE&offset=$offset"
+            val path = "/rest/v1/$table?select=*&updated_at=gte.$encoded&order=$order&limit=$PAGE_SIZE&offset=$offset"
             val response = client.authorized(SyncHttpRequest("GET", path))
             if (response.status !in 200..299) throw remoteError(response)
             val rows = CloudCipher.parseJson(response.body) as JSONArray

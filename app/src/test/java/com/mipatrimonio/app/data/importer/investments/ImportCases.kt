@@ -4,10 +4,29 @@ import com.mipatrimonio.app.domain.calc.motor.diferencias
 import java.io.IOException
 import java.time.LocalDate
 import java.util.Base64
+import java.util.zip.GZIPInputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Los casos de la web (rumbo-main/tests/generar_importar.py) por el importador de la app. */
+/**
+ * Los casos de la web (rumbo-main/tests/generar_importar.py) por el importador de la app. Al regenerarlos hay que
+ * regenerar también cómo quedan en la nube, con generadores/importar_nube.py.
+ */
 @Suppress("UNCHECKED_CAST")
-internal class ImportCases(private val root: Registro) {
+internal class ImportCases(val root: Registro = plain(resource("casos_importar.json.gz")) as Registro) {
+    companion object {
+        fun resource(name: String) = checkNotNull(ImportCases::class.java.classLoader?.getResourceAsStream(name)).let {
+            JSONObject(GZIPInputStream(it).bufferedReader().readText())
+        }
+
+        private fun plain(value: Any?): Any? = when (value) {
+            is JSONObject -> value.keys().asSequence().associateWith { plain(value.get(it)) }
+            is JSONArray -> List(value.length()) { plain(value.get(it)) }
+            JSONObject.NULL -> null
+            else -> value
+        }
+    }
+
     private fun Any?.rows() = this as? List<Registro> ?: emptyList()
     private fun Any?.quotes(): PreciosImportacion =
         (this as? Registro).orEmpty().mapValues { it.value.toString().toBigDecimal() }
@@ -26,23 +45,34 @@ internal class ImportCases(private val root: Registro) {
         override suspend fun cambio(moneda: String) = rates[moneda].orEmpty()
     }
 
+    val cases = root["casos"].rows().associateBy { it["nombre"].toString() }
+
+    fun files(case: Registro) = (case["archivos"] as List<List<String>>).map { it[0] to Base64.getDecoder().decode(it[1]) }
+
+    /** Lo que contesta el caso sobre el traspaso que enseña la vista previa. */
+    fun answers(case: Registro, preview: Registro): Map<String, Registro> {
+        val answer = case["respuesta"] as Registro? ?: return emptyMap()
+        val ref = preview["traspasosMyInvestor"].rows().firstOrNull()?.get("ref")?.toString() ?: return emptyMap()
+        return mapOf(ref to if (answer["origen"] == "#destino") answer + ("origen" to ref) else answer)
+    }
+
     suspend fun compare(name: String?): List<String> = buildList {
-        val cases = root["casos"].rows().filter { name == null || name in it["nombre"].toString() }
+        val cases = cases.values.filter { name == null || name in it["nombre"].toString() }
         check(cases.isNotEmpty())
         for (case in cases) {
             val at = case["nombre"].toString()
-            val files = (case["archivos"] as List<List<String>>).map { it[0] to Base64.getDecoder().decode(it[1]) }
+            val files = files(case)
             var ids = 0
             suspend fun run(portfolio: CarteraImportacion, answers: Map<String, Registro>) = importarInversiones(
                 portfolio, market, case["cuentas"]?.rows(), case["origen"] == "myinvestor", files, case["texto"] as String?,
                 answers, { "#${++ids}" }, LocalDate.parse(root["hoy"].toString()))
             suspend fun answered(portfolio: CarteraImportacion): ResultadoImportacion {
-                val answer = case["respuesta"] as Registro? ?: return run(portfolio, emptyMap())
                 val start = ids
-                val ref = run(portfolio, emptyMap()).previa["traspasosMyInvestor"].rows().firstOrNull()?.get("ref")?.toString()
+                val first = run(portfolio, emptyMap())
+                val answers = answers(case, first.previa)
+                if (answers.isEmpty()) return first
                 ids = start
-                if (ref == null) return run(portfolio, emptyMap())
-                return run(portfolio, mapOf(ref to if (answer["origen"] == "#destino") answer + ("origen" to ref) else answer))
+                return run(portfolio, answers)
             }
             try {
                 val once = answered((root["cartera"] as Registro).portfolio())

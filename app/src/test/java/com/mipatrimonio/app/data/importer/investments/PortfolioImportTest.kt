@@ -20,11 +20,11 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class LocalImportTest {
+class PortfolioImportTest {
     @get:Rule val settings = SettingsStoreRule()
     private lateinit var db: AppDatabase
     private lateinit var local: PortfolioEditor
-    private lateinit var imports: LocalImport
+    private lateinit var imports: PortfolioImport
     private val dao get() = db.syncDao()
     private var searches = 0
     private val account = AccountEntity("a", "Banco", "CORRIENTE", "EUR", 9000L, false, 1, 1)
@@ -35,7 +35,7 @@ class LocalImportTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
         local = PortfolioEditor(db, settings.repository, { LocalDate.of(2026, 1, 1) }, { "2026-01-01T00:00:00Z" })
-        imports = LocalImport(db, local, market = {
+        imports = PortfolioImport(db, local, { emptyMap() }, market = {
             object : MercadoImportacion {
                 override suspend fun buscar(identificador: String): Registro {
                     searches++
@@ -125,7 +125,7 @@ class LocalImportTest {
         assertEquals(value.copy(valorMinor = 3000, aportadoMinor = 700), dao.valoracionesForBackup(LOCAL_PROFILE).single())
     }
 
-    /** Aún no se pueden enseñar ni corregir sin cuenta: mejor decirlo que guardarlas a 0 €. */
+    /** La app todavía no las enseña ni las corrige: mejor decirlo que guardarlas a 0 €. */
     @Test fun unaDeudaOElSaldoDeUnaCuentaDeLaAppNoSeGuardan() = runTest {
         db.accountDao().upsert(account)
         for (row in listOf("Hipoteca;deuda;saldo;100000", "Banco;cuenta;saldo;20")) {
@@ -137,7 +137,7 @@ class LocalImportTest {
 
     @Test fun trasUnFalloDeRedSePuedeVolverAIntentar() = runTest {
         var offline = true
-        val repo = LocalImport(db, local, market = {
+        val repo = PortfolioImport(db, local, { emptyMap() }, market = {
             object : MercadoImportacion {
                 override suspend fun buscar(identificador: String) = mapOf("fuente" to "yahoo", "codigo" to identificador, "nombre" to "ETF", "tipo" to "etf")
                 override suspend fun serie(producto: Registro) =
@@ -157,10 +157,9 @@ class LocalImportTest {
 
     /** El mismo recorrido de los casos de la web, pasando por la base de datos en cada paso. */
     @Test fun unTraspasoDeMyInvestorSeGuardaYSeSustituyeAlRepetir() = runTest {
-        val cases = webCases()
-        val case = (cases["casos"] as List<*>).map { it as Registro }.first { it["nombre"] == "traspaso, estimada" }
-        val files = (case["archivos"] as List<*>).map { (it as List<*>)[0].toString() to java.util.Base64.getDecoder().decode(it[1].toString()) }
-        val repo = LocalImport(db, local, market = { ImportCases(cases).market })
+        val cases = ImportCases()
+        val files = cases.files(cases.cases.getValue("traspaso, estimada"))
+        val repo = PortfolioImport(db, local, { emptyMap() }, market = { cases.market })
         suspend fun import(): ResultadoImportacion {
             val transfer = (repo.preview(true, files, null).previa["traspasosMyInvestor"] as List<*>).single() as Registro
             val products = dao.productosForBackup(LOCAL_PROFILE)
@@ -185,20 +184,8 @@ class LocalImportTest {
     }
 
     @Test fun lasMismasImportacionesQueLaWeb() = runTest {
-        val errors = ImportCases(webCases()).compare(null)
+        val errors = ImportCases().compare(null)
         assertTrue(errors.take(10).joinToString("\n"), errors.isEmpty())
-    }
-
-    private fun plain(value: Any?): Any? = when (value) {
-        is org.json.JSONObject -> value.keys().asSequence().associateWith { plain(value.get(it)) }
-        is org.json.JSONArray -> List(value.length()) { plain(value.get(it)) }
-        org.json.JSONObject.NULL -> null
-        else -> value
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun webCases() = checkNotNull(javaClass.classLoader?.getResourceAsStream("casos_importar.json.gz")).let { data ->
-        plain(org.json.JSONObject(java.util.zip.GZIPInputStream(data).bufferedReader().readText())) as Registro
     }
 
     @Test fun noConsultaElProveedorDentroDeLaTransaccion() = runTest {

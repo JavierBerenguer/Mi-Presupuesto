@@ -1,6 +1,7 @@
 package com.mipatrimonio.app.data.importer.investments
 
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.sync.MovementExtras
 import com.mipatrimonio.app.data.sync.PortfolioEditor
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -9,12 +10,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Una instancia por pantalla. Los archivos y las respuestas solo se conservan hasta confirmar o salir. */
-internal class LocalImport(
+internal class PortfolioImport(
     private val db: AppDatabase,
-    private val local: PortfolioEditor,
+    private val portfolio: PortfolioEditor,
+    /** Pone la cartera al día con la nube. Se llama fuera de la transacción porque usa la red. */
+    private val receive: suspend () -> MovementExtras,
     private val market: () -> MercadoImportacion,
 ) {
-    private val dao = db.syncDao()
     private val lock = Mutex()
     private var session: Session? = null
 
@@ -42,7 +44,8 @@ internal class LocalImport(
         respuestas: Map<String, Registro> = emptyMap(),
     ): ResultadoImportacion = withContext(Dispatchers.IO) {
         lock.withLock {
-            val rows = local.write { db.importRows() }
+            val extras = receive()
+            val rows = portfolio.read { db.importRows(it, extras) }
             val input = Input(myInvestor, archivos, texto)
             val draft = session?.takeIf { it.input == input && it.rows == rows } ?: Session(input, rows, ImportQuotes(market()))
             // Si falla, se conserva lo ya consultado, pero no hay nada que confirmar.
@@ -64,11 +67,12 @@ internal class LocalImport(
             val draft = requireNotNull(session) { CHANGED }
             val preview = requireNotNull(draft.preview) { CHANGED }
             require((preview.previa["errores"] as List<*>).isEmpty()) { "Corrige los errores antes de importar." }
-            local.write {
-                require(db.importRows() == draft.rows) { CHANGED }
+            val extras = receive()
+            portfolio.edit {
+                require(db.importRows(profile, extras) == draft.rows) { CHANGED }
                 val checked = draft.quotes.withoutNetwork { draft.calculate() }
                 require(checked == preview) { CHANGED }
-                dao.persistImport(draft.rows.portfolio, checked.cartera)
+                persistImport(draft.rows.portfolio, checked.cartera)
                 checked
             }.also { session = null }
         }
@@ -77,7 +81,7 @@ internal class LocalImport(
     private companion object {
         const val CHANGED = "Los datos han cambiado. Vuelve a revisar la importación."
 
-        /** Lo que la web admite y la app sin cuenta todavía no puede enseñar o guardar. */
+        /** Lo que la web admite y la app todavía no puede enseñar o guardar. */
         fun ResultadoImportacion.checkStorage(): ResultadoImportacion {
             val types = cartera.productos.associate { it["id"] to it["tipo"] }
             @Suppress("UNCHECKED_CAST")
@@ -86,7 +90,7 @@ internal class LocalImport(
                     row["estado"] != "nuevo" -> null
                     row.str("producto").startsWith("cuenta_app:") ->
                         "«${row["productoNombre"]}» es una cuenta: su saldo se anota en Cuentas. Para enlazar una operación con ella, usa la columna cuenta."
-                    types[row["producto"]] == "deuda" -> "«${row["productoNombre"]}» es una deuda, y la app todavía no las lleva sin conectar la cuenta."
+                    types[row["producto"]] == "deuda" -> "«${row["productoNombre"]}» es una deuda, y la app todavía no las lleva."
                     else -> null
                 }
                 message?.let { mapOf("fila" to row["fila"], "mensaje" to it) }

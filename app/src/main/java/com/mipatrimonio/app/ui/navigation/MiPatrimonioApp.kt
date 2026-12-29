@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.ui.common.LocalOnly
+import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.portfolio.ProductFormScreen
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -166,7 +167,10 @@ fun MiPatrimonioApp(
             },
         ) { padding ->
             val config by menuSyncViewModel.preferences.collectAsStateWithLifecycle(initialValue = null)
-            CompositionLocalProvider(LocalOnly provides (config?.localOnly == true)) {
+            CompositionLocalProvider(
+                LocalOnly provides (config?.localOnly == true),
+                PortfolioEditable provides (config?.canEditPortfolio == true),
+            ) {
                 AppNavHost(
                     navController = navController,
                     modifier = Modifier.padding(padding).consumeWindowInsets(padding),
@@ -402,10 +406,10 @@ private fun AppNavHost(
         composable(Rutas.IMPORTAR_TRADE_REPUBLIC) { TradeRepublicImportScreen() }
         composable(Rutas.IMPORTAR_NEVERLESS) { NeverlessImportScreen() }
         composable(Rutas.IMPORTAR_MYINVESTOR) {
-            if (LocalOnly.current) InvestmentImportScreen(myInvestor = true)
+            if (PortfolioEditable.current) InvestmentImportScreen(myInvestor = true)
         }
         composable(Rutas.IMPORTAR_PLANTILLA) {
-            if (LocalOnly.current) InvestmentImportScreen(myInvestor = false)
+            if (PortfolioEditable.current) InvestmentImportScreen(myInvestor = false)
         }
         composable(Rutas.RECURRENTE, idArg) { entry ->
             RecurringFormScreen(ruleId = idOf(entry), onDone = { navController.popBackStack() })
