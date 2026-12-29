@@ -25,6 +25,12 @@ private fun SummaryTimes.cutoff() = instant(generadoAt)?.plusSeconds(CLOCK_MARGI
 
 @Dao
 interface SyncDao {
+    @Query("DELETE FROM sync_movimiento WHERE perfilId = :profile AND deletedAt IS NOT NULL")
+    suspend fun purgeDeletedMovements(profile: String)
+
+    @Query("DELETE FROM sync_producto WHERE perfilId = :profile AND deletedAt IS NOT NULL")
+    suspend fun purgeDeletedProducts(profile: String)
+
     @Query("SELECT * FROM sync_producto WHERE perfilId = :perfilId")
     suspend fun productosForBackup(perfilId: String): List<SyncProductoEntity>
 
@@ -196,12 +202,38 @@ interface SyncDao {
     @Upsert suspend fun upsertHistorico(values: List<SyncHistoricoEntity>)
     @Query("DELETE FROM sync_historico") suspend fun clearHistorico()
     @Query("DELETE FROM sync_historico WHERE clave = :key") suspend fun deleteHistorico(key: String)
-    /** Todo lo descargado de unos productos: precio, cierres y la marca de su historial. */
-    @Transaction suspend fun deleteProductPrices(ids: List<String>) = ids.chunked(500).forEach { some ->
+    @Query("DELETE FROM sync_precio WHERE productoId NOT IN (SELECT id FROM sync_producto WHERE perfilId = :keep)")
+    suspend fun clearOtherPrices(keep: String)
+    @Query("DELETE FROM sync_cierre WHERE productoId NOT IN (SELECT id FROM sync_producto WHERE perfilId = :keep)")
+    suspend fun clearOtherCloses(keep: String)
+    @Query("DELETE FROM sync_historico WHERE clave GLOB 'p:*' AND clave NOT IN (SELECT 'p:' || id FROM sync_producto WHERE perfilId = :keep)")
+    suspend fun clearOtherHistory(keep: String)
+    @Query("DELETE FROM sync_intento WHERE perfilId != :keep")
+    suspend fun clearOtherAttempts(keep: String)
+
+    @Query("SELECT id FROM sync_producto WHERE perfilId = :profile AND deletedAt IS NULL")
+    suspend fun productIds(profile: String): List<String>
+    @Query("SELECT id FROM sync_movimiento WHERE perfilId = :profile")
+    suspend fun movementIds(profile: String): List<String>
+    @Query("SELECT id FROM sync_valoracion WHERE perfilId = :profile")
+    suspend fun valuationIds(profile: String): List<String>
+    @Query("SELECT * FROM sync_movimiento WHERE (perfilId = :active OR perfilId = :local) AND deletedAt IS NULL ORDER BY fecha DESC")
+    fun accountMovements(active: String?, local: String): Flow<List<SyncMovimientoEntity>>
+
+    @Transaction suspend fun deleteProductPrices(ids: List<String>) {
+        if (ids.isNotEmpty()) forceDeleteProductPrices(ids - productIds(LOCAL_PROFILE).toSet())
+    }
+
+    /** Al editar o vaciar la cartera local también se eliminan sus propios precios. */
+    @Transaction suspend fun forceDeleteProductPrices(ids: List<String>) = ids.chunked(500).forEach { some ->
         deletePrecios(some)
         deleteCierres(some)
         some.forEach { deleteHistorico("p:$it") }
     }
+
+    @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
+    suspend fun goalsFor(profile: String): SyncAjustesEntity?
+
     @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
     fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
     @Upsert suspend fun upsertAjustes(value: SyncAjustesEntity)

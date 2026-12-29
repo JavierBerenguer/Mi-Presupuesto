@@ -10,6 +10,7 @@ import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.RecurringRepository
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.InvestmentMovementType
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.model.RecurringKind
@@ -38,6 +39,7 @@ class InvestmentRecurringRepositoryTest {
     private lateinit var db: AppDatabase
     private lateinit var ledger: LedgerRepository
     private lateinit var repository: RecurringRepository
+    private var localOnly = false
     private val failures = mutableListOf<Triple<String, LocalDate, String>>()
 
     @Before
@@ -51,6 +53,7 @@ class InvestmentRecurringRepositoryTest {
         repository = RecurringRepository(
             db,
             today = { today },
+            localOnly = { localOnly },
             createInvestmentMovement = { id, type, productId, date, amount, units, commission, withholding, accountId, note ->
                 val product = db.syncDao().producto(productId)
                 val account = ledger.accounts.first().firstOrNull { it.id == accountId }
@@ -72,6 +75,21 @@ class InvestmentRecurringRepositoryTest {
     }
 
     @After fun tearDown() = db.close()
+
+    @Test fun ordenLocalTrasSubir() = checkDeferredOrder(upload = true)
+    @Test fun ordenLocalTrasCerrarSesion() = checkDeferredOrder(upload = false)
+
+    private fun checkDeferredOrder(upload: Boolean) = runBlocking {
+        db.syncDao().upsertProducto(product().copy(perfilId = LOCAL_PROFILE))
+        repository.saveRule(rule())
+        assertEquals(0, repository.generatePending(today).movementsCreated)
+        assertEquals(null, repository.getRule("r")?.lastGeneratedDate)
+        if (upload) db.syncDao().upsertProducto(product()) else localOnly = true
+        repeat(2) { repository.resumeInvestments() }
+        assertEquals(1, db.syncDao().allMovimientos().size)
+        assertEquals(today, repository.getRule("r")?.lastGeneratedDate)
+        assertTrue(failures.isEmpty())
+    }
 
     @Test
     fun `genera solo hasta hoy con ids deterministas e idempotencia`() = runBlocking {

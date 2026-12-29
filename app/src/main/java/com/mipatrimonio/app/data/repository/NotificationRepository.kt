@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.repository
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.*
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
@@ -31,6 +32,7 @@ class NotificationRepository(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val saveAutoTransaction: suspend (Transaction) -> Unit = LedgerRepository(db, clock)::saveTransaction,
     private val hasSyncSession: suspend () -> Boolean = { false },
+    private val localOnly: suspend () -> Boolean = { false },
     private val createInvestmentPurchase: suspend (String, java.time.LocalDate, Long, String?, String?) -> String =
         { _, _, _, _, _ -> throw IllegalStateException("No hay una sesión de sincronización activa") },
     private val createInvestmentDividend: suspend (String, java.time.LocalDate, Long, String?, String?) -> String =
@@ -443,7 +445,7 @@ class NotificationRepository(
         if (reinvestsDividend && !NotificationTarget.COMPRA.acceptsProductType(product.tipo)) {
             return row.copy(status = NotificationRecordStatus.PENDIENTE_REGLA.name)
         }
-        if (!hasSyncSession()) {
+        if (!hasSyncSession() || (product.perfilId == LOCAL_PROFILE && !localOnly())) {
             return row.copy(status = NotificationRecordStatus.PENDIENTE_SINCRONIZACION.name)
         }
         val selection = selectAccount(row.text, authorization)

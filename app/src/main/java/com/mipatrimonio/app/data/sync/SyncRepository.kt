@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.combine
@@ -38,6 +39,7 @@ import org.json.JSONObject
 import java.io.File
 import java.math.BigDecimal
 import java.net.URLEncoder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -101,6 +103,13 @@ class SyncRepository(
     private var legacyPanelCleared = false
     @Volatile private var auth: SyncAuthClient? = null
 
+    private val synchronization = Mutex()
+    private val offer = MutableStateFlow<LocalPortfolioOffer?>(null)
+    val localPortfolioOffer: Flow<LocalPortfolioOffer?> = offer
+
+    val accountMovements = settings.settings.map { it.investmentProfile }.distinctUntilChanged()
+        .flatMapLatest { dao.accountMovements(it, LOCAL_PROFILE) }
+
     val perfiles: Flow<List<SyncPerfilEntity>> = dao.observePerfiles()
 
     /** El móvil sincroniza solo con el perfil principal de Rumbo: el llamado «Principal» o, si no existe, el primero por orden. */
@@ -155,7 +164,7 @@ class SyncRepository(
 
     suspend fun signIn(projectUrl: String, publishableKey: String, email: String, password: String): SyncSession {
         val (client, session) = settings.investmentModeLock.withLock {
-            if (dao.hasInvestments(LOCAL_PROFILE)) throw LocalInvestmentsException()
+            offer.value = null
             SupabaseHttpTransport.validateConfiguration(projectUrl, publishableKey)
             val client = authFactory(projectUrl, publishableKey)
             val session = client.signIn(email.trim(), password)
@@ -163,7 +172,10 @@ class SyncRepository(
             settings.setSyncEmail(session.email ?: email.trim())
             forgetAccount()   // la sesión anterior pudo caducar sin cerrarse
             auth = client
-            localInvestments.deleteAllRows()
+            db.withTransaction {
+                dao.purgeDeletedMovements(LOCAL_PROFILE)
+                dao.purgeDeletedProducts(LOCAL_PROFILE)
+            }
             client to session
         }
         if (client.devicePrompt(force = false) == null) synchronize()
@@ -193,6 +205,11 @@ class SyncRepository(
 
     /** Una vez empezado termina, aunque se salga de la pantalla: a medias dejaría datos de la cuenta. */
     suspend fun signOut() = withContext(NonCancellable) {
+        settings.investmentModeLock.withLock { disconnect() }
+    }
+
+    private suspend fun disconnect() {
+        offer.value = null
         configuredAuth()?.signOut()
         auth = null
         forgetAccount()
@@ -201,7 +218,7 @@ class SyncRepository(
             dao.clearOutbox()
             dao.clearResumen()
             dao.clearBases()
-            db.clearPriceCache()
+            clearAccountPrices()
             dao.clearOtherMovements(LOCAL_PROFILE)
             dao.clearOtherValuations(LOCAL_PROFILE)
             dao.clearOtherProducts(LOCAL_PROFILE)
@@ -217,23 +234,79 @@ class SyncRepository(
         settings.setSyncAccountShareSupported(false)
     }
 
+    suspend fun uploadLocalPortfolio(): Boolean = settings.investmentModeLock.withLock {
+        synchronization.withLock { uploadConfirmedPortfolio() }
+    }
+
+    private suspend fun uploadConfirmedPortfolio(): Boolean {
+        val client = authenticatedClient() ?: throw SyncSessionExpiredException()
+        val products = dao.productIds(LOCAL_PROFILE).toSet()
+        syncAccount(products)
+        if (offer.value?.canUpload != true) return false
+        val upload = PortfolioUpload(dao.movimientosOf(LOCAL_PROFILE), dao.valoracionesForBackup(LOCAL_PROFILE))
+        upload.validate(db, products)
+        if (perfiles.first().isEmpty()) {
+            client.createPrincipal()
+            syncAccount(products)
+        }
+        val profile = principalProfile(perfiles.first())?.id ?: throw PortfolioAccountsPendingException()
+        offer.value = client.offer(products)
+        if (offer.value?.canUpload != true) return false
+        // Salir de la pantalla no debe dejar la subida a medias.
+        withContext(NonCancellable) {
+            upload.send(db, client, profile, Instant.ofEpochMilli(clock()))
+            db.withTransaction {
+                localInvestments.deleteAllRows()
+                INVESTMENT_TABLES.forEach { dao.deleteCursor(it) }
+            }
+        }
+        try {
+            syncAccount()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // La nube ya confirmó la subida. La siguiente sincronización completará la recepción.
+        }
+        return true
+    }
+
     suspend fun selectProfile(id: String) = settings.setSyncProfile(id)
 
-    suspend fun synchronize() {
+    private suspend fun clearAccountPrices() {
+        if (!dao.hasInvestments(LOCAL_PROFILE)) {
+            db.clearPriceCache()
+            return
+        }
+        dao.clearOtherPrices(LOCAL_PROFILE)
+        dao.clearOtherCloses(LOCAL_PROFILE)
+        dao.clearOtherHistory(LOCAL_PROFILE)
+        dao.clearOtherAttempts(LOCAL_PROFILE)
+    }
+
+    suspend fun synchronize() = synchronization.withLock { syncAccount() }
+
+    private suspend fun syncAccount(localProducts: Set<String>? = null) {
+        offer.value = null
         clearLegacyPanel()
         if (settings.settings.first().localOnly && !hasSession()) return
         val client = configuredAuth() ?: return
         dropVanishedProfiles(client)
         dao.resetOutboxAttempts()
         pullTable("perfiles", client)
-        pullTable("productos", client)
-        pullTable("movimientos", client)
-        pullTable("valoraciones", client)
+        val ids = localProducts ?: dao.productIds(LOCAL_PROFILE).toSet()
+        val local = client.offer(ids)
+        var collisions = 0
+        if (local?.partial != true) {
+            pullTable("productos", client, ids)
+            val movements = if (local == null) emptySet() else dao.movementIds(LOCAL_PROFILE).toSet()
+            collisions = pullTable("movimientos", client, movements)
+            pullTable("valoraciones", client, if (local == null) emptySet() else dao.valuationIds(LOCAL_PROFILE).toSet())
+        }
         pullTable("resumen_cartera", client)
         pullTable("cuentas_app", client)
         dropStaleBalanceOutbox()
         pullTable("saldos_cuenta", client)
-        pullTable("ajustes_cartera", client)
+        if (local?.partial != true) pullTable("ajustes_cartera", client)
         probeAccountHistorySupport(client)
         probeAccountShareSupport(client)
         val profiles = perfiles.first()
@@ -247,7 +320,7 @@ class SyncRepository(
             val ledgerReceived = ledgerEnabled && runLedgerStep("recepción") { pullLedgerTables(client) }
             dao.dropSupersededOutbox()
             publishAccounts()
-            publishAccountBalances()
+            if (profiles.isNotEmpty() || local == null) publishAccountBalances()
             processOutboxBatch()
             // Primero la recepción completa del libro y solo después el envío (también cubre un móvil sin marcas).
             if (ledgerReceived) runLedgerStep("envío") { publishLedgerNow(client) }
@@ -255,6 +328,7 @@ class SyncRepository(
             if (ledgerEnabled) ledgerSync.endRun() // también tras un corte de red o de sesión
         }
         settings.setSyncLastSuccessAt(clock())
+        if (local != null && client.hasSession()) offer.value = local.copy(collisions = collisions)
     }
 
     /** Enciende o apaga la puerta de las tablas del libro (apagada por defecto). Encender no sincroniza por sí solo. */
@@ -296,8 +370,8 @@ class SyncRepository(
         db.withTransaction {
             vanished.forEach { dao.deleteAjustes(it) }
             dao.deleteBasesOf(vanished)
+            clearAccountPrices()
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteValoracionesOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
-            db.clearPriceCache()
             dao.outboxFor("movimientos").filter { JSONObject(it.json).optString("perfil_id") in vanished }.forEach { dao.deleteOutbox(it.id) }
             dao.clearSyncCursors(); dao.clearFingerprints()
         }
@@ -317,12 +391,23 @@ class SyncRepository(
     }
 
     suspend fun pullTable(table: String, authClient: SyncAuthClient? = null) {
+        val ids = when (table) {
+            "productos" -> dao.productIds(LOCAL_PROFILE)
+            "movimientos" -> dao.movementIds(LOCAL_PROFILE)
+            "valoraciones" -> dao.valuationIds(LOCAL_PROFILE)
+            else -> emptyList()
+        }
+        pullTable(table, authClient, ids.toSet())
+    }
+
+    private suspend fun pullTable(table: String, authClient: SyncAuthClient?, localIds: Set<String>): Int {
         require(table in PULL_TABLES)
+        var skipped = 0
         if (table == "movimientos") dao.summaryProfiles().forEach { dao.ensureBase(it) }
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
-        val deferCursor = client.isEncrypted() || table == "ajustes_cartera"
+        val deferCursor = localIds.isNotEmpty() || client.isEncrypted() || table == "ajustes_cartera"
         var greatest = cursor
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
@@ -335,6 +420,10 @@ class SyncRepository(
             db.withTransaction {
                 repeat(rows.length()) { index ->
                     val row = rows.getJSONObject(index)
+                    if (row.optString("id") in localIds) {
+                        skipped++
+                        return@repeat
+                    }
                     upsertDownloaded(table, row)
                     greatest = maxOf(greatest, row.getString("updated_at"))
                 }
@@ -342,7 +431,9 @@ class SyncRepository(
             }
             offset += rows.length()
         } while (rows.length() == PAGE_SIZE)
+        if (skipped > 0) return skipped
         if (deferCursor && (greatest != cursor || table == "ajustes_cartera")) dao.upsertCursor(SyncCursorEntity(table, greatest))
+        return 0
     }
 
     suspend fun crearCompra(
@@ -473,7 +564,7 @@ class SyncRepository(
         val transactions = ledger.transactions.first()
         val transfers = ledger.transfers.first()
         val balanceRecords = ledger.accountBalances.first()
-        val liquidityMovements = mapLiquidityMovements(movimientos.first(), accounts).entries
+        val liquidityMovements = mapLiquidityMovements(accountMovements.first(), accounts).entries
         val roundUpPending = RoundUpCalculator.pendingByAccount(
             accounts, transactions, ledger.roundUpRecords.first(), ledger.roundUpStructures.first(),
         )
@@ -914,17 +1005,13 @@ class SyncRepository(
         }
     }
 
-    private fun remoteError(response: SyncHttpResponse): Exception = when {
-        response.status == 401 -> SyncSessionExpiredException()
-        response.status >= 500 -> SyncConnectionException("El proyecto está pausado o no está accesible")
-        else -> IllegalStateException("No se pudo sincronizar (${response.status})")
-    }
     private fun nowIso() = OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(clock()), ZoneOffset.UTC).toString()
     private fun instantIso(value: Long) = OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(value), ZoneOffset.UTC).toString()
     private fun isoToMillis(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()
 
     companion object {
         private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "valoraciones", "resumen_cartera", "cuentas_app", "saldos_cuenta", "ajustes_cartera")
+        private val INVESTMENT_TABLES = setOf("productos", "movimientos", "valoraciones", "ajustes_cartera")
         private const val PAGE_SIZE = 1000
         private const val MAX_ATTEMPTS = 10
         private const val EPOCH_CURSOR = "1970-01-01T00:00:00Z"
@@ -957,3 +1044,9 @@ internal fun JSONObject.nullableString(name: String): String? = if (!has(name) |
 /** Texto con contenido; un JSON `null` o un texto vacío cuentan como «no viene» (`optString` devolvería "null"). */
 private fun JSONObject.presentText(name: String): String? = nullableString(name)?.takeIf(String::isNotBlank)
 private fun JSONObject.nullableDecimal(name: String): BigDecimal? = if (!has(name) || isNull(name)) null else BigDecimal(get(name).toString())
+
+internal fun remoteError(response: SyncHttpResponse): Exception = when {
+    response.status == 401 -> SyncSessionExpiredException()
+    response.status >= 500 -> SyncConnectionException("El proyecto está pausado o no está accesible")
+    else -> IllegalStateException("No se pudo sincronizar (${response.status})")
+}

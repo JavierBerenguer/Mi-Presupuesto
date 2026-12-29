@@ -67,7 +67,7 @@ class HomeViewModel(
     private val ledgerData = combine(ledgerCoreData, roundUpData) { (core, balances), (records, structures) ->
         LedgerData(core.accounts, core.transactions, core.transfers, core.categories, core.budgets, balances, records, structures)
     }
-    private val remoteMovements = sync?.movimientos ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    private val accountMovements = sync?.accountMovements ?: flowOf(emptyList())
     private val remoteSummary = sync?.let { repository ->
         flow<PortfolioSummaryResult?> {
             // Quien solo lleva apuntes no espera al cálculo: sin productos, sus cifras no cambian.
@@ -80,11 +80,11 @@ class HomeViewModel(
     }
     /** `null` mientras no llega el primer dato. */
     val state: StateFlow<HomeState?> = combine(
-        ledgerData, settings.settings, selectedPeriod, remoteMovements, summarySelection,
+        ledgerData, settings.settings, selectedPeriod, accountMovements, summarySelection,
     ) { l, config, period, movements, summaryAndSelection ->
         val (rawSummary, evolutionSelection) = summaryAndSelection
         val liquidity = mapLiquidityMovements(movements, l.accounts).entries
-        val investmentCashFlows = mapInvestmentCashFlows(movements, l.accounts)
+        val investmentCashFlows = mapInvestmentCashFlows(movements.filter { it.perfilId == config.investmentProfile }, l.accounts)
         val summary = (rawSummary as? PortfolioSummaryResult.Success)?.summary
         buildHomeState(
             baseCurrency = config.baseCurrency,

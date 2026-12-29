@@ -91,7 +91,7 @@ class AccountsViewModel(
         ledger.accounts,
         ledger.transactions,
         ledger.transfers,
-        sync?.movimientos ?: flowOf(emptyList()),
+        sync?.accountMovements ?: flowOf(emptyList()),
         ledger.accountBalances,
     ) { accounts, transactions, transfers, remoteMovements, balanceRecords ->
         val liquidity = mapLiquidityMovements(remoteMovements, accounts).entries

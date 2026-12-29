@@ -82,6 +82,44 @@ class InvestmentBackupTest {
         assertTrue(dao.allPrecios().isEmpty())
     }
 
+    @Test fun connectedBackupIncludesLocalPortfolioAndGoalsAndRequiresSignOutToRestore() = runTest {
+        val dao = db.syncDao()
+        val goals = SyncAjustesEntity(LOCAL_PROFILE, """{"hitos":[5000.00]}""", time)
+        val purchase = movement.copy(deletedAt = null)
+        dao.upsertProducto(product)
+        dao.upsertMovimiento(purchase)
+        dao.upsertValoracion(valuation)
+        dao.upsertAjustes(goals)
+        settings.repository.setSyncEmail("test@example.org")
+        settings.repository.setSyncProfile("cloud")
+        dao.upsertProducto(product.copy(id = "remote", perfilId = "cloud"))
+        dao.upsertAjustes(goals.copy(perfilId = "cloud", datosJson = """{"hitos":[7000.00]}"""))
+
+        val service = BackupService(repository)
+        val key = ByteArray(32) { it.toByte() }
+        val (bytes, _) = service.createCloud(key)
+        val decoded = service.inspectCloud(bytes, key)
+        assertEquals(data.copy(
+            settings = decoded.settings,
+            investmentMovements = listOf(purchase),
+            investmentGoals = listOf(goals),
+        ), decoded)
+        for (copy in listOf(decoded, BackupData(1, "test", emptyMap()))) {
+            val error = runCatching { service.restore(copy) }.exceptionOrNull()
+            assertTrue(error is BackupException.InvalidData)
+            assertTrue(error?.message.orEmpty().contains("Cierra sesión"))
+            assertEquals(product, dao.producto(product.id))
+        }
+
+        settings.repository.setSyncProfile(null)
+        settings.repository.setSyncEmail(null)
+        dao.clearAjustes()
+        dao.clearMovimientos()
+        service.restore(decoded)
+        assertEquals(goals, dao.observeAjustes(LOCAL_PROFILE).first())
+        assertEquals(listOf(purchase), dao.allMovimientos())
+    }
+
     @Test fun goalsRoundTripUseVersionThreeAndOlderCopiesRestoreTheDefaults() = runTest {
         val dao = db.syncDao()
         val goals = SyncAjustesEntity(LOCAL_PROFILE, """{"hitos":[5000.00],"colchon":{"modo":"importe","importe":900.00},"otro":1}""", time)

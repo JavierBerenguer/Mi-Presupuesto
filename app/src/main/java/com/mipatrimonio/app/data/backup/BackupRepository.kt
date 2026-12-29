@@ -41,7 +41,7 @@ class BackupRepository(
                 investmentProducts = local?.let { db.syncDao().productosForBackup(it) }.orEmpty(),
                 investmentMovements = local?.let { db.syncDao().movimientosOf(it) }.orEmpty(),
                 investmentValuations = local?.let { db.syncDao().valoracionesForBackup(it) }.orEmpty(),
-                investmentGoals = listOfNotNull(if (localOnly) db.syncDao().observeAjustes(LOCAL_PROFILE).first() else null),
+                investmentGoals = listOfNotNull(if (localOnly || local != null) db.syncDao().goalsFor(LOCAL_PROFILE) else null),
             )
         }
     }
@@ -50,10 +50,10 @@ class BackupRepository(
         BackupValidator.validate(data)
         db.withTransaction {
             val localOnly = settings.settings.first().localOnly
-            if (data.hasInvestments && !localOnly) {
-                throw BackupException.InvalidData("Cierra sesión antes de restaurar una copia con inversiones locales.")
-            }
             val sync = db.syncDao()
+            if (!localOnly && (data.hasInvestments || sync.hasInvestments(LOCAL_PROFILE))) {
+                throw BackupException.InvalidData("Cierra sesión antes de restaurar la copia para proteger las inversiones locales.")
+            }
             sync.clearOutbox()
             sync.clearResumen()
             sync.clearBases()

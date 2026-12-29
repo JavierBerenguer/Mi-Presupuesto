@@ -11,6 +11,7 @@ import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.toDomain
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.NotificationRepository
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
 import com.mipatrimonio.app.domain.notifications.BankNotification
@@ -50,6 +51,7 @@ class NotificationInvestmentRepositoryTest {
     private lateinit var db: AppDatabase
     private lateinit var repository: NotificationRepository
     private var session = true
+    private var localOnly = false
     private var id = 0
     private val purchases = mutableListOf<PurchaseCall>()
     private val dividends = mutableListOf<PurchaseCall>()
@@ -63,7 +65,8 @@ class NotificationInvestmentRepositoryTest {
             clock = { 20_000L + id },
             idFactory = { "id-${++id}" },
             zoneId = ZoneId.of("UTC"),
-            hasSyncSession = { session },
+            hasSyncSession = { session || localOnly },
+            localOnly = { localOnly },
             createInvestmentPurchase = { productId, date, amount, accountId, note ->
                 purchases += PurchaseCall(productId, date, amount, accountId, note)
                 "movement-${purchases.size}"
@@ -76,6 +79,25 @@ class NotificationInvestmentRepositoryTest {
     }
 
     @After fun tearDown() = db.close()
+
+    @Test fun avisoLocalTrasSubir() = checkDeferredPurchase(upload = true)
+    @Test fun avisoLocalTrasCerrarSesion() = checkDeferredPurchase(upload = false)
+
+    private fun checkDeferredPurchase(upload: Boolean) = runTest {
+        prepare("EUR", product = true)
+        val product = requireNotNull(db.syncDao().producto(PRODUCT))
+        db.syncDao().upsertProducto(product.copy(perfilId = LOCAL_PROFILE))
+        val record = createPurchaseStructure(ruleProductId = PRODUCT)
+        assertEquals(NotificationRecordStatus.PENDIENTE_SINCRONIZACION.name, db.notificationDao().getRecord(record)?.status)
+        assertTrue(purchases.isEmpty())
+        if (upload) db.syncDao().upsertProducto(product) else {
+            session = false
+            localOnly = true
+        }
+        repeat(2) { repository.reprocessPending() }
+        assertEquals("movement-1", db.notificationDao().getRecord(record)?.syncMovementId)
+        assertEquals(1, purchases.size)
+    }
 
     @Test fun `estructura compra con regla y producto crea movimiento con cuenta eur`() = runTest {
         prepare("EUR", product = true)

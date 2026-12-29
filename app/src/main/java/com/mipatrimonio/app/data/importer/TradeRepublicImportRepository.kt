@@ -9,6 +9,8 @@ import com.mipatrimonio.app.data.db.toDomain
 import com.mipatrimonio.app.data.db.toEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.sync.LedgerIds
+import com.mipatrimonio.app.data.sync.LedgerTable
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.domain.model.TransactionType
 import java.nio.charset.StandardCharsets
@@ -52,7 +54,9 @@ class TradeRepublicImportRepository(
         require(account.useInApp) { "La cuenta seleccionada no tiene uso en app" }
         require(!account.archived) { "La cuenta seleccionada está archivada" }
         val ids = preview.movements.mapNotNullTo(mutableSetOf()) { row ->
-            TradeRepublicImportPlanner.recordId(row.externalId).takeIf { db.transactionDao().getById(it) != null }
+            TradeRepublicImportPlanner.recordId(row.externalId).takeIf { id ->
+                db.transactionDao().getById(id) != null || db.transactionDao().getById(syncedId(id)) != null
+            }
         }
         val hasDividends = preview.movements.any { it.kind == ImportedKind.DIVIDENDO }
         val products = if (hasDividends) productsProvider() else emptyList()
@@ -96,7 +100,8 @@ class TradeRepublicImportRepository(
                 val categoryId = record.value.categoryId?.let { id ->
                     db.categoryDao().getByIds(listOf(id)).singleOrNull()?.takeUnless { it.archived }?.id
                 }
-                if (db.transactionDao().insertOrRevive(record.value.copy(categoryId = categoryId).toEntity())) {
+                val id = syncedId(record.id).takeIf { db.transactionDao().getByIdIncludingDeleted(it) != null } ?: record.id
+                if (db.transactionDao().insertOrRevive(record.value.copy(id = id, categoryId = categoryId).toEntity())) {
                     transactionCount++
                     afterInsert(++inserted)
                 }
@@ -125,6 +130,9 @@ class TradeRepublicImportRepository(
             omittedByReason = omittedReasons,
         )
     }
+
+    /** El mismo apunte cuando ha llegado por la nube (importado en la web o en otro móvil): su id es el de la nube. */
+    private fun syncedId(recordId: String) = LedgerIds.remote(LedgerTable.APUNTES, recordId)
 
     private suspend fun withoutUnavailableCategories(plan: TradeRepublicImportPlan): TradeRepublicImportPlan {
         val ids = plan.rows.mapNotNull { (it.record as? ImportRecord.Movement)?.value?.categoryId }.distinct()

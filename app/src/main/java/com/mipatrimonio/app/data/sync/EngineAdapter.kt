@@ -55,7 +55,7 @@ private fun SyncProductoEntity.product(): Producto {
 }
 
 /** Como la web: por fecha y, el mismo día, por orden de llegada. */
-private val movementOrder =
+internal val movementOrder =
     compareBy<SyncMovimientoEntity> { it.fecha }.thenBy(nullsLast<String>()) { it.creadoAt }.thenBy { it.id }
 
 internal fun taxInput(

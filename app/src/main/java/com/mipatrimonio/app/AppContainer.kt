@@ -124,6 +124,7 @@ class AppContainer(context: Context) {
     val pendingAutomationNotifier = PendingAutomationNotifier(context.applicationContext, settings)
     val recurring = RecurringRepository(
         database,
+        localOnly = { settings.settings.first().localOnly },
         createInvestmentMovement = { id, type, productId, date, amountMinor, units, commissionMinor, withholdingMinor, accountId, note ->
             sync.crearMovimientoInversion(
                 tipo = type,
@@ -191,6 +192,7 @@ class AppContainer(context: Context) {
             notificationPreferences.edit().putBoolean(DIAGNOSTIC_TEXT_KEY, enabled).apply()
         },
         hasSyncSession = sync::canRecordInvestments,
+        localOnly = { settings.settings.first().localOnly },
         createInvestmentPurchase = { productId, date, amountMinor, accountId, note ->
             sync.crearCompra(
                 productoId = productId,
@@ -224,8 +226,16 @@ class AppContainer(context: Context) {
             ledger.ensureInvestmentCategories()
         }
         scope.launch {
-            settings.settings.map { it.syncLastSuccessAt }.distinctUntilChanged().drop(1).collect { lastSuccess ->
-                if (lastSuccess != null) notifications.reprocessPending()
+            settings.settings.map { it.localOnly to it.syncLastSuccessAt }.distinctUntilChanged().drop(1).collect { (local, lastSuccess) ->
+                if (!local && lastSuccess == null) return@collect
+                try {
+                    notifications.reprocessPending()
+                    recurring.resumeInvestments()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // La siguiente sincronización volverá a revisar los pendientes.
+                }
             }
         }
         recurringReminderScheduler.createChannel()
