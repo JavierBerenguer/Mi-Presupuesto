@@ -95,18 +95,19 @@ internal data class EngineInput(
     val valuations: List<SyncValoracionEntity>,
     val series: List<SyncSerieEntity>,
     val adjustments: String?,
-    val perfilId: String = LOCAL_PROFILE,
 ) {
-    private val catalog = market.products.filter { it.deletedAt == null && it.perfilId == perfilId }.associateBy { it.id }
+    private val catalog = market.products.filter { it.deletedAt == null }.associateBy { it.id }
     private val prices = market.prices.filter { it.productoId in catalog }
+    val pricesAt = prices.mapNotNull { runCatching { java.time.OffsetDateTime.parse(it.descargadoAt).toInstant() }.getOrNull() }.maxOrNull()
+    val ownExposure get() = catalog.values.filter { it.extra?.let(::JSONObject)?.optJSONObject("expoManual") != null }
+        .mapTo(mutableSetOf()) { it.id }
     val missingValuations get() = valuations.any { it.productoId in catalog && it.valorMinor == null }
 
     fun input(today: LocalDate, accounts: EngineAccounts, missingClose: (LocalDate, String) -> Unit): MotorEntrada {
         val closes = market.closesByProduct()
-        val order = compareBy<SyncMovimientoEntity> { it.fecha }
-        val byDate = if (perfilId == LOCAL_PROFILE) order else order.thenBy(nullsLast<String>()) { it.creadoAt }
-        val movements = rows.sortedWith(byDate.thenBy { it.id }).mapNotNull { row ->
-            if (row.deletedAt != null || row.perfilId != perfilId) return@mapNotNull null
+        val order = compareBy<SyncMovimientoEntity> { it.fecha }.thenBy(nullsLast<String>()) { it.creadoAt }.thenBy { it.id }
+        val movements = rows.sortedWith(order).mapNotNull { row ->
+            if (row.deletedAt != null) return@mapNotNull null
             val item = catalog[row.productoId] ?: return@mapNotNull null
             val original = row.operation()
             val op = original.completeUnits(item.market, closes[item.id].orEmpty()) ?: original.also {
@@ -116,7 +117,7 @@ internal data class EngineInput(
                 op.comision.toDouble(), row.cuentaId.orEmpty(), op.id, op.destino.orEmpty(), op.unidadesDestino.toDouble(), row.total.toBoolean())
         }
         val points = valuations.mapNotNull { row ->
-            if (row.perfilId != perfilId || row.productoId !in catalog) return@mapNotNull null
+            if (row.productoId !in catalog) return@mapNotNull null
             val value = row.valorMinor ?: return@mapNotNull null
             Valoracion(row.productoId, dia(row.fecha), value.euros().toDouble(), row.aportadoMinor?.euros()?.toDouble())
         }
@@ -141,13 +142,12 @@ internal data class EngineInput(
         val warnings = linkedSetOf<String>()
         val entry = input(today, accounts) { date, name -> warnings += missingClose(date, name) }
         val result = calcularResumen(entry)
-        val last = prices.mapNotNull { runCatching { Instant.parse(it.descargadoAt) }.getOrNull() }.maxOrNull()
         val parsed = if (result == null) {
             if (catalog.isEmpty()) return null
             PortfolioSummary(now.toString(), "EUR", PortfolioTotal(0, 0, 0, java.math.BigDecimal.ZERO, null, 0),
-                emptyList(), emptyList(), emptyList(), pricesUpdated = last?.toString())
+                emptyList(), emptyList(), emptyList(), pricesUpdated = pricesAt?.toString())
         } else {
-            val json = JSONObject(result).put("generado", now.toString()).put("preciosActualizados", last?.toString())
+            val json = JSONObject(result).put("generado", now.toString()).put("preciosActualizados", pricesAt?.toString())
             when (val read = PortfolioSummaryParser.parse(json.toString())) {
                 is PortfolioSummaryResult.Error -> return read
                 is PortfolioSummaryResult.Success -> read.summary
@@ -163,9 +163,9 @@ internal data class EngineInput(
         return PortfolioSummaryResult.Success(parsed.copy(
             source = PortfolioSource.OWN,
             products = parsed.products + pending, warnings = (warnings + parsed.warnings).toList(),
-            localPricesAt = last, localMarketDates = dates,
+            localPricesAt = pricesAt, localMarketDates = dates,
             portfolios = parsed.portfolios.map { part ->
-                part.copy(summary = part.summary.copy(source = PortfolioSource.OWN, localPricesAt = last, localMarketDates = dates))
+                part.copy(summary = part.summary.copy(source = PortfolioSource.OWN, localPricesAt = pricesAt, localMarketDates = dates))
             },
         ))
     }

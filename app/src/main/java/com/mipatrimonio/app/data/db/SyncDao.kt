@@ -190,14 +190,18 @@ interface SyncDao {
     @Query("SELECT * FROM sync_historico") suspend fun historico(): List<SyncHistoricoEntity>
     @Query("SELECT 'p:' || productoId AS clave, MAX(fecha) AS fecha FROM sync_cierre GROUP BY productoId")
     suspend fun lastCloses(): List<LastDate>
-    @Query("SELECT productoId AS clave, MIN(fecha) AS fecha FROM sync_cierre GROUP BY productoId")
-    suspend fun firstCloses(): List<LastDate>
     @Query("SELECT 's:' || clave AS clave, MAX(fecha) AS fecha FROM sync_serie GROUP BY clave")
     suspend fun lastSeries(): List<LastDate>
     @Query("SELECT EXISTS(SELECT 1 FROM sync_historico)") fun observeHasHistory(): Flow<Boolean>
     @Upsert suspend fun upsertHistorico(values: List<SyncHistoricoEntity>)
     @Query("DELETE FROM sync_historico") suspend fun clearHistorico()
     @Query("DELETE FROM sync_historico WHERE clave = :key") suspend fun deleteHistorico(key: String)
+    /** Todo lo descargado de unos productos: precio, cierres y la marca de su historial. */
+    @Transaction suspend fun deleteProductPrices(ids: List<String>) = ids.chunked(500).forEach { some ->
+        deletePrecios(some)
+        deleteCierres(some)
+        some.forEach { deleteHistorico("p:$it") }
+    }
     @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
     fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
     @Upsert suspend fun upsertAjustes(value: SyncAjustesEntity)

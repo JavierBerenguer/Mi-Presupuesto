@@ -18,6 +18,8 @@ internal class HistoryPlan {
     val requests = mutableMapOf<SyncHistoricoEntity, Set<SeriesKey>>()
     val days = mutableMapOf<SeriesKey, Long>()
     val firstOperations = mutableMapOf<String, LocalDate>()
+    /** Índices de la comparación y cambios de las cuentas: sin ellos faltarían cifras. */
+    val required = mutableSetOf<SeriesKey>()
 }
 
 internal suspend fun AppDatabase.historyPlan(profile: String, products: List<MarketProduct>, today: LocalDate): HistoryPlan {
@@ -59,11 +61,13 @@ internal suspend fun AppDatabase.historyPlan(profile: String, products: List<Mar
     for (account in accountDao().getAllForBackup()) {
         if (account.archived || account.deletedAt != null || account.currency == "EUR") continue
         plan.currencies += normalizedCurrency(account.currency)
+        plan.required += fxKey(normalizedCurrency(account.currency))
         dao.firstBalanceDay(account.id, account.useInApp)?.let { earliest = minOf(earliest, LocalDate.ofEpochDay(it)) }
     }
     if (operations.isNotEmpty()) {
         REFERENCIAS.mapTo(plan.references) { SeriesKey(PriceSource.YAHOO, it) }
     }
+    plan.required += plan.references
     for (key in plan.references + plan.currencies.map(::fxKey)) request("s:${key.code}", earliest, setOf(key))
     return plan
 }
@@ -71,32 +75,42 @@ internal suspend fun AppDatabase.historyPlan(profile: String, products: List<Mar
 internal fun HistoryPlan.pending(settings: ProviderSettings) =
     requests.filterValues { keys -> keys.all { settings.usable(it.source.provider) } }
 
-private fun Map.Entry<SyncHistoricoEntity, Set<SeriesKey>>.request() = "${key.clave} ${value.sortedBy { it.toString() }}"
+private fun attemptKey(request: SyncHistoricoEntity, series: Set<SeriesKey>) =
+    "${request.clave} ${series.map { "${it.source.id}:${it.code}" }.sorted()}"
 
-/** El día del intento y, en cada línea, desde cuándo se pidió algo que no llegó. */
-internal fun Map<SyncHistoricoEntity, Set<SeriesKey>>.attemptMark(today: LocalDate): String =
-    (listOf(today.toString()) + entries.sortedBy { it.key.clave }.map { "${it.key.desde} ${it.request()}" }).joinToString("\n")
+/** Desde cuándo se ha pedido cada cosa. */
+internal fun Map<SyncHistoricoEntity, Set<SeriesKey>>.attempts() =
+    entries.associate { (request, series) -> attemptKey(request, series) to request.desde }
 
 /**
- * Si con lo guardado ya se puede calcular la cartera. Cuando un proveedor rechaza las consultas vale lo que hayan dado
- * los demás, siempre que llegue hasta la primera operación: si no, faltarían años de evolución.
+ * Lo pedido que no llegó, para saber si ya se ha intentado hoy y si basta con lo guardado. La primera línea es el día, o
+ * nada si algo no llegó a contestar y hay que insistir; en cada una de las demás, desde cuándo se pidió.
  */
-internal suspend fun AppDatabase.historyReady(perfilId: String, today: LocalDate): Boolean {
+internal fun Map<String, String>.attemptMark(day: LocalDate?): String =
+    (listOf(day?.toString().orEmpty()) + entries.sortedBy { it.key }.map { "${it.value} ${it.key}" }).joinToString("\n")
+
+internal fun readAttempts(mark: String?): Map<String, String> =
+    mark?.lines().orEmpty().drop(1).associate { it.substringAfter(' ') to it.substringBefore(' ') }
+
+/**
+ * Lo que falta para que el cálculo propio no pierda cifras: cierres hasta la primera operación de cada producto, los
+ * índices y los cambios de las cuentas. Si un proveedor rechaza las consultas vale lo que hayan dado los demás.
+ */
+internal suspend fun AppDatabase.missingHistory(
+    perfilId: String, today: LocalDate, firstCloses: Map<String, LocalDate>, series: Set<String>,
+): List<String> {
     val dao = syncDao()
     val catalog = dao.productosForBackup(perfilId).filter { it.deletedAt == null && it.market }
-    val market = catalog.map { it.asMarketProduct() ?: return false }
-    val plan = historyPlan(perfilId, market, today)
-    val products = plan.requests.filterKeys { it.clave.startsWith("p:") }
-    if (products.isEmpty()) return true
-    val attempts = dao.intento(perfilId)?.lines()?.drop(1)
-        ?.associate { it.substringAfter(' ') to it.substringBefore(' ') } ?: return false
-    val firstCloses = dao.firstCloses().associate { it.clave to LocalDate.parse(it.fecha) }
-    return products.all { entry ->
-        val id = entry.key.clave.removePrefix("p:")
-        val close = firstCloses[id] ?: return@all false
-        attempts[entry.request()]?.let { it <= entry.key.desde } == true &&
-            plan.firstOperations[id]?.let { close <= it.plusDays(CLOSE_MARGIN_DAYS) } != false
+    val plan = historyPlan(perfilId, catalog.mapNotNull { it.asMarketProduct() }, today)
+    val attempts = readAttempts(dao.intento(perfilId))
+    val unasked = plan.requests.filter { (request, keys) ->
+        attempts[attemptKey(request, keys)]?.let { it <= request.desde } != true
+    }.keys.mapTo(mutableSetOf()) { it.clave }
+    val products = catalog.map { it.id }.filter { id ->
+        val first = plan.firstOperations[id] ?: return@filter false
+        "p:$id" in unasked || firstCloses[id]?.let { it <= first.plusDays(CLOSE_MARGIN_DAYS) } != true
     }
+    return products + plan.required.map { it.code }.filter { "s:$it" in unasked || it !in series }
 }
 
 internal suspend fun AppDatabase.marketProducts(profile: String) = syncDao().productosForBackup(profile)

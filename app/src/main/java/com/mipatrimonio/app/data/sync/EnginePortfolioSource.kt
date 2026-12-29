@@ -1,7 +1,7 @@
 package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.AppDatabase
-import com.mipatrimonio.app.data.prices.historyReady
+import com.mipatrimonio.app.data.prices.missingHistory
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
 import com.mipatrimonio.app.domain.calc.motor.CandidatoReparto
@@ -42,8 +42,7 @@ class EnginePortfolioSource internal constructor(
         }
     }
 
-    private data class Calculated(val result: PortfolioSummaryResult?)
-
+    /** Con cuenta, null en el cálculo propio significa que todavía vale más lo publicado. */
     @OptIn(FlowPreview::class)
     internal fun summary(profile: String, published: Flow<PortfolioSummaryResult?>): Flow<PortfolioSummaryResult?> {
         val dao = db.syncDao()
@@ -51,20 +50,22 @@ class EnginePortfolioSource internal constructor(
         val received = if (local) flowOf(true) else combine(
             dao.observeGoalsReceived().distinctUntilChanged(), dao.observeHasHistory(), dao.observeAttempt(profile),
         ) { goals, _, _ -> goals }
-        var initial = true
-        val own = combine(calculation(profile), received, ::Pair).debounce {
+        val reserve = if (local) flowOf(null) else dao.observeResumen(profile).distinctUntilChanged().map { raw ->
+            (raw?.let { PortfolioSummaryParser.parse(it.datosJson) } as? PortfolioSummaryResult.Success)?.summary
+        }
+        var initial = true   // Con cuenta, al abrir se calcula sin esperar a que se calmen los cambios.
+        val own = combine(calculation(profile), received, reserve, ::Triple).debounce {
             val delay = if (initial && !local) 0L else 100L
             initial = false
             delay
-        }.conflate().map { (current, goals) ->
+        }.conflate().map { (current, goals, reserve) ->
             try {
                 val date = today()
                 val now = Instant.ofEpochMilli(clock())
-                if (!local && (!goals || current.input.missingValuations ||
-                        !db.historyReady(profile, now.atZone(java.time.ZoneOffset.UTC).toLocalDate()))) {
-                    return@map null
-                }
-                Calculated(current.input.summary(date, now, current.cash(date), missingClose))
+                if (!local && (!goals || !current.input.readyInsteadOf(reserve, profile, now))) return@map null
+                val result = current.input.summary(date, now, current.cash(date), missingClose)
+                if (reserve == null || result !is PortfolioSummaryResult.Success) result
+                else PortfolioSummaryResult.Success(result.summary.withComposition(reserve, current.input.ownExposure))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -73,17 +74,29 @@ class EnginePortfolioSource internal constructor(
                 failed(e)
             }
         }.catch { emit(failed(it)) }
-        if (local) return own.map { it?.result }
-        return own.distinctUntilChanged().flatMapLatest { calculated ->
-            if (calculated == null || calculated.result is PortfolioSummaryResult.Error) published
-            else flowOf(calculated.result)
-        }
+        if (local) return own
+        return own.map { it as? PortfolioSummaryResult.Success }.distinctUntilChanged()
+            .flatMapLatest { if (it == null) published else flowOf(it) }
+    }
+
+    /** Se decide con los mismos datos con los que se va a calcular; sin nada publicado, mejor lo que se tenga. */
+    private suspend fun EngineInput.readyInsteadOf(reserve: PortfolioSummary?, profile: String, now: Instant): Boolean {
+        if (missingValuations) return false
+        if (reserve == null) return true
+        val publishedAt = reserve.pricesUpdated?.let { parseSummaryTime(it) }
+        if (pricesAt != null && publishedAt != null && publishedAt > pricesAt) return false
+        val firstCloses = market.closes.groupingBy { it.productoId }.fold("9999-12-31") { first, row -> minOf(first, row.fecha) }
+            .mapValues { LocalDate.parse(it.value) }
+        val missing = db.missingHistory(profile, now.atZone(java.time.ZoneOffset.UTC).toLocalDate(), firstCloses,
+            series.mapTo(mutableSetOf()) { it.clave })
+        if (missing.isNotEmpty()) android.util.Log.i("EnginePortfolio", "Falta historial de $missing: se muestra lo publicado")
+        return missing.isEmpty()
     }
 
     /** Solo el tipo del fallo: el mensaje podría llevar importes. */
-    private fun failed(error: Throwable): Calculated {
+    private fun failed(error: Throwable): PortfolioSummaryResult {
         android.util.Log.e("EnginePortfolio", "No se ha podido calcular la cartera: ${error.javaClass.simpleName}")
-        return Calculated(PortfolioSummaryResult.Error("No se ha podido calcular la cartera local."))
+        return PortfolioSummaryResult.Error("No se ha podido calcular la cartera.")
     }
 
     /** Lo que se puede repartir en el objetivo. */
