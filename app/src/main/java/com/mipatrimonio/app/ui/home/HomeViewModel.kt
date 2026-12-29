@@ -1,6 +1,10 @@
 package com.mipatrimonio.app.ui.home
 
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import kotlinx.coroutines.flow.Flow
 import com.mipatrimonio.app.data.repository.UndefinedAutomation
 import androidx.lifecycle.ViewModel
@@ -33,6 +37,7 @@ class HomeViewModel(
     private val settings: SettingsRepository,
     private val sync: SyncRepository? = null,
     undefinedAutomation: Flow<UndefinedAutomation> = flowOf(UndefinedAutomation()),
+    private val prices: PriceRefreshRepository? = null,
 ) : ViewModel() {
     private data class LedgerData(
         val accounts: List<Account>,
@@ -63,7 +68,13 @@ class HomeViewModel(
         LedgerData(core.accounts, core.transactions, core.transfers, core.categories, core.budgets, balances, records, structures)
     }
     private val remoteMovements = sync?.movimientos ?: kotlinx.coroutines.flow.flowOf(emptyList())
-    private val remoteSummary = sync?.portfolioSummary ?: kotlinx.coroutines.flow.flowOf(null)
+    private val remoteSummary = sync?.let { repository ->
+        flow<PortfolioSummaryResult?> {
+            // Quien solo lleva apuntes no espera al cálculo: sin productos, sus cifras no cambian.
+            if (settings.settings.first().localOnly && repository.productos.first().isEmpty()) emit(null)
+            emitAll(repository.portfolioSummary)
+        }
+    } ?: kotlinx.coroutines.flow.flowOf(null)
     private val summarySelection = combine(remoteSummary, selectedEvolutionSeries) { summary, selection ->
         summary to selection
     }
@@ -119,12 +130,13 @@ class HomeViewModel(
     private val refreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = refreshing
 
-    /** Deslizar hacia abajo: sincroniza con Supabase (los errores se ven en Menú → Sincronización). */
     fun refresh() {
         val repository = sync ?: return
         viewModelScope.launch {
             refreshing.value = true
-            runCatching { repository.synchronize() }
+            runCatching {
+                if (settings.settings.first().localOnly) prices?.refresh() else repository.synchronize()
+            }
             refreshing.value = false
         }
     }

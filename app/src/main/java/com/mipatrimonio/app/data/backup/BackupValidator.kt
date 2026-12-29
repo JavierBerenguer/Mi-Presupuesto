@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.backup
 
+import com.mipatrimonio.app.data.sync.GoalRules
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.LocalInvestmentRules
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
@@ -109,6 +110,11 @@ object BackupValidator {
                 (row.unidadesDestino != null && row.unidadesDestino.toBigDecimalOrNull() == null) ||
                 row.fecha !in LocalDate.MIN.toEpochDay()..today.toEpochDay()
             ) throw BackupException.InvalidData("La copia contiene una operación de inversión no válida")
+        }
+        for (row in data.investmentGoals) {
+            if (data.investmentGoals.size > 1 || row.perfilId != LOCAL_PROFILE ||
+                runCatching { GoalRules.validate(row.datosJson) }.isFailure
+            ) throw BackupException.InvalidData("La copia contiene unos objetivos no válidos")
         }
         val days = hashSetOf<Pair<String, LocalDate>>()
         for (row in data.investmentValuations) {

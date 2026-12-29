@@ -12,6 +12,7 @@ import com.mipatrimonio.app.data.db.NotificationRuleEntity
 import com.mipatrimonio.app.data.db.NotificationStructureEntity
 import com.mipatrimonio.app.data.db.PendingProposalEntity
 import com.mipatrimonio.app.data.db.RecurringRuleEntity
+import com.mipatrimonio.app.data.db.SyncAjustesEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
@@ -19,8 +20,9 @@ import com.mipatrimonio.app.data.db.TransactionEntity
 import com.mipatrimonio.app.data.db.TransferEntity
 
 const val BACKUP_FORMAT = "mipatrimonio-backup"
-const val BACKUP_FORMAT_VERSION = 2
+const val BACKUP_FORMAT_VERSION = 3
 internal const val INVESTMENTS_FORMAT_VERSION = 2
+internal const val GOALS_FORMAT_VERSION = 3
 const val BACKUP_DB_VERSION = 27
 
 internal val investmentTables = listOf("investment_product", "investment_movement", "investment_valuation")
@@ -28,7 +30,7 @@ val BACKUP_TABLE_NAMES = listOf(
     "account", "account_balance", "category", "txn", "transfer", "budget", "budget_category",
     "recurring_rule", "notification_authorization", "notification_account_mapping", "pending_proposal",
     "notification_structure", "notification_rule", "notification_record",
-) + investmentTables
+) + investmentTables + "investment_goals"
 
 data class BackupData(
     val createdAt: Long,
@@ -51,9 +53,15 @@ data class BackupData(
     val investmentProducts: List<SyncProductoEntity> = emptyList(),
     val investmentMovements: List<SyncMovimientoEntity> = emptyList(),
     val investmentValuations: List<SyncValoracionEntity> = emptyList(),
+    val investmentGoals: List<SyncAjustesEntity> = emptyList(),
 ) {
-    val hasInvestments: Boolean
-        get() = investmentProducts.isNotEmpty() || investmentMovements.isNotEmpty() || investmentValuations.isNotEmpty()
+    /** La más baja que lo admite todo: así una copia sin inversiones sigue abriéndose en versiones anteriores. */
+    val formatVersion: Int get() = when {
+        investmentGoals.isNotEmpty() -> GOALS_FORMAT_VERSION
+        investmentProducts.isNotEmpty() || investmentMovements.isNotEmpty() || investmentValuations.isNotEmpty() -> INVESTMENTS_FORMAT_VERSION
+        else -> 1
+    }
+    val hasInvestments: Boolean get() = formatVersion >= INVESTMENTS_FORMAT_VERSION
 
     fun counts(): Map<String, Int> = linkedMapOf(
         "account" to accounts.size,
@@ -76,6 +84,7 @@ data class BackupData(
             put("investment_movement", investmentMovements.size)
             put("investment_valuation", investmentValuations.size)
         }
+        if (investmentGoals.isNotEmpty()) put("investment_goals", investmentGoals.size)
     }
 
     /** Lo que ve el usuario: sin lo marcado como borrado (cuentas y saldos, como siempre). */
@@ -89,6 +98,7 @@ data class BackupData(
             put("investment_product", investmentProducts.count { it.deletedAt == null })
             put("investment_movement", investmentMovements.count { it.deletedAt == null })
         }
+        remove("investment_goals")
     }
 }
 

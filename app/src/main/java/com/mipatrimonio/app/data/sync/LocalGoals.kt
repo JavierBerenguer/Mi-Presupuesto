@@ -1,0 +1,147 @@
+package com.mipatrimonio.app.data.sync
+
+import com.mipatrimonio.app.data.db.SyncAjustesEntity
+import com.mipatrimonio.app.data.db.SyncDao
+import com.mipatrimonio.app.domain.model.MoneyMath
+import java.math.BigDecimal
+import java.math.RoundingMode.HALF_EVEN
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Los hitos de partida, los mismos que propone la web. */
+internal val DEFAULT_MILESTONES = listOf(10000, 25000, 50000, 100000, 250000, 500000, 1000000)
+
+sealed interface FundGoal {
+    /** Lo que hay que reunir; null si no cabe en un importe. */
+    val totalMinor: Long?
+
+    data class Months(val months: BigDecimal, val monthlyMinor: Long) : FundGoal {
+        override val totalMinor get() = runCatching {
+            MoneyMath.toMinor(months * MoneyMath.toDecimal(monthlyMinor, "EUR"), "EUR")
+        }.getOrNull()
+    }
+    data class Amount(val amountMinor: Long) : FundGoal {
+        override val totalMinor get() = amountMinor
+    }
+}
+
+/** Los márgenes de partida, en puntos. */
+private val WATCH = BigDecimal(3)
+private val REBALANCE = BigDecimal(5)
+
+data class AllocationGoal(
+    val byProduct: Boolean = false,
+    val weights: Map<String, BigDecimal> = emptyMap(),
+    val watch: BigDecimal = WATCH,
+    val rebalance: BigDecimal = REBALANCE,
+    val includeAll: Boolean = false,
+    /** Productos metidos o sacados a mano, por encima de la regla general. */
+    val counts: Map<String, Boolean> = emptyMap(),
+)
+
+data class Goals(
+    val fund: FundGoal? = null,
+    val allocation: AllocationGoal? = null,
+    val milestonesMinor: List<Long> = DEFAULT_MILESTONES.map { it * 100L },
+)
+
+/** Las reglas y los nombres de `almacen.py`: lo guardado aquí tiene la misma forma que los ajustes de la cuenta. */
+internal object GoalRules {
+    const val MAX_MILESTONES = 20
+
+    fun fund(goal: FundGoal): JSONObject = when (goal) {
+        is FundGoal.Months -> {
+            val months = goal.months.setScale(1, HALF_EVEN)
+            require(months.signum() > 0) { "Escribe cuántos meses de gastos quieres tener." }
+            require(months <= BigDecimal(60)) { "Más de 60 meses no parece un fondo de emergencia: revisa el número." }
+            require(goal.monthlyMinor > 0) { "Escribe lo que gastas al mes." }
+            JSONObject().put("modo", "meses").put("meses", months).put("gastoMensual", euros(goal.monthlyMinor))
+        }
+        is FundGoal.Amount -> {
+            require(goal.amountMinor > 0) { "Escribe el importe del fondo de emergencia." }
+            JSONObject().put("modo", "importe").put("importe", euros(goal.amountMinor))
+        }
+    }
+
+    fun allocation(goal: AllocationGoal): JSONObject {
+        require(goal.weights.values.none { it.signum() < 0 }) { "Los porcentajes no pueden ser negativos." }
+        val weights = goal.weights.mapValues { it.value.setScale(2, HALF_EVEN) }.filterValues { it.signum() > 0 }
+        require(weights.isNotEmpty()) { "Pon el % que quieres en al menos un grupo." }
+        val sum = weights.values.reduce(BigDecimal::add)
+        require(sumsHundred(sum)) {
+            "Los porcentajes suman ${MoneyMath.formatQuantity(sum)} %: tienen que sumar 100 %."
+        }
+        val watch = goal.watch.takeIf { it.signum() > 0 } ?: WATCH
+        val rebalance = goal.rebalance.takeIf { it.signum() > 0 } ?: REBALANCE
+        require(rebalance >= watch) { "El margen para rebalancear tiene que ser mayor que el de vigilar." }
+        return JSONObject().put("por", if (goal.byProduct) "producto" else "clase").put("pesos", JSONObject().also { json -> weights.forEach(json::put) })
+            .put("vigilar", watch).put("rebalancear", rebalance).put("conEfectivo", goal.includeAll).apply {
+                if (goal.counts.isNotEmpty()) put("cuenta", JSONObject(goal.counts))
+            }
+    }
+
+    fun sumsHundred(sum: BigDecimal) = (sum - BigDecimal(100)).abs() <= BigDecimal("0.5")
+
+    fun milestones(amounts: List<Long>): JSONArray {
+        val sorted = amounts.distinct().sorted()
+        require(sorted.isNotEmpty()) { "Deja al menos un hito." }
+        require(sorted.first() > 0) { "Los hitos tienen que ser mayores que 0." }
+        require(sorted.size <= MAX_MILESTONES) { "Como mucho, $MAX_MILESTONES hitos." }
+        return JSONArray().also { json -> sorted.forEach { json.put(euros(it)) } }
+    }
+
+    fun read(json: String?): Goals {
+        val data = json?.let(::JSONObject) ?: return Goals()
+        return Goals(
+            data.optJSONObject("colchon")?.let { fund ->
+                if (fund.optString("modo") == "importe") FundGoal.Amount(fund.minor("importe"))
+                else FundGoal.Months(fund.decimal("meses"), fund.minor("gastoMensual"))
+            },
+            data.optJSONObject("objetivoReparto")?.let { goal ->
+                val weights = goal.getJSONObject("pesos")
+                val counts = goal.optJSONObject("cuenta") ?: JSONObject()
+                AllocationGoal(
+                    goal.optString("por") == "producto", weights.keys().asSequence().associateWith { weights.decimal(it) },
+                    goal.decimal("vigilar"), goal.decimal("rebalancear"), goal.optBoolean("conEfectivo"),
+                    counts.keys().asSequence().associateWith { counts.getBoolean(it) },
+                )
+            },
+            data.optJSONArray("hitos")?.let { list ->
+                List(list.length()) { MoneyMath.toMinor(list.getString(it).toBigDecimal(), "EUR") }
+            } ?: Goals().milestonesMinor,
+        )
+    }
+
+    /** Para lo que llega de una copia: tiene que poder leerse y cumplir las reglas. */
+    fun validate(json: String) {
+        val goals = read(json)
+        goals.fund?.let(::fund)
+        goals.allocation?.let(::allocation)
+        milestones(goals.milestonesMinor)
+    }
+
+    private fun euros(minor: Long) = MoneyMath.toDecimal(minor, "EUR")
+    private fun JSONObject.decimal(key: String) = getString(key).toBigDecimal()
+    private fun JSONObject.minor(key: String) = MoneyMath.toMinor(decimal(key), "EUR")
+}
+
+/** Objetivos de quien usa solo la app. Con cuenta se guardan en ella y se cambian en la web. */
+class LocalGoals internal constructor(
+    private val investments: LocalInvestments, private val dao: SyncDao, private val now: () -> String,
+) {
+    suspend fun load(): Goals = GoalRules.read(dao.observeAjustes(LOCAL_PROFILE).first()?.datosJson)
+
+    suspend fun saveFund(goal: FundGoal?) = save("colchon", goal?.let(GoalRules::fund))
+    suspend fun saveAllocation(goal: AllocationGoal?) = save("objetivoReparto", goal?.let(GoalRules::allocation))
+
+    /** Sin importes, vuelven los de partida. */
+    suspend fun saveMilestones(amounts: List<Long>?) = save("hitos", amounts?.let(GoalRules::milestones))
+
+    private suspend fun save(key: String, value: Any?) = investments.write {
+        val data = dao.observeAjustes(LOCAL_PROFILE).first()?.datosJson?.let(::JSONObject) ?: JSONObject()
+        data.put(key, value)
+        if (data.length() == 0) dao.deleteAjustes(LOCAL_PROFILE)
+        else dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE, data.toString(), now()))
+    }
+}

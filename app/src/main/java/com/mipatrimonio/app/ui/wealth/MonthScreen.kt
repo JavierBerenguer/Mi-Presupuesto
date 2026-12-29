@@ -51,7 +51,7 @@ private val shortMonthFormat = DateTimeFormatter.ofPattern("MM/yy")
 @Composable
 internal fun MonthScreen(
     onConnect: () -> Unit,
-    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings) },
+    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
 ) {
     WealthPage(R.string.wealth_month, viewModel, onConnect) { summary, amounts ->
         MonthContent(summary, amounts)
@@ -63,7 +63,7 @@ internal fun MonthContent(summary: PortfolioSummary, amounts: WealthAmounts) {
     val detail = summary.detail
     val months = detail?.months
     if (detail == null || months.isNullOrEmpty()) {
-        MissingWealthBlock()
+        MissingWealthBlock(amounts)
     } else {
         PublishedMonthContent(months, detail.names, amounts)
     }

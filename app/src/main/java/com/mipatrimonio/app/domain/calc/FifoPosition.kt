@@ -21,6 +21,14 @@ data class PositionMovement(
     val origen: String? = null,
 )
 
+/** Lo que mueve la operación en el producto, sin la comisión. */
+internal val PositionMovement.economic get() = when (tipo) {
+    "compra" -> importe - comision
+    "venta" -> importe + comision
+    "traspaso" -> importe
+    else -> ZERO
+}
+
 data class FifoPosition(
     val unidades: BigDecimal = ZERO,
     val aportado: BigDecimal = ZERO,
@@ -44,8 +52,8 @@ fun PositionMovement.completeUnits(
 }
 
 private val movementTypes = listOf("compra", "comision", "dividendo", "venta", "traspaso", "ajuste")
-internal val movementOrder = compareBy<PositionMovement>({ it.fecha }, { movementTypes.indexOf(it.tipo) })
-internal val lotThreshold = BigDecimal("1e-9")
+private val movementOrder = compareBy<PositionMovement>({ it.fecha }, { movementTypes.indexOf(it.tipo) })
+private val lotThreshold = BigDecimal("1e-9")
 private val adjustmentThreshold = BigDecimal("1e-12")
 
 fun calculatePositions(

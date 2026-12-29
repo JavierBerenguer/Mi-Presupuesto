@@ -143,6 +143,7 @@ fun PortfolioScreen(
     onImportTradeRepublic: () -> Unit,
     onImportNeverless: () -> Unit,
     onAddProduct: () -> Unit = {},
+    onEditAllocation: () -> Unit = {},
     viewModel: PortfolioViewModel = appViewModel { c ->
         PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, c.settings, files = c.csvExportFiles)
     },
@@ -160,6 +161,7 @@ fun PortfolioScreen(
         state, onConnect, onOpenProduct, viewModel::refresh, viewModel::selectPeriod,
         onBuy = { buying = true },
         onAddProduct = onAddProduct,
+        onEditAllocation = onEditAllocation,
         onSelectPortfolio = viewModel::selectPortfolio,
         onGroupSmall = viewModel::setGroupSmallExposures,
         onImportTradeRepublic = onImportTradeRepublic,
@@ -190,6 +192,7 @@ internal fun PortfolioContent(
     onImportNeverless: () -> Unit,
     onExport: () -> Unit,
     onAddProduct: () -> Unit = {},
+    onEditAllocation: () -> Unit = {},
 ) {
     if (state.loading) { LoadingBox(); return }
     val hiddenAmount = if (state.hideAmounts) stringResource(R.string.common_hidden_amount) else null
@@ -257,7 +260,7 @@ internal fun PortfolioContent(
                                 SecondaryText(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)))
                             }
                         }
-                        if (!state.localOnly) item {
+                        item {
                             SectionCard {
                                 PortfolioCurve(state, summary, fullReturn != null, hiddenAmount, formatValue)
                                 SegmentedControl(
@@ -270,9 +273,11 @@ internal fun PortfolioContent(
                         item { PortfolioMetrics(summary, formatValue, state.localOnly) }
                         item { CompositionCard(summary, colors, state.groupSmallExposures, onGroupSmall, formatValue) }
                         val detail = state.summary?.detail
-                        detail?.allocation?.takeIf { state.portfolio == null && it.rows.isNotEmpty() }?.let { allocation ->
-                            item { AllocationCard(allocation, detail.projection?.monthlyPaceMinor, state.hideAmounts) }
-                        }
+                        val allocation = detail?.allocation?.takeIf { it.rows.isNotEmpty() }
+                        if (state.portfolio == null && allocation != null) item {
+                            AllocationCard(allocation, detail.projection?.monthlyPaceMinor, state.hideAmounts,
+                                onEditAllocation.takeIf { state.localOnly })
+                        } else if (state.portfolio == null && state.localOnly) item { NoAllocationCard(onEditAllocation) }
                         item {
                             SectionCard {
                                 PositionsHeader(summary.products.size, onImportTradeRepublic, onImportNeverless, onExport, onAddProduct.takeIf { state.localOnly })
@@ -577,8 +582,8 @@ private fun PortfolioMetrics(summary: PortfolioSummary, formatValue: (Long) -> S
     val amountStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!localOnly) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SecondaryText(stringResource(if (summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SecondaryText(stringResource(if (!localOnly && summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
                 val irr = summary.total.irr
                 if (irr == null) Text(stringResource(R.string.cartera_not_available), style = amountStyle)
                 else VariationText(percentSign(irr), signedPercent(irr), style = amountStyle)

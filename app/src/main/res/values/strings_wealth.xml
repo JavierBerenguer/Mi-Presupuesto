@@ -48,6 +48,7 @@
     <string name="wealth_fund_where">Dónde está</string>
     <string name="wealth_fund_available">Disponible hoy</string>
     <string name="wealth_fund_no_accounts">No hay cuentas ni monetarios con saldo disponible.</string>
+    <string name="wealth_fund_edit_accounts_local">Para cambiar qué cuenta como liquidez, edita el producto o la cuenta.</string>
     <string name="wealth_fund_edit_accounts">Para cambiar qué cuenta como liquidez, abre la ficha del producto en el ordenador.</string>
     <string name="wealth_expense">Gasto medio</string>
     <string name="wealth_expense_living">Sin invertir</string>

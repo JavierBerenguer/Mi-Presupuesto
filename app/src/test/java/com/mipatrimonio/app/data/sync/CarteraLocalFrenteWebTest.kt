@@ -44,6 +44,19 @@ class CarteraLocalFrenteWebTest {
         comprobar(JSONArray(File(path!!).readText()).rows())
     }
 
+    private fun localPortfolioSummary(
+        market: PortfolioMarket, rows: List<SyncMovimientoEntity>, points: List<SyncValoracionEntity>,
+        institutions: Map<String, String?>, warning: (LocalDate, String) -> String, time: Instant,
+    ): PortfolioSummary {
+        val accounts = institutions.map { (id, name) ->
+            com.mipatrimonio.app.domain.calc.motor.Producto("cuenta_app:$id", id, "efectivo",
+                entidad = name.orEmpty(), cuentaApp = true, cuentaAppId = id)
+        }
+        val input = LocalEngineInput(market, rows, points, emptyList(), null)
+        return (input.summary(LocalDate.ofInstant(time, java.time.ZoneOffset.UTC), time, EngineAccounts(accounts), warning)
+            as PortfolioSummaryResult.Success).summary
+    }
+
     private fun comprobar(cases: List<JSONObject>) {
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
@@ -59,7 +72,8 @@ class CarteraLocalFrenteWebTest {
                     row.getString("fecha"), row.getLong("valor"), row.text("aportado")?.toLong())
             }
             val actual = localPortfolioSummary(market, case.rows("movimientos").map(::movement), points,
-                accounts.keys().asSequence().associateWith { accounts.getString(it) }, { _, _ -> error(name) }, now)
+                accounts.keys().asSequence().associateWith { accounts.getString(it) }, { _, _ -> error(name) },
+                Instant.parse(case.getString("fecha") + "T12:00:00Z"))
             val web = case.getJSONObject("resumen")
             val total = web.getJSONObject("total")
             val tolerance = web.rows("productos").size.toLong()
@@ -94,19 +108,19 @@ class CarteraLocalFrenteWebTest {
             PortfolioMarket(listOf(product), listOf(price), closes), listOf(op), emptyList(), emptyMap(),
             { day, name -> "$day $name" }, now,
         )
-        assertEquals(listOf("$date Ejemplo"), summary(emptyList()).warnings)
+        assertTrue("$date Ejemplo" in summary(emptyList()).warnings)
         val annotated = localPortfolioSummary(
-            PortfolioMarket(listOf(product.copy(tipo = "ACCION")), emptyList(), listOf(
+            PortfolioMarket(listOf(product.copy(tipo = "ACCION", fuente = "manual")), emptyList(), listOf(
                 SyncCierreEntity("p", date.toString(), "10"),
             )), listOf(op.copy(unidades = "inv")), listOf(
                 SyncValoracionEntity("v", LOCAL_PROFILE, "p", date.toString(), 13000L, null),
             ), emptyMap(), { _, _ -> error("Falta el cierre") }, now,
         )
-        assertEquals(0, annotated.products.single().units.compareTo(BigDecimal.TEN))
+        assertEquals("Ejemplo", annotated.products.single().name)
         assertEquals("Renta variable", annotated.classes.single().name)
         assertEquals(13000L, annotated.total.valueMinor)
         val result = summary(listOf(SyncCierreEntity("p", date.minusDays(1).toString(), "10")))
-        assertTrue(result.warnings.isEmpty())
+        assertTrue("$date Ejemplo" !in result.warnings)
         assertEquals(12000L, result.total.valueMinor)
         assertEquals(10050L, result.total.contributedMinor)
         assertEquals("Renta variable", result.classes.single().name)
@@ -114,7 +128,8 @@ class CarteraLocalFrenteWebTest {
         assertEquals(now, result.localPricesAt)
         assertEquals(mapOf("p" to date), result.localMarketDates)
         assertEquals(0, result.pendingOperations)
-        assertTrue(listOf(result.comparison, result.history, result.detail, result.total.irr).all { it == null })
+        assertTrue(!result.history.isNullOrEmpty())
+        assertTrue(result.detail != null)
     }
 
     @Test fun dosComprasDelMismoDiaSalenPorIdSeaCualSeaElOrdenDeLasFilas() {

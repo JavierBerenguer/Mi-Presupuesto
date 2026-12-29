@@ -7,12 +7,10 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.prices.ProductCandidate
 import com.mipatrimonio.app.data.repository.SettingsRepository
-import com.mipatrimonio.app.domain.model.Account
-import java.math.BigDecimal
-import java.time.Instant
+import com.mipatrimonio.app.domain.calc.motor.esMonetario
+import com.mipatrimonio.app.domain.model.MoneyMath
 import java.time.LocalDate
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -38,13 +36,25 @@ data class LocalProduct(
     val identificador: String? = null,
     val clase: String? = null,
     val entidad: String? = null,
-    val ter: BigDecimal? = null,
+    /** Comisión anual en %, tal como se escribe. */
+    val comision: String = "",
     val riesgo: Int? = null,
     val gestora: String? = null,
     val vivo: String? = null,
     val respaldo: String? = null,
     val respaldoMoneda: String? = null,
-)
+    /** Composición puesta a mano; vacía, la del proveedor si la hay. */
+    val paises: List<ExposureRow> = emptyList(),
+    val sectores: List<ExposureRow> = emptyList(),
+    val largoPlazo: Boolean = true,
+    /** Null: lo que suele ser liquidez, ver [cuentaComoLiquidez]. */
+    val liquidez: Boolean? = null,
+) {
+    val cuentaComoLiquidez: Boolean get() = liquidez ?: esMonetario(nombre, clase)
+}
+
+/** El porcentaje, tal como se escribe. */
+data class ExposureRow(val nombre: String, val porcentaje: String)
 
 fun ProductCandidate.toLocalProduct() = LocalProduct(
     nombre = name, tipo = type, fuente = source, codigo = code, moneda = currency,
@@ -54,10 +64,16 @@ fun ProductCandidate.toLocalProduct() = LocalProduct(
 fun SyncProductoEntity.toLocalProduct(): LocalProduct {
     val fields = extra?.let { JSONObject(it) } ?: JSONObject()
     fun text(key: String) = if (fields.isNull(key)) null else fields.optString(key).trim().ifEmpty { null }
+    fun exposure(key: String): List<ExposureRow> {
+        val rows = fields.optJSONObject("expoManual")?.optJSONArray(key) ?: return emptyList()
+        return List(rows.length()) { ExposureRow(rows.getJSONArray(it).getString(0), rows.getJSONArray(it).getString(1)) }
+    }
     return LocalProduct(
         nombre, tipo, corto.orEmpty(), fuente ?: "manual", codigo.orEmpty(), moneda, identificador,
-        clase ?: text("clase"), entidad ?: text("entidad"), text("ter")?.toBigDecimal(),
+        clase ?: text("clase"), entidad ?: text("entidad"), text("ter")?.let { MoneyMath.toInput(it.toBigDecimal().movePointRight(2)) }.orEmpty(),
         text("riesgo")?.toInt(), text("gestora"), text("vivo"), text("respaldo"), text("respaldoMoneda"),
+        exposure("paises"), exposure("sectores"),
+        fields.optBoolean("largoPlazo", true), fields.opt("liquidez") as? Boolean,
     )
 }
 
@@ -68,35 +84,18 @@ class LocalInvestments internal constructor(
     private val now: () -> String,
 ) {
     private val dao = db.syncDao()
+    val goals = LocalGoals(this, dao, now)
     val valuations: Flow<List<SyncValoracionEntity>> = settings.settings.flatMapLatest {
         if (it.localOnly) dao.observeValoraciones(LOCAL_PROFILE) else flowOf(emptyList())
     }
 
-    internal fun summary(
-        accounts: Flow<List<Account>>,
-        productTypes: Map<String, String>,
-        missingClose: (LocalDate, String) -> String,
-        clock: () -> Long,
-    ): Flow<PortfolioSummaryResult?> {
+    internal fun engineInput(productTypes: Map<String, String>): Flow<LocalEngineInput> {
         val market = combine(dao.observeProductos(LOCAL_PROFILE), dao.observePrecios(), dao.observeCierres()) { products, prices, closes ->
-            val ids = products.mapTo(mutableSetOf()) { it.id }
-            PortfolioMarket(products, prices.filter { it.productoId in ids }, closes.filter { it.productoId in ids }, productTypes)
+            PortfolioMarket(products, prices, closes, productTypes)
         }
-        return combine(market, dao.observeMovimientos(LOCAL_PROFILE), dao.observeValoraciones(LOCAL_PROFILE), accounts) {
-                quotes, rows, points, ledgerAccounts ->
-            if (quotes.products.isEmpty()) return@combine null
-            try {
-                val brokers = ledgerAccounts.filterNot(Account::archived).associate {
-                    SyncRepository.accountIdToRemoteId(it.id) to it.institution
-                }
-                PortfolioSummaryResult.Success(
-                    localPortfolioSummary(quotes, rows, points, brokers, missingClose, Instant.ofEpochMilli(clock())),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: RuntimeException) {
-                PortfolioSummaryResult.Error("No se ha podido calcular la cartera local.")
-            }
+        return combine(market, dao.observeMovimientos(LOCAL_PROFILE), dao.observeValoraciones(LOCAL_PROFILE),
+            dao.observeSeries(), dao.observeAjustes(LOCAL_PROFILE)) { quotes, rows, points, series, adjustments ->
+            LocalEngineInput(quotes, rows, points, series, adjustments?.datosJson)
         }
     }
 
@@ -119,7 +118,7 @@ class LocalInvestments internal constructor(
         dao.upsertMovimiento(value)
     }
 
-    private suspend fun <T> write(block: suspend () -> T): T = settings.investmentModeLock.withLock {
+    internal suspend fun <T> write(block: suspend () -> T): T = settings.investmentModeLock.withLock {
         check(settings.settings.first().localOnly) { "Las inversiones locales requieren cerrar sesión." }
         db.withTransaction { block() }
     }
@@ -141,6 +140,7 @@ class LocalInvestments internal constructor(
     private suspend fun clearPrices(id: String) {
         dao.deletePrecios(listOf(id))
         dao.deleteCierres(listOf(id))
+        dao.deleteHistorico("p:$id")
     }
 
     suspend fun deleteProduct(id: String) = write {

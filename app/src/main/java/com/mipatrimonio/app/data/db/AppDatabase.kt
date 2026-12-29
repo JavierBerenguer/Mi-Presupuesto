@@ -34,6 +34,7 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_26_27
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_27_28
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_28_29
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_29_30
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_30_31
 
 @Database(
     entities = [
@@ -56,8 +57,9 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_29_30
         SyncResumenEntity::class, SyncPrecioEntity::class, SyncOutboxEntity::class, SyncCursorEntity::class,
         SyncAccountFingerprintEntity::class,
         SyncMovimientoBaseEntity::class, SyncMovimientoAnteriorEntity::class, SyncCierreEntity::class, SyncValoracionEntity::class,
+        SyncSerieEntity::class, SyncHistoricoEntity::class, SyncAjustesEntity::class,
     ],
-    version = 30,
+    version = 31,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -77,6 +79,8 @@ abstract class AppDatabase : RoomDatabase() {
     suspend fun clearPriceCache() = withTransaction {
         syncDao().clearPrecios()
         syncDao().clearCierres()
+        syncDao().clearSeries()
+        syncDao().clearHistorico()
         priceClearGeneration.incrementAndGet()
     }
 
@@ -116,6 +120,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_27_28,
                     MIGRATION_28_29,
                     MIGRATION_29_30,
+                    MIGRATION_30_31,
                 )
                 .build()
     }

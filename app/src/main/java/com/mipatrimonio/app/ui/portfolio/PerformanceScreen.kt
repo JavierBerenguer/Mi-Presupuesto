@@ -52,7 +52,7 @@ private val DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageT
 internal fun PerformanceScreen(
     onConnect: () -> Unit,
     onOpenPortfolio: () -> Unit,
-    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings) },
+    viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
 ) {
     WealthPage(R.string.perf_title, viewModel, onConnect) { summary, amounts ->
         PerformanceContent(summary, amounts, onOpenPortfolio)
@@ -63,7 +63,7 @@ internal fun PerformanceScreen(
 internal fun PerformanceContent(summary: PortfolioSummary, amounts: WealthAmounts, onOpenPortfolio: () -> Unit) {
     val detail = summary.detail
     if (detail == null) {
-        MissingWealthBlock()
+        MissingWealthBlock(amounts)
         return
     }
     AnnualReturnsCard(detail.annualReturns, detail.names)

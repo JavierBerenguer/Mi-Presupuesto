@@ -60,6 +60,7 @@ import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
 import com.mipatrimonio.app.ui.movements.investmentMovementTitle
 import java.time.LocalDate
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ProductDetailScreen(
     productId: String,
@@ -94,10 +95,12 @@ fun ProductDetailScreen(
     }
     val valuations = rows
     if (valuations == null) { LoadingBox(); return }
-    ProductDetailContent(
-        productId, state, valuations, onEditProduct, vm::deleteProduct, vm::edit, vm::delete,
-        { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving,
-    )
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = state.syncing, onRefresh = viewModel::refresh) {
+        ProductDetailContent(
+            productId, state, valuations, onEditProduct, vm::deleteProduct, vm::edit, vm::delete,
+            { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving,
+        )
+    }
     val error = editor.error ?: editor.errorRes?.let { stringResource(it) }
     val draft = editor.draft
     if (draft != null) {
@@ -175,7 +178,7 @@ internal fun ProductDetailContent(
                     if (product.hasUnknownContributed) DetailRow(
                         stringResource(R.string.cartera_gain), stringResource(R.string.cartera_without_contributed),
                     )
-                    if (!state.localOnly) DetailRow(stringResource(if (state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
+                    DetailRow(stringResource(if (!state.localOnly && state.summary?.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
             }
             if (state.localOnly) item {

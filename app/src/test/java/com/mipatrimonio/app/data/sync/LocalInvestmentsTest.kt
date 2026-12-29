@@ -47,6 +47,24 @@ class LocalInvestmentsTest {
 
     @After fun close() = db.close()
 
+    @Test fun cuentasSinProductosConSaldoCompartidoRedondeoYDivisa() = runBlocking {
+        val shared = com.mipatrimonio.app.domain.model.Account("a", "Banco",
+            com.mipatrimonio.app.domain.model.AccountType.CORRIENTE, "EUR", 10001, false, 0, shareBasisPoints = 5000)
+        val manual = shared.copy(id = "b", useInApp = false, currency = "USD", shareBasisPoints = 10000)
+        val accounts = engineAccounts(listOf(shared, manual, shared.copy(id = "c", archived = true)),
+            emptyList(), emptyList(), listOf(com.mipatrimonio.app.domain.model.AccountBalanceRecord(
+                "v", "b", day.minusDays(1), 1234, 0)), emptyList(), mapOf("a" to 100L), day)
+        assertEquals(2, accounts.products.size)
+        assertEquals(listOf(49.51, 12.34), accounts.points.map { it.valor })
+        val input = LocalEngineInput(PortfolioMarket(emptyList(), emptyList(), emptyList()), emptyList(),
+            emptyList(), listOf(com.mipatrimonio.app.data.db.SyncSerieEntity("USDEUR=X", day.minusDays(1).toString(), "0.9")), null)
+        val result = input.summary(day, java.time.Instant.EPOCH, accounts) { _, _ -> error("Sin compras") }
+        val summary = (result as PortfolioSummaryResult.Success).summary
+        assertTrue(summary.products.isEmpty())
+        assertNotNull(summary.detail?.fund)
+        assertFalse(summary.detail?.milestones.isNullOrEmpty())
+    }
+
     @Test fun `el perfil local no se mezcla con una conexion parcial ni con la nube`() = runBlocking {
         assertTrue(sync.canRecordInvestments())
         val id = local.saveProduct(product = fund)
@@ -149,7 +167,7 @@ class LocalInvestmentsTest {
         val candidate = ProductCandidate("yahoo", "F", "Fondo", "fondo", "ISIN", "V", null, "EUR", BigDecimal.ONE, day)
         val typed = candidate.toLocalProduct().copy(
             corto = "Fondo", gestora = "G", respaldo = "R", respaldoMoneda = "USD", clase = "Fondos",
-            entidad = "Banco", riesgo = 3, ter = BigDecimal("0.001"),
+            entidad = "Banco", riesgo = 3, comision = "0.1",
         )
         assertEquals(fund.copy(identificador = "ISIN", vivo = "V"), candidate.toLocalProduct())
         val id = local.saveProduct(product = typed)
@@ -176,7 +194,7 @@ class LocalInvestmentsTest {
 
     @Test fun `un valor diario por producto sin negativos ni fechas futuras`() = runBlocking {
         for (invalid in listOf(fund.copy(nombre = " "), fund.copy(tipo = "deuda"), fund.copy(codigo = ""), fund.copy(moneda = "X"),
-            fund.copy(ter = BigDecimal("-0.01")), fund.copy(riesgo = 8))) {
+            fund.copy(comision = "-1"), fund.copy(comision = "algo"), fund.copy(riesgo = 8))) {
             assertTrue(runCatching { local.saveProduct(product = invalid) }.exceptionOrNull() is IllegalArgumentException)
         }
         val id = local.saveProduct(product = LocalProduct("Piso", "inmueble"))

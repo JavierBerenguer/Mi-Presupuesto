@@ -4,7 +4,7 @@ import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
-import com.mipatrimonio.app.data.prices.DEFAULT_CLASSES
+import com.mipatrimonio.app.domain.calc.motor.claseDeTipo
 import com.mipatrimonio.app.domain.calc.FifoPosition
 import com.mipatrimonio.app.domain.calc.PortfolioFlow
 import com.mipatrimonio.app.domain.calc.PositionMovement
@@ -30,7 +30,7 @@ internal data class PortfolioMarket(
 internal val SyncProductoEntity.market get() = !fuente.isNullOrBlank() && !fuente.equals("manual", true)
 private val SyncProductoEntity.cash get() = tipo.lowercase() in listOf("efectivo", "deuda")
 internal val SyncProductoEntity.assetClass get() = clase?.trim()?.takeIf { it.isNotEmpty() }
-    ?: DEFAULT_CLASSES[tipo.lowercase()] ?: "Otros"
+    ?: claseDeTipo(tipo.lowercase())
 
 internal fun Long.euros() = BigDecimal.valueOf(this, 2)
 internal fun BigDecimal.minor() = MoneyMath.toMinor(this, "EUR")

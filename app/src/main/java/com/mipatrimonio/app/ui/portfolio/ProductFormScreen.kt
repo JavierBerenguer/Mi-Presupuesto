@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,12 +12,16 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -37,12 +43,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.prices.ProductCandidate
+import com.mipatrimonio.app.data.sync.ExposureRow
 import com.mipatrimonio.app.data.sync.LocalProduct
+import com.mipatrimonio.app.domain.calc.motor.PAISES
+import com.mipatrimonio.app.domain.calc.motor.PAISES_POR_REGION
+import com.mipatrimonio.app.domain.calc.motor.SECTORES
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.ui.common.AmountField
 import com.mipatrimonio.app.ui.common.DropdownField
+import com.mipatrimonio.app.ui.common.FormError
 import com.mipatrimonio.app.ui.common.LoadingBox
+import com.mipatrimonio.app.ui.common.SwitchRow
 import com.mipatrimonio.app.ui.common.appViewModel
+import com.mipatrimonio.app.ui.common.unreadableNumber
 import com.mipatrimonio.app.ui.components.SectionCard
+import com.mipatrimonio.app.ui.components.WealthNote
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -97,11 +112,6 @@ internal fun ProductFormContent(
             }
         }
     }
-}
-
-@Composable
-private fun FormError(message: String) {
-    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
@@ -181,8 +191,8 @@ private fun ProductFields(p: LocalProduct, state: ProductFormState, change: (Loc
             { type -> type?.let { change(p.copy(tipo = it)) } },
         )
         ProductText(R.string.product_form_id, p.identificador.orEmpty()) { change(p.copy(identificador = it.ifBlank { null })) }
-        ProductText(R.string.product_form_broker, p.entidad.orEmpty(), state.brokers) { change(p.copy(entidad = it.ifBlank { null })) }
-        ProductText(R.string.product_form_class, p.clase.orEmpty(), state.classes) { change(p.copy(clase = it.ifBlank { null })) }
+        ProductText(R.string.product_form_broker, p.entidad.orEmpty(), state.brokers.ifEmpty { null }) { change(p.copy(entidad = it.ifBlank { null })) }
+        ProductText(R.string.product_form_class, p.clase.orEmpty(), state.classes.ifEmpty { null }) { change(p.copy(clase = it.ifBlank { null })) }
     }
     if (p.tipo != "private_equity") SectionCard {
         DropdownField(
@@ -199,12 +209,50 @@ private fun ProductFields(p: LocalProduct, state: ProductFormState, change: (Loc
             ProductText(R.string.product_form_currency, p.moneda) { change(p.copy(moneda = it)) }
         }
     }
+    SectionCard {
+        SwitchRow(stringResource(R.string.product_form_long_term), p.largoPlazo, stringResource(R.string.product_form_long_term_note)) {
+            change(p.copy(largoPlazo = it))
+        }
+        SwitchRow(stringResource(R.string.product_form_liquid), p.cuentaComoLiquidez, stringResource(R.string.product_form_liquid_note)) {
+            change(p.copy(liquidez = it))
+        }
+        AmountField(stringResource(R.string.product_form_fee), p.comision, { change(p.copy(comision = it)) },
+            suffix = "%", isError = unreadableNumber(p.comision))
+        DropdownField(
+            stringResource(R.string.product_form_risk), (1..7).toList(), p.riesgo, { it.toString() },
+            { change(p.copy(riesgo = it)) }, noneLabel = stringResource(R.string.product_form_risk_none),
+        )
+    }
+    SectionCard(title = stringResource(R.string.product_form_exposure)) {
+        WealthNote(stringResource(R.string.product_form_exposure_note))
+        ExposureRows(R.string.product_form_country, R.string.product_form_country_add, countryNames, p.paises) { change(p.copy(paises = it)) }
+        ExposureRows(R.string.product_form_sector, R.string.product_form_sector_add, sectorNames, p.sectores) { change(p.copy(sectores = it)) }
+    }
+}
+
+private val countryNames = PAISES_POR_REGION.keys + PAISES.values.sorted()
+private val sectorNames = SECTORES.values.toSortedSet()
+
+@Composable
+private fun ExposureRows(name: Int, add: Int, options: Collection<String>, rows: List<ExposureRow>, change: (List<ExposureRow>) -> Unit) {
+    rows.forEachIndexed { index, row ->
+        fun set(value: ExposureRow) = change(rows.toMutableList().also { it[index] = value })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val matches = options.filter { it.contains(row.nombre.trim(), ignoreCase = true) && it != row.nombre }
+            Box(Modifier.weight(1.6f)) { ProductText(name, row.nombre, matches) { set(row.copy(nombre = it)) } }
+            AmountField("%", row.porcentaje, { set(row.copy(porcentaje = it)) }, Modifier.weight(1f), isError = unreadableNumber(row.porcentaje))
+            IconButton({ change(rows.filterIndexed { i, _ -> i != index }) }) {
+                Icon(Icons.Filled.Close, stringResource(R.string.goal_remove_row, row.nombre))
+            }
+        }
+    }
+    TextButton({ change(rows + ExposureRow("", "")) }, Modifier.fillMaxWidth()) { Text(stringResource(add)) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProductText(label: Int, value: String, options: List<String> = emptyList(), onChange: (String) -> Unit) {
-    if (options.isEmpty()) {
+private fun ProductText(label: Int, value: String, options: List<String>? = null, onChange: (String) -> Unit) {
+    if (options == null) {
         OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(stringResource(label)) }, singleLine = true)
         return
     }
@@ -219,7 +267,8 @@ private fun ProductText(label: Int, value: String, options: List<String> = empty
                 }
             },
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        // Sin opciones se esconde solo el menú: cambiar de campo cerraría el teclado al escribir.
+        ExposedDropdownMenu(expanded = expanded && options.isNotEmpty(), onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(text = { Text(option) }, onClick = { onChange(option); expanded = false })
             }

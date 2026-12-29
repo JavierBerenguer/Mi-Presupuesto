@@ -24,6 +24,7 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -66,11 +67,12 @@ class PriceRefreshRepositoryTest {
     ): PriceRefreshRepository {   // como en la app, con los ajustes de fábrica
         val reserves = ReservePrices(market, MemoryTextStore())
         val providers = PriceProviderRepository(authProvider, MemoryTextStore(), reserves, market, localOnly = { false }, now = now)
-        return PriceRefreshRepository(authProvider, database, providers, reserves, market, now)
+        return PriceRefreshRepository(authProvider, database, providers, reserves, market, now, EmptyCoroutineContext)
     }
 
     private suspend fun localRepository(
-        market: MarketHttp, settings: ProviderSettings = ProviderSettings(), local: suspend () -> Boolean,
+        market: MarketHttp, settings: ProviderSettings = ProviderSettings(), now: () -> Instant = { fixedNow },
+        local: suspend () -> Boolean,
     ): PriceRefreshRepository {
         val product = SyncProductoEntity(
             "a", LOCAL_PROFILE, "A", null, "etf", "EUR", null, null, fixedNow.toString(),
@@ -81,8 +83,127 @@ class PriceRefreshRepositoryTest {
         db.syncDao().upsertProducto(product.copy(id = "c", deletedAt = fixedNow.toString(), codigo = "C"))
         val reserves = ReservePrices(market, MemoryTextStore())
         val auth: suspend () -> SyncAuthClient? = { throw AssertionError("Acceso a la nube") }
-        val providers = PriceProviderRepository(auth, MemoryTextStore(settings.toJson()), reserves, market, local) { fixedNow }
-        return PriceRefreshRepository(auth, db, providers, reserves, market) { fixedNow }
+        val providers = PriceProviderRepository(auth, MemoryTextStore(settings.toJson()), reserves, market, local, now)
+        return PriceRefreshRepository(auth, db, providers, reserves, market, now, EmptyCoroutineContext)
+    }
+
+    @Test fun historialLocalSeAmpliaSoloAlRetrocederLaPrimeraCompra() = runTest {
+        val requests = mutableListOf<String>()
+        var fail = true
+        val repository = localRepository(MarketHttp { url ->
+            requests += url
+            if (fail && "/chart/A?" in url) throw IOException()
+            yahooBody("5")
+        }) { true }
+        val dao = db.syncDao()
+        repository.refresh()
+        assertTrue(dao.historico().isEmpty())
+        fail = false
+        repository.refresh()
+        assertEquals(2, requests.size)
+        assertTrue(requests.all { "period1=${fixedNow.epochSecond - 400L * 86400}" in it })
+        requests.clear()
+        repository.refresh()
+        assertTrue("period1=${fixedNow.epochSecond - 30L * 86400}" in requests.single())
+        requests.clear()
+        val before = dao.observeFirstOperations(com.mipatrimonio.app.data.sync.LOCAL_PROFILE).first()
+        repository.completeHistory()
+        assertTrue(requests.isEmpty())
+        sync.crearCompra("a", java.time.LocalDate.of(2020, 1, 16), 100, BigDecimal.ONE)
+        assertFalse(before == dao.observeFirstOperations(com.mipatrimonio.app.data.sync.LOCAL_PROFILE).first())
+        repository.completeHistory()
+        assertEquals(5, requests.size)
+        assertEquals(5, dao.historico().count { it.clave != "intento" })
+        assertTrue(dao.historico().filter { it.clave != "intento" }.all { it.desde == "2020-01-01" })
+        assertEquals(4, dao.observeSeries().first().size)
+        repository.completeHistory()
+        assertEquals(5, requests.size)
+        sync.localInvestments.saveProduct("a", requireNotNull(dao.producto("a")).let {
+            com.mipatrimonio.app.data.sync.LocalProduct(it.nombre, it.tipo, fuente = "yahoo", codigo = "X")
+        })
+        assertFalse(dao.historico().any { it.clave == "p:a" })
+    }
+
+    @Test fun `tras meses sin actualizar pide desde lo ultimo guardado`() = runTest {
+        val requests = mutableListOf<String>()
+        var today = fixedNow
+        val repository = localRepository(MarketHttp { requests += it; yahooBody("5") }, now = { today }) { true }
+        repository.refresh()
+        requests.clear()
+        today = fixedNow.plusSeconds(75L * 86400)
+        repository.refresh()
+        // El último cierre guardado es del 18 de diciembre, cuatro días antes de la primera descarga.
+        assertTrue("period1=${today.epochSecond - 79L * 86400}" in requests.single())
+    }
+
+    @Test fun `una respuesta sin datos no da el historial por bajado y se reintenta una vez al dia`() = runTest {
+        val requests = mutableListOf<String>()
+        var status = 302
+        var today = fixedNow
+        val repository = localRepository(MarketHttp { requests += it; throw MarketHttpException(status) }, now = { today }) { true }
+        for (code in listOf(302, 408, 404)) {
+            status = code
+            repository.refresh()
+            assertTrue(db.syncDao().historico().isEmpty())
+        }
+        requests.clear()
+        repository.completeHistory()
+        repository.completeHistory()
+        assertEquals(1, requests.size)
+        today = fixedNow.plusSeconds(86400)
+        repository.completeHistory()
+        assertEquals(2, requests.size)
+    }
+
+    @Test fun `sin red el historial se vuelve a intentar el mismo dia`() = runTest {
+        var online = false
+        var requests = 0
+        val repository = localRepository(MarketHttp {
+            requests++
+            if (!online) throw java.io.IOException("sin red")
+            yahooBody("5")
+        }) { true }
+        repository.completeHistory()
+        online = true
+        repository.completeHistory()
+        assertEquals(2, requests)
+        assertTrue(db.syncDao().historico().any { it.clave == "p:a" })
+    }
+
+    @Test fun `dos actualizaciones a la vez piden el historial una sola vez`() = runTest {
+        val requests = mutableListOf<String>()
+        val repository = localRepository(MarketHttp { requests += it; delay(1_000); yahooBody("5") }) { true }
+        val both = listOf(launch { repository.completeHistory() }, launch { repository.refresh() })
+        both.forEach { it.join() }
+        assertEquals(1, requests.count { "period1=${fixedNow.epochSecond - 400L * 86400}" in it })
+        assertEquals(2, requests.size)
+    }
+
+    @Test fun `la composicion se descarga cada treinta dias y respeta la puesta a mano`() = runTest {
+        val requests = mutableListOf<String>()
+        var today = fixedNow
+        val body = """[{"Portfolios":[{"CountryExposure":[{"Type":"Equity","SalePosition":"N","BreakdownValues":[
+            {"Type":"USA","Value":"60"},{"Type":"FRA","Value":"20"}]}],"GlobalStockSectorBreakdown":[{"SalePosition":"N",
+            "BreakdownValues":[{"Type":"311","Value":"50"}]}],"AssetAllocations":[{"SalePosition":"N","BreakdownValues":[
+            {"Type":"1","Value":"98.5"}]}]}]}]"""
+        val repository = localRepository(MarketHttp { url ->
+            if ("security_details" !in url) throw MarketHttpException(404)
+            requests += url
+            body
+        }, now = { today }) { true }
+        val dao = db.syncDao()
+        dao.upsertProducto(requireNotNull(dao.producto("a")).copy(fuente = "morningstar", codigo = "F000000001", tipo = "fondo"))
+        repeat(2) { repository.refresh() }
+        assertEquals(1, requests.size)
+        val saved = org.json.JSONObject(requireNotNull(dao.producto("a")?.extra)).getJSONObject("exposicion")
+        assertEquals("""[["Estados Unidos",75],["Francia",25]]""", saved.getJSONArray("paises").toString().replace(".00", ""))
+        assertEquals(0.985, saved.getDouble("rv"), 0.0)
+        today = fixedNow.plusSeconds(31L * 86400)
+        repository.refresh()
+        assertEquals(2, requests.size)
+        dao.upsertProducto(requireNotNull(dao.producto("a")).copy(extra = """{"expoManual":{"paises":[["España",100]],"sectores":[]}}"""))
+        repository.refresh()
+        assertEquals(2, requests.size)
     }
 
     @Test fun `en local solo descarga productos vivos y conserva el precio sin red`() = runTest {

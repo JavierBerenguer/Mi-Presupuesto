@@ -154,7 +154,8 @@ fun normalizedQuote(date: LocalDate, price: BigDecimal, currency: String, source
 
 fun euroValue(quote: MarketQuote, rates: Map<String, Map<LocalDate, BigDecimal>>): BigDecimal? {
     if (quote.currency == "EUR") return quote.price
-    val rate = rates[quote.currency].orEmpty().filterKeys { it <= quote.date && it >= quote.date.minusDays(RATE_LOOKBACK_DAYS) }.maxByOrNull { it.key }?.value
+    val known = rates[quote.currency].orEmpty()
+    val rate = (0L..RATE_LOOKBACK_DAYS).firstNotNullOfOrNull { known[quote.date.minusDays(it)] }
     return rate?.let { quote.price.multiply(it) }
 }
 

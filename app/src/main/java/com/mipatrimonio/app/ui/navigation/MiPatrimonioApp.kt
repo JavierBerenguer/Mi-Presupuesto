@@ -41,6 +41,9 @@ import com.mipatrimonio.app.ui.categories.CategoryDetailScreen
 import com.mipatrimonio.app.ui.components.BottomNavBar
 import com.mipatrimonio.app.ui.components.SecondaryTopBar
 import com.mipatrimonio.app.ui.home.HomeScreen
+import com.mipatrimonio.app.ui.goals.AllocationGoalScreen
+import com.mipatrimonio.app.ui.goals.FundGoalScreen
+import com.mipatrimonio.app.ui.goals.MilestonesGoalScreen
 import com.mipatrimonio.app.ui.wealth.EmergencyFundScreen
 import com.mipatrimonio.app.ui.wealth.MonthScreen
 import com.mipatrimonio.app.ui.wealth.MilestonesScreen
@@ -217,6 +220,9 @@ private fun titleFor(route: String): Int = when {
     route == Rutas.IMPORTAR_NEVERLESS -> R.string.neverless_title
     route == Rutas.RECURRENTE -> R.string.recurring_edit
     route == Rutas.SINCRONIZACION -> R.string.sync_title
+    route == Rutas.OBJETIVO_FONDO -> R.string.goal_fund_title
+    route == Rutas.OBJETIVO_HITOS -> R.string.goal_milestones_title
+    route == Rutas.OBJETIVO_REPARTO -> R.string.alloc_title
     route == Rutas.NUEVO_PRODUCTO -> R.string.product_form_add
     route == Rutas.EDITAR_PRODUCTO -> R.string.product_form_edit
     route == Rutas.REGISTRAR_PRODUCTO || route == Rutas.PRODUCTO_CARTERA -> R.string.cartera_products
@@ -267,10 +273,16 @@ private fun AppNavHost(
             MonthScreen(onConnect = { navController.navigate(Rutas.SINCRONIZACION) })
         }
         composable(Destino.Fondo.ruta) {
-            EmergencyFundScreen(onConnect = { navController.navigate(Rutas.SINCRONIZACION) })
+            EmergencyFundScreen(
+                onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
+                onEditGoal = { navController.navigate(Rutas.OBJETIVO_FONDO) },
+            )
         }
         composable(Destino.Hitos.ruta) {
-            MilestonesScreen(onConnect = { navController.navigate(Rutas.SINCRONIZACION) })
+            MilestonesScreen(
+                onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
+                onEditMilestones = { navController.navigate(Rutas.OBJETIVO_HITOS) },
+            )
         }
         composable(Destino.Cartera.ruta) {
             PortfolioScreen(
@@ -279,6 +291,7 @@ private fun AppNavHost(
                 onImportTradeRepublic = { navController.navigate(Rutas.IMPORTAR_TRADE_REPUBLIC) },
                 onImportNeverless = { navController.navigate(Rutas.IMPORTAR_NEVERLESS) },
                 onAddProduct = { navController.navigate(Rutas.NUEVO_PRODUCTO) },
+                onEditAllocation = { navController.navigate(Rutas.OBJETIVO_REPARTO) },
             )
         }
         composable(Destino.Operaciones.ruta) {
@@ -394,6 +407,9 @@ private fun AppNavHost(
             )
         }
         composable(Rutas.SINCRONIZACION) { SyncScreen() }
+        composable(Rutas.OBJETIVO_FONDO) { FundGoalScreen(onDone = { navController.popBackStack() }) }
+        composable(Rutas.OBJETIVO_HITOS) { MilestonesGoalScreen(onDone = { navController.popBackStack() }) }
+        composable(Rutas.OBJETIVO_REPARTO) { AllocationGoalScreen(onDone = { navController.popBackStack() }) }
         fun openRegistration(id: String, action: String) {
             navController.navigate("cartera/registrar/$id/$action") {
                 popUpTo(Rutas.NUEVO_PRODUCTO) { inclusive = true }

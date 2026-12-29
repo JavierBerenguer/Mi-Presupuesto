@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.*
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.domain.calc.accountHistoryValues
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.calc.LiquidityMovement
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
@@ -13,6 +14,9 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.Transfer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
@@ -33,7 +37,6 @@ import java.math.BigDecimal
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -87,6 +90,7 @@ class SyncRepository(
     private val noBackupFilesDir: File? = null,
     private val productTypes: Map<String, String> = emptyMap(),
     private val missingClose: (LocalDate, String) -> String = { date, name -> "$date · $name" },
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val dao = db.syncDao()
     private val ledgerSync = LedgerSync(db, settings, clock)
@@ -100,6 +104,7 @@ class SyncRepository(
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
     val localInvestments = LocalInvestments(db, settings, today, ::nowIso)
+    val localPortfolio = LocalPortfolioSource(localInvestments, ledger, scope, clock, today, productTypes, missingClose)
 
     val productos: Flow<List<SyncProductoEntity>> = settings.settings.flatMapLatest { value ->
         value.investmentProfile?.let(dao::observeProductos) ?: flowOf(emptyList())
@@ -136,8 +141,7 @@ class SyncRepository(
         }.flowOn(Dispatchers.Default)
 
     val portfolioSummary: Flow<PortfolioSummaryResult?> = settings.settings.map { it.localOnly }.distinctUntilChanged().flatMapLatest { local ->
-        if (!local) return@flatMapLatest connectedSummary
-        localInvestments.summary(ledger.accounts, productTypes, missingClose, clock)
+        if (local) localPortfolio.summary else connectedSummary
     }.flowOn(Dispatchers.Default)
 
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
@@ -551,49 +555,9 @@ class SyncRepository(
         liquidityMovements: List<LiquidityMovement>,
         balanceRecords: List<AccountBalanceRecord>,
     ): JSONArray {
-        if (!account.useInApp) return JSONArray()
-        val activityDates = mutableListOf<LocalDate>()
-        transactions.forEach {
-            if (it.accountId == account.id) activityDates.add(it.date)
-        }
-        transfers.forEach {
-            if (it.fromAccountId == account.id || it.toAccountId == account.id) activityDates.add(it.date)
-        }
-        liquidityMovements.forEach {
-            if (it.accountId == account.id) activityDates.add(it.date)
-        }
-        val firstActivityDate = activityDates.minOrNull() ?: return JSONArray()
-        val firstMonth = YearMonth.from(firstActivityDate)
-        val currentDate = today()
-        val lastClosedMonth = YearMonth.from(currentDate).minusMonths(1)
         val history = JSONArray()
-        val includedDates = mutableSetOf<LocalDate>()
-        val openingDate = firstActivityDate.minusDays(1)
-        if (openingDate.isBefore(currentDate)) {
-            val openingBalance = BalanceCalculator.balance(
-                account, transactions, transfers, openingDate, liquidityMovements, balanceRecords,
-            )
-            history.put(
-                JSONObject()
-                    .put("fecha", openingDate.toString())
-                    .put("saldo", MoneyMath.toDecimal(openingBalance, account.currency)),
-            )
-            includedDates.add(openingDate)
-        }
-        var month = firstMonth
-        while (!month.isAfter(lastClosedMonth)) {
-            val date = month.atEndOfMonth()
-            if (includedDates.add(date)) {
-                val balance = BalanceCalculator.balance(
-                    account, transactions, transfers, date, liquidityMovements, balanceRecords,
-                )
-                history.put(
-                    JSONObject()
-                        .put("fecha", date.toString())
-                        .put("saldo", MoneyMath.toDecimal(balance, account.currency)),
-                )
-            }
-            month = month.plusMonths(1)
+        for ((date, balance) in accountHistoryValues(account, transactions, transfers, liquidityMovements, balanceRecords, today())) {
+            history.put(JSONObject().put("fecha", date.toString()).put("saldo", MoneyMath.toDecimal(balance, account.currency)))
         }
         return history
     }

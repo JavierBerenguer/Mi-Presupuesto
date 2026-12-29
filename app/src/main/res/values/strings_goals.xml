@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goal_load_failed">No se han podido abrir tus objetivos. Vuelve atrás e inténtalo de nuevo.</string>
+    <string name="goal_save_failed">No se ha podido guardar. Vuelve a intentarlo.</string>
+    <string name="goal_remove_text">Solo se quita el objetivo. Tus cuentas, productos y operaciones no cambian.</string>
+    <string name="goal_remove_confirm">Quitar</string>
+    <string name="goal_remove_row">Quitar %1$s</string>
+
+    <string name="goal_fund_title">Mi fondo de emergencia</string>
+    <string name="goal_fund_intro">Lo que quieres tener siempre a mano por si pasa algo. Lo habitual es entre 3 y 6 meses de gastos.</string>
+    <string name="goal_fund_by_months">En meses de gastos</string>
+    <string name="goal_fund_by_amount">Un importe fijo</string>
+    <string name="goal_fund_months">Meses</string>
+    <string name="goal_fund_expense">Lo que gastas al mes</string>
+    <string name="goal_fund_amount">Importe</string>
+    <string name="goal_fund_total">Tu fondo de emergencia: %1$s</string>
+    <string name="goal_fund_average">Tu gasto medio de los últimos meses completos. Tócalo para usarlo:</string>
+    <string name="goal_fund_average_living">Sin invertir · %1$s</string>
+    <string name="goal_fund_average_total">Invirtiendo · %1$s</string>
+    <string name="goal_fund_remove">Quitar mi fondo de emergencia</string>
+    <string name="goal_fund_set">Poner un objetivo</string>
+    <string name="goal_fund_edit">Cambiar el objetivo</string>
+
+    <string name="goal_milestones_title">Mis hitos</string>
+    <string name="goal_milestones_intro">Las cifras de patrimonio que quieres ir alcanzando.</string>
+    <string name="goal_milestone">Hito %1$d</string>
+    <string name="goal_milestone_add">Añadir un hito</string>
+    <string name="goal_milestones_reset">Volver a los hitos de partida</string>
+    <string name="goal_milestones_edit">Cambiar mis hitos</string>
+
+    <string name="goal_alloc_intro">Qué parte de tu dinero quieres en cada sitio. Se compara con lo que tienes para decirte dónde meter la próxima aportación, sin vender nada.</string>
+    <string name="goal_alloc_by_class">Por tipo de activo</string>
+    <string name="goal_alloc_by_product">Por producto</string>
+    <string name="goal_alloc_empty">Aún no tienes productos ni cuentas con valor que repartir.</string>
+    <string name="goal_alloc_counts">Cuenta para este reparto</string>
+    <string name="goal_alloc_sum">Suman %1$s %%</string>
+    <string name="goal_alloc_sum_note">Tienen que sumar 100 %. Las cuentas solo cuentan si les pones un porcentaje. Con cada interruptor decides si algo cuenta para el reparto: en tu patrimonio sigue igual.</string>
+    <string name="goal_alloc_margins">Márgenes y efectivo</string>
+    <string name="goal_alloc_watch">En su sitio hasta (puntos de desviación)</string>
+    <string name="goal_alloc_rebalance">Rebalancear desde (puntos)</string>
+    <string name="goal_alloc_all">Contarlo todo</string>
+    <string name="goal_alloc_all_note">También las cuentas y lo que no es a largo plazo, aunque no les pongas porcentaje.</string>
+    <string name="goal_alloc_remove">Quitar mi reparto objetivo</string>
+    <string name="goal_alloc_set">Definir mi reparto</string>
+    <string name="goal_alloc_edit">Cambiar mi reparto</string>
+    <string name="goal_alloc_more">Mostrar los demás tipos</string>
+</resources>
