@@ -253,6 +253,43 @@ internal class PortfolioTransfersTest : PortfolioSyncTest() {
         assertTrue(sync.outbox.first().isEmpty())
     }
 
+    @Test fun unAjusteNuevoNoSePierdeSiElDeEseDiaSeBorroEnLaWeb() = newAdjustment(online = true)
+    @Test fun unAjusteNuevoNoSePierdeSiElDeEseDiaSeBorroEnLaWebSinRed() = newAdjustment(online = false)
+    @Test fun unAjusteNuevoNoSePierdeSiElDeEseDiaSeBorroEnLaWebCifrado() { encrypted(); newAdjustment(online = false) }
+
+    private fun newAdjustment(online: Boolean) = runBlocking {
+        profile()
+        connect()
+        val product = quoted("Fondo")
+        val first = editor.saveAdjustment(product, day, two, "")
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        sync.pullTable("movimientos")
+        seed("movimientos", read("movimientos", first).put("deleted_at", "2026-01-02T12:00:00Z").toString())
+        if (!online) transport = SyncTransport { throw SyncConnectionException("Sin red") }
+        val second = editor.saveAdjustment(product, day, one, "")
+        assertEquals(online, first != second)
+        transport = SyncTransport { server.handle(it) }
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        sync.pullTable("movimientos")
+        assertTrue(read("movimientos", second).isNull("deleted_at"))
+        assertEquals(one, units(product))
+    }
+
+    @Test fun losCerosQueAnadeLaNubeNoSonUnCambio() = runBlocking {
+        profile()
+        connect()
+        val source = quoted("Origen")
+        val target = quoted("Destino")
+        sync.crearCompra(source, day, 10000, two)
+        val id = editor.saveTransfer(source, target, day, 12345, one, one, false, "Primera")
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        val opened = requireNotNull(dao.movimiento(id))
+        seed("movimientos", read("movimientos", id).put("unidades", BigDecimal("1.0000000000"))
+            .put("unidades_destino", BigDecimal("1.0000000000")).toString())
+        assertEquals(id, editor.saveTransfer(source, target, day, 12345, two, one, false, "Segunda", opened))
+        assertEquals("Segunda", dao.movimiento(id)?.nota)
+    }
+
     private suspend fun broker(id: String, name: String, archived: Boolean = false) {
         LedgerRepository(db) { 1000L }.saveAccount(Account(id, id, AccountType.OTRA, "EUR", 50000, archived, 1, institution = name))
     }

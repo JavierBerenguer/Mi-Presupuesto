@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -175,6 +176,8 @@ internal fun OperationScreen(
 ) {
     val saved by vm.saved.collectAsStateWithLifecycle()
     LaunchedEffect(saved) { if (saved) close() }
+    // Salir mientras guarda cancelaría la operación sin avisar.
+    BackHandler(vm.saving) {}
     val data by vm.data.collectAsStateWithLifecycle()
     val (market, rows) = data ?: run {
         LoadingBox()

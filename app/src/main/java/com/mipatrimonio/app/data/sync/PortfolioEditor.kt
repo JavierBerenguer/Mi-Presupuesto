@@ -241,12 +241,16 @@ class PortfolioEditor internal constructor(
                 .put("fecha", row.fecha).put("valor", row.valorMinor.amount()).put("aportado", row.aportadoMinor.amount()))
         }
 
-        /** La nube asigna la hora de alta. Al editar una fila ya enviada conserva también su extra. */
-        suspend fun addMovement(row: SyncMovimientoEntity, editing: Boolean = false) {
+        /**
+         * La nube asigna la hora de alta. Al editar una fila ya enviada conserva también su extra.
+         * [revive]: lo anotado es nuevo aunque ocupe una fila que ya existía, así que vale también si se borró en la web.
+         */
+        suspend fun addMovement(row: SyncMovimientoEntity, editing: Boolean = false, revive: Boolean = false) {
             if (profile == LOCAL_PROFILE) return dao.upsertMovimiento(row)
             val fields = row.uploadRow(profile)
             dao.replaceMovimiento(fields.toSyncMovement(row.updatedAt).copy(creadoAt = if (editing) row.creadoAt else null))
             if (editing && row.creadoAt != null) fields.remove("extra")
+            if (revive) fields.put("deleted_at", JSONObject.NULL)
             queue("movimientos", row.id, fields)
             if (row.cuentaId != null) accountTouched = true
         }
@@ -278,11 +282,21 @@ class PortfolioEditor internal constructor(
         }
     }
 
+    /** La nube devuelve las unidades con todos sus decimales («2.0000000000»): no es un cambio. */
+    private fun SyncMovimientoEntity.sameAs(other: SyncMovimientoEntity): Boolean {
+        fun SyncMovimientoEntity.plain() = copy(
+            unidades = unidades.toBigDecimal().stripTrailingZeros().toPlainString(),
+            unidadesDestino = unidadesDestino?.toBigDecimal()?.stripTrailingZeros()?.toPlainString(),
+            updatedAt = "", creadoAt = null,
+        )
+        return plain() == other.plain()
+    }
+
     private suspend fun saveOperation(
         original: SyncMovimientoEntity?, type: String, productId: String, date: LocalDate,
         fill: suspend Edit.(SyncMovimientoEntity, List<SyncMovimientoEntity>, String?) -> SyncMovimientoEntity,
     ): SyncMovimientoEntity {
-        if (original != null && original.perfilId != LOCAL_PROFILE) receiveBeforeEdit()
+        if ((original != null || type == "ajuste") && profile() != LOCAL_PROFILE) receiveBeforeEdit()
         return edit {
             val movements = dao.movimientosOf(profile)
             val old = when {
@@ -290,7 +304,7 @@ class PortfolioEditor internal constructor(
                     val current = requireNotNull(movements.firstOrNull { it.id == original.id && it.deletedAt == null }) {
                         "Esa operación ya no existe."
                     }
-                    require(current.copy(updatedAt = original.updatedAt, creadoAt = original.creadoAt) == original) {
+                    require(current.sameAs(original)) {
                         "Esta operación ha cambiado. Vuelve a abrirla."
                     }
                     require(current.tipo == type && current.canDeleteFromPortfolio()) { "Esa operación ya no existe." }
@@ -307,7 +321,7 @@ class PortfolioEditor internal constructor(
                 extra = old?.extra ?: ABSENT_ORIGIN,
             )
             val saved = fill(row, movements, old?.id)
-            addMovement(saved, editing = old != null)
+            addMovement(saved, editing = old != null, revive = original == null && old != null)
             saved
         }
     }
