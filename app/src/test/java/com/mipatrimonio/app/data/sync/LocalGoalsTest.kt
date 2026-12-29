@@ -40,7 +40,7 @@ class LocalGoalsTest {
 
     @After fun close() = db.close()
 
-    private suspend fun summary() = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
+    private suspend fun summary() = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
     private suspend fun fails(text: String, block: suspend () -> Unit) {
         val message = runCatching { block() }.exceptionOrNull()?.message.orEmpty()
         assertTrue("«$message» no contiene «$text»", text in message)

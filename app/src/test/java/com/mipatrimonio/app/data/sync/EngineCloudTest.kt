@@ -249,9 +249,23 @@ class EngineCloudTest {
             shows(PortfolioSource.PUBLISHED)
             dao.upsertResumen(published("2025-12-29 09:00"))
             shows(PortfolioSource.OWN)
-            // Sin nada publicado, mejor lo que se tenga.
+            // Una descarga a medias no tapa lo publicado: manda el precio que se quedó atrás.
+            dao.upsertProducto(checkNotNull(dao.producto("p")).copy(id = "q", codigo = "Q"))
+            dao.upsertMovimiento(checkNotNull(dao.movimiento("m")).copy(id = "n", productoId = "q"))
+            dao.upsertHistorico(listOf(SyncHistoricoEntity("p:q", "2024-01-01")))
+            dao.upsertCierres(listOf(SyncCierreEntity("q", "2025-12-01", "70")))
+            dao.upsertPrecios(listOf(SyncPrecioEntity("q", "2025-12-20", "75", "Bolsa", "2025-12-20T10:00:00Z")))
+            shows(PortfolioSource.PUBLISHED)
+            dao.upsertPrecios(listOf(SyncPrecioEntity("q", "2025-12-30", "75", "Bolsa", "2025-12-30T10:00:00Z")))
+            shows(PortfolioSource.OWN)
             dao.clearSeries()
             shows(PortfolioSource.PUBLISHED)
+            // El ordenador lleva días sin publicar: no se espera a lo que ningún proveedor da.
+            dao.upsertResumen(published("2025-12-10 09:00"))
+            shows(PortfolioSource.OWN)
+            dao.upsertResumen(published("2025-12-29 09:00"))
+            shows(PortfolioSource.PUBLISHED)
+            // Sin nada publicado, mejor lo que se tenga.
             dao.deleteResumenOf(listOf(profile))
             shows(PortfolioSource.OWN)
             dao.upsertResumen(SyncResumenEntity(profile, json, stamp, stamp))
@@ -290,6 +304,17 @@ class EngineCloudTest {
             })
             pull(sync, "ajustes_cartera", emptyList())
             val summary = sync.portfolioSummary.first { (it as? PortfolioSummaryResult.Success)?.summary?.isOwn == true }
+            // Las principales posiciones, también en cada bróker.
+            val own = (summary as PortfolioSummaryResult.Success).summary
+            val top = PortfolioInside(null, null, 9, emptyList())
+            val profile = checkNotNull(own.detail?.profiles).getValue("p")
+            val published = own.copy(products = own.products.map { it.copy(exposure = null) },
+                detail = own.detail.copy(profiles = mapOf("p" to profile.copy(inside = top))))
+            val completed = own.copy(portfolios = listOf(Portfolio("Bróker", own))).withComposition(published, emptySet())
+            for (part in listOf(completed, completed.portfolios.single().summary)) {
+                assertEquals(top, part.detail?.profiles?.get("p")?.inside)
+                assertEquals(own.products.map { it.exposure }, part.products.map { it.exposure })
+            }
             val countries = (summary as PortfolioSummaryResult.Success).summary.products.associate { it.id to it.exposure?.countries?.first()?.name }
             assertEquals(mapOf("p" to "España", "m" to "Francia"), countries)
         }

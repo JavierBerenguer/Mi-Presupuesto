@@ -95,9 +95,11 @@ internal fun readAttempts(mark: String?): Map<String, String> =
 /**
  * Lo que falta para que el cálculo propio no pierda cifras: cierres hasta la primera operación de cada producto, los
  * índices y los cambios de las cuentas. Si un proveedor rechaza las consultas vale lo que hayan dado los demás.
+ * Con [onlyUnasked], solo lo que aún no se ha pedido: hay historiales que ningún proveedor da enteros.
  */
 internal suspend fun AppDatabase.missingHistory(
     perfilId: String, today: LocalDate, firstCloses: Map<String, LocalDate>, series: Set<String>,
+    onlyUnasked: Boolean = false,
 ): List<String> {
     val dao = syncDao()
     val catalog = dao.productosForBackup(perfilId).filter { it.deletedAt == null && it.market }
@@ -108,9 +110,9 @@ internal suspend fun AppDatabase.missingHistory(
     }.keys.mapTo(mutableSetOf()) { it.clave }
     val products = catalog.map { it.id }.filter { id ->
         val first = plan.firstOperations[id] ?: return@filter false
-        "p:$id" in unasked || firstCloses[id]?.let { it <= first.plusDays(CLOSE_MARGIN_DAYS) } != true
+        "p:$id" in unasked || !onlyUnasked && firstCloses[id]?.let { it <= first.plusDays(CLOSE_MARGIN_DAYS) } != true
     }
-    return products + plan.required.map { it.code }.filter { "s:$it" in unasked || it !in series }
+    return products + plan.required.map { it.code }.filter { "s:$it" in unasked || !onlyUnasked && it !in series }
 }
 
 internal suspend fun AppDatabase.marketProducts(profile: String) = syncDao().productosForBackup(profile)
