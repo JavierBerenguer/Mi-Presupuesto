@@ -85,7 +85,7 @@ fun revaluePortfolio(
 private data class ProductUpdate(val product: PortfolioProduct, val delta: Long, val className: String, val price: AcceptedPrice)
 private data class AcceptedPrice(val row: SyncPrecioEntity, val downloadedAt: Instant, val marketDate: LocalDate, val euro: BigDecimal)
 
-private fun parseSummaryTime(value: String, zone: ZoneId): Instant? {
+internal fun parseSummaryTime(value: String, zone: ZoneId = ZoneId.systemDefault()): Instant? {
     val normalized = value.trim().replace(' ', 'T')
     return runCatching { OffsetDateTime.parse(normalized).toInstant() }.getOrNull()
         ?: runCatching { LocalDateTime.parse(normalized).atZone(zone).toInstant() }.getOrNull()

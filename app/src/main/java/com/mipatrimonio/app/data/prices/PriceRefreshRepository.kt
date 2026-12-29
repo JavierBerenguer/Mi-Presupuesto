@@ -54,7 +54,7 @@ class PriceRefreshRepository(
             if (plan.requests.isEmpty()) return@withLock
             val settings = providers.load()
             val missing = plan.pending(settings)
-            if (missing.isEmpty() || db.syncDao().intento(profile) == missing.attemptMark(today)) return@withLock
+            if (missing.isEmpty() || db.syncDao().intento(profile) == missing.attempts().attemptMark(today)) return@withLock
             val client = if (local) null else authProvider() ?: return@withLock
             download(client, profile, settings, automatic = true)
             Unit
@@ -117,17 +117,21 @@ class PriceRefreshRepository(
             }
         }
         var saved = false
+        var changed = emptySet<String>()
         db.withTransaction {
             val valid = if (client == null) providers.localOnly() && db.marketProducts(LOCAL_PROFILE) == products
             else !providers.localOnly() && cloudProfile() == profile && authProvider() === client && client.hasSession()
             if (valid && db.priceClearGeneration() == clearGeneration) {
                 saved = true
+                // Si el código ha cambiado durante la descarga, lo recibido es de otro valor.
+                val current = profile?.let { db.marketProducts(it) }.orEmpty().associateBy(MarketProduct::id)
+                changed = products.filter { old -> current[old.id]?.sameQuotes(old) == false }.mapTo(mutableSetOf()) { it.id }
                 val existing = dao.allPrecios().associateBy(SyncPrecioEntity::productoId)
-                val newer = built.localPrices.filter { row ->
+                val newer = built.localPrices.filter { it.productoId !in changed }.filter { row ->
                     existing[row.productoId]?.fecha?.let { row.fecha >= it } ?: true
                 }
                 if (newer.isNotEmpty()) dao.upsertPrecios(newer)
-                if (closes.isNotEmpty()) dao.upsertCierres(closes)
+                closes.filter { it.productoId !in changed }.takeIf { it.isNotEmpty() }?.let { dao.upsertCierres(it) }
                 if (history != null && profile != null) {
                     val series = history.references.associate { it.code to downloaded[it].orEmpty() } +
                         rates.mapKeys { fxKey(it.key).code }
@@ -138,24 +142,24 @@ class PriceRefreshRepository(
                     })
                     val previous = dao.historico().associate { it.clave to it.desde }
                     val completed = history.requests.filter { (mark, dependencies) ->
-                        dependencies.all { !responses[it].isNullOrEmpty() } &&
+                        mark.clave.removePrefix("p:") !in changed && dependencies.all { !responses[it].isNullOrEmpty() } &&
                             (previous[mark.clave]?.let { it > mark.desde } ?: true)
                     }.keys
                     dao.upsertHistorico(completed.toList())
-                    // Si se corta la conexión, se reintentará al volver a abrir la app.
-                    if ((automatic || client != null) && responses.values.none { it == null }) {
+                    if (automatic || client != null) {
                         val missing = history.pending(settings) - completed
-                        if (missing.isNotEmpty()) dao.upsertIntento(SyncIntentoEntity(profile, missing.attemptMark(today)))
+                        val answered = missing.filter { (mark, keys) ->
+                            mark.clave.removePrefix("p:") !in changed && keys.none { responses[it] == null }
+                        }.attempts()
+                        val before = readAttempts(dao.intento(profile)).filterKeys(missing.attempts()::containsKey)
+                        // Si se corta la conexión, se reintentará al volver a abrir la app.
+                        val day = today.takeIf { changed.isEmpty() && responses.values.none { it == null } }
+                        if (missing.isNotEmpty()) dao.upsertIntento(SyncIntentoEntity(profile, (before + answered).attemptMark(day)))
                     }
                 }
                 if (client == null) return@withTransaction
                 val downloadedIds = products.mapTo(mutableSetOf(), MarketProduct::id)
-                (existing.keys + dao.cierreIds()).filterNot(downloadedIds::contains)
-                    .chunked(500).forEach {
-                        dao.deletePrecios(it)
-                        dao.deleteCierres(it)
-                        it.forEach { id -> dao.deleteHistorico("p:$id") }
-                    }
+                dao.deleteProductPrices((existing.keys + dao.cierreIds()).filterNot(downloadedIds::contains))
             }
         }
         if (client == null) exposures.refresh(today)
@@ -169,7 +173,8 @@ class PriceRefreshRepository(
         val failedProducts = built.failedProducts.toMutableSet()
         failedProducts += built.quoteCurrencies.filterValues { it.any(failedCurrencies::contains) }.keys
         if (uploader != null) {
-            failedProducts += upload(uploader, "precios", "user_id,producto_id,fecha", built.priceRows)
+            failedProducts += upload(uploader, "precios", "user_id,producto_id,fecha",
+                built.priceRows.filter { it.getString("producto_id") !in changed })
                 .map { it.getString("producto_id") }
         }
         return PriceRefreshResult(failedProducts.size)
@@ -224,6 +229,9 @@ class PriceRefreshRepository(
         return BuiltPrices(rows, localPrices, failed, quoteCurrencies)
     }
 
+    private fun MarketProduct.sameQuotes(other: MarketProduct) = series() == other.series() &&
+        normalizedCurrency(currency) == normalizedCurrency(other.currency)
+
     private suspend fun downloadSeries(
         keys: Set<SeriesKey>, refreshTime: Instant, settings: ProviderSettings,
         days: Map<SeriesKey, Long>,
@@ -244,7 +252,7 @@ class PriceRefreshRepository(
                         // Que falte un producto no es un fallo del proveedor.
                         if (error.failure != ProviderFailure.NO_DATA) providers.report(provider, error.failure)
                         // Sin datos o rechazada, ya ha contestado: solo se insiste si ha sido la conexión o el límite.
-                        if (error.failure == ProviderFailure.NO_DATA || error.failure == ProviderFailure.KEY) emptyMap() else null
+                        if (error.failure == ProviderFailure.LIMIT || error.failure == ProviderFailure.NETWORK) null else emptyMap()
                     } catch (_: Exception) { null }
                 }
             }

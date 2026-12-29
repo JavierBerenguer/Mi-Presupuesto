@@ -95,7 +95,7 @@ class LocalInvestments internal constructor(
         }
         return combine(market, dao.observeMovimientos(perfilId), dao.observeValoraciones(perfilId),
             dao.observeSeries(), dao.observeAjustes(perfilId)) { quotes, rows, points, series, adjustments ->
-            EngineInput(quotes, rows, points, series, adjustments?.datosJson, perfilId)
+            EngineInput(quotes, rows, points, series, adjustments?.datosJson)
         }
     }
 
@@ -131,16 +131,10 @@ class LocalInvestments internal constructor(
         val old = id?.let { this.product(it) }
         val row = LocalInvestmentRules.product(product, old, now())
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
-            clearPrices(old.id)
+            dao.deleteProductPrices(listOf(old.id))
         }
         dao.upsertProducto(row)
         row.id
-    }
-
-    private suspend fun clearPrices(id: String) {
-        dao.deletePrecios(listOf(id))
-        dao.deleteCierres(listOf(id))
-        dao.deleteHistorico("p:$id")
     }
 
     suspend fun deleteProduct(id: String) = write {
@@ -148,7 +142,7 @@ class LocalInvestments internal constructor(
         dao.upsertProducto(product(id).copy(deletedAt = at, updatedAt = at))
         dao.markProductMovementsDeleted(LOCAL_PROFILE, id, at)
         dao.deleteProductValuations(LOCAL_PROFILE, id)
-        clearPrices(id)
+        dao.deleteProductPrices(listOf(id))
     }
 
     suspend fun saveValuation(

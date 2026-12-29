@@ -115,9 +115,6 @@ class SyncRepository(
     val movimientos: Flow<List<SyncMovimientoEntity>> = settings.settings.flatMapLatest { value ->
         value.investmentProfile?.let(dao::observeMovimientos) ?: flowOf(emptyList())
     }
-    val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
-        value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
-    }
     private fun published(profileId: String): Flow<PortfolioSummaryResult?> = dao.observeResumen(profileId)
         .onEach { raw -> raw?.let { dao.ensureBase(it.perfilId) } }
         .flatMapLatest { raw ->
@@ -295,7 +292,7 @@ class SyncRepository(
         val vanished = dao.perfilIds().filter { it !in remote }
         if (vanished.isEmpty()) return
         db.withTransaction {
-            vanished.filterNot { it == LOCAL_PROFILE }.forEach { dao.deleteAjustes(it) }
+            vanished.forEach { dao.deleteAjustes(it) }
             dao.deleteBasesOf(vanished)
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteValoracionesOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
             db.clearPriceCache()

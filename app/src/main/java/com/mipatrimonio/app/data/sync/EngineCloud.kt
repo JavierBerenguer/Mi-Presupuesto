@@ -6,16 +6,13 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.domain.model.MoneyMath
-import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 internal suspend fun SyncDao.receiveProduct(value: SyncProductoEntity) {
     val old = producto(value.id)
     if (value.deletedAt != null || old != null &&
         (old.fuente != value.fuente || old.codigo != value.codigo || old.moneda != value.moneda)) {
-        deletePrecios(listOf(value.id))
-        deleteCierres(listOf(value.id))
-        deleteHistorico("p:${value.id}")
+        deleteProductPrices(listOf(value.id))
     }
     upsertProducto(value)
 }
@@ -27,7 +24,7 @@ internal suspend fun SyncDao.receiveGoals(row: JSONObject) {
         deleteAjustes(profile)
         return
     }
-    val data = row.getJSONObject("datos")
+    val data = row.optJSONObject("datos") ?: JSONObject()
     upsertAjustes(SyncAjustesEntity(profile, CloudCipher.json(data), row.getString("updated_at")))
 }
 
@@ -37,24 +34,34 @@ internal fun JSONObject.toValuation(): SyncValoracionEntity {
         getString("fecha"), minor("valor"), minor("aportado"))
 }
 
+/** Los precios se piden aunque falle la sincronización; ese fallo se propaga después. */
 internal suspend fun refreshPortfolioData(
     local: Boolean, sync: suspend () -> Unit, refresh: suspend () -> PriceRefreshResult,
 ): PriceRefreshResult {
-    val syncFailure = if (local) null else try {
-        sync()
-        null
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        failure
+    var result = PriceRefreshResult()
+    try {
+        if (!local) sync()
+    } finally {
+        result = refresh()
     }
-    val prices = try {
-        refresh()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        PriceRefreshResult(catalogUnavailable = true)
-    }
-    if (syncFailure != null) throw syncFailure
-    return prices
+    return result
+}
+
+/**
+ * La composición de los fondos la descarga el ordenador y solo viaja dentro de lo publicado: se añade al cálculo propio,
+ * salvo en los productos de [manual], que llevan la suya escrita a mano.
+ */
+internal fun PortfolioSummary.withComposition(published: PortfolioSummary, manual: Set<String>): PortfolioSummary {
+    val exposures = published.products.associate { it.id to it.exposure } - manual
+    val inside = published.detail?.profiles.orEmpty().mapValues { it.value.inside }
+    fun PortfolioSummary.completed(): PortfolioSummary = copy(
+        products = products.map { product ->
+            if (product.exposure == null) product else product.copy(exposure = exposures[product.id] ?: product.exposure)
+        },
+        portfolios = portfolios.map { it.copy(summary = it.summary.completed()) },
+        detail = detail?.copy(profiles = detail.profiles?.mapValues { (id, profile) ->
+            profile.copy(inside = profile.inside ?: inside[id])
+        }),
+    )
+    return completed()
 }

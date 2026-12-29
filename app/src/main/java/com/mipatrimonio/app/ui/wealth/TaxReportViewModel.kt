@@ -78,8 +78,7 @@ internal class TaxReportViewModel(
                     requireNotNull(SyncRepository.remoteIdToAccountId(remote, ledger.accounts.first().map { it.id }))
                 }
                 val units = original.unidades.toBigDecimal()
-                // La edición completa puede recortar las unidades de una venta o normalizar la nota.
-                require(original.nota == original.nota?.trim()?.ifEmpty { null })
+                // La edición completa puede recortar las unidades de una venta.
                 if (original.tipo == "venta") {
                     require(units <= InvestmentMovementRules.unitsAt(original.productoId, date, rows, original.id))
                 }

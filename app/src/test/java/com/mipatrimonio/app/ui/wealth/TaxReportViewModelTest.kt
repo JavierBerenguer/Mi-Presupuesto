@@ -97,7 +97,7 @@ class TaxReportViewModelTest {
         val first = row.copy(tipo = "venta", id = "z", creadoAt = "2025-01-01")
         val last = first.copy(id = "a", creadoAt = null)
         val rows = listOf(last, first, row.copy(deletedAt = "now"))
-        val local = taxInput(LOCAL_PROFILE, listOf(product), rows, today)
+        val local = taxInput(LOCAL_PROFILE, listOf(product), rows.map { it.copy(creadoAt = null) }, today)
         assertEquals(listOf("a", "z"), local.movimientos.map { it.id })
         val cloud = taxInput("perfil", listOf(product.copy(perfilId = "perfil")),
             rows.map { it.copy(perfilId = "perfil") } + row, today)

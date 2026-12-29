@@ -7,10 +7,12 @@ import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncAjustesEntity
 import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncHistoricoEntity
+import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncResumenEntity
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.data.db.SyncSerieEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
+import com.mipatrimonio.app.domain.calc.motor.REFERENCIAS
 import com.mipatrimonio.app.domain.calc.motor.calcularResumen
 import com.mipatrimonio.app.domain.calc.motor.diferencias
 import com.mipatrimonio.app.testutil.SettingsStoreRule
@@ -228,11 +230,32 @@ class EngineCloudTest {
             shows(PortfolioSource.PUBLISHED)
             pull(sync, "valoraciones", listOf(value.put("valor", 75)))
             shows(PortfolioSource.OWN)
+            pull(sync, "movimientos", listOf(row().put("id", "m").put("producto_id", "p").put("tipo", "compra")
+                .put("fecha", "2025-12-01").put("importe", "70").put("unidades", "1").put("origen", "escritorio")
+                .put("created_at", stamp)))
             pull(sync, "productos", listOf(product.put("fuente", "yahoo")))
             shows(PortfolioSource.PUBLISHED)
             pull(sync, "productos", listOf(product.put("codigo", "F")))
             shows(PortfolioSource.PUBLISHED)
-            dao.upsertHistorico(listOf(SyncHistoricoEntity("p:p", "2024-01-01")))
+            dao.upsertHistorico((listOf("p:p") + REFERENCIAS.map { "s:$it" }).map { SyncHistoricoEntity(it, "2024-01-01") })
+            dao.upsertSeries(REFERENCIAS.map { SyncSerieEntity(it, "2025-12-01", "5") })
+            shows(PortfolioSource.PUBLISHED)   // las marcas ya están, pero los cierres aún no
+            dao.upsertCierres(listOf(SyncCierreEntity("p", "2025-12-01", "70")))
+            shows(PortfolioSource.OWN)
+            // Lo publicado manda mientras sus precios sean más recientes que los del móvil.
+            dao.upsertPrecios(listOf(SyncPrecioEntity("p", "2025-12-30", "75", "Bolsa", "2025-12-30T10:00:00Z")))
+            fun published(at: String) = SyncResumenEntity(profile, JSONObject(json).put("preciosActualizados", at).toString(), at, at)
+            dao.upsertResumen(published("2025-12-31 09:00"))
+            shows(PortfolioSource.PUBLISHED)
+            dao.upsertResumen(published("2025-12-29 09:00"))
+            shows(PortfolioSource.OWN)
+            // Sin nada publicado, mejor lo que se tenga.
+            dao.clearSeries()
+            shows(PortfolioSource.PUBLISHED)
+            dao.deleteResumenOf(listOf(profile))
+            shows(PortfolioSource.OWN)
+            dao.upsertResumen(SyncResumenEntity(profile, json, stamp, stamp))
+            dao.upsertSeries(REFERENCIAS.map { SyncSerieEntity(it, "2025-12-01", "5") })
             shows(PortfolioSource.OWN)
             dao.upsertAjustes(SyncAjustesEntity(profile, "{", stamp))
             shows(PortfolioSource.PUBLISHED)
@@ -245,6 +268,30 @@ class EngineCloudTest {
             assertTrue(dao.observeSeries().first().isEmpty())
             settings.repository.setSyncProfile("otra")
             assertNull(sync.portfolioSummary.first { it == null })
+        }
+    }
+
+    @Test fun laComposicionQueDescargaElOrdenadorSeConservaEnElCalculoPropio() = runBlocking {
+        val day = LocalDate.of(2026, 1, 1)
+        fun composition(country: String) = JSONObject().put("regiones", JSONArray("""[["Europa",1]]"""))
+            .put("paises", JSONArray().put(JSONArray().put(country).put(1))).put("sectores", JSONArray("""[["Salud",1]]"""))
+        scenario(day) { db, sync, _ ->
+            val json = JSONObject("""{"version":1,"generado":"$stamp","total":{"valor":0,"aportado":0,"ganancia":0,"rentabilidad":0,"realizado":0}}""")
+                .put("productos", JSONArray(listOf("p", "m").map {
+                    JSONObject().put("id", it).put("nombre", it).put("tipo", "Fondo").put("valor", 75).put("aportado", 70)
+                        .put("ganancia", 5).put("rentabilidad", 0).put("unidades", 0).put("peso", 0.5).put("reparto", composition("España"))
+                }))
+            db.syncDao().upsertResumen(SyncResumenEntity(profile, json.toString(), stamp, stamp))
+            fun product(id: String) = row().put("id", id).put("nombre", id).put("tipo", "fondo").put("fuente", "manual")
+            pull(sync, "productos", listOf(product("p"), product("m").put("extra", JSONObject().put("expoManual",
+                JSONObject().put("paises", JSONArray("""[["Francia",100]]"""))))))
+            pull(sync, "valoraciones", listOf("p", "m").map {
+                row().put("id", "v$it").put("producto_id", it).put("fecha", day.toString()).put("valor", 75).put("aportado", 70)
+            })
+            pull(sync, "ajustes_cartera", emptyList())
+            val summary = sync.portfolioSummary.first { (it as? PortfolioSummaryResult.Success)?.summary?.isOwn == true }
+            val countries = (summary as PortfolioSummaryResult.Success).summary.products.associate { it.id to it.exposure?.countries?.first()?.name }
+            assertEquals(mapOf("p" to "España", "m" to "Francia"), countries)
         }
     }
 
