@@ -419,12 +419,14 @@ class SyncRepository(
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
+        // Sin desempate, un lote grande con la misma hora puede saltarse filas al pasar de página.
+        val order = if (table == "movimientos") "updated_at.asc,id.asc" else "updated_at.asc"
         val deferCursor = localIds.isNotEmpty() || client.isEncrypted() || table == "ajustes_cartera"
         var replay = false
         var greatest = cursor
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
-            val path = "/rest/v1/$table?select=*&updated_at=gte.$encoded&order=updated_at.asc&limit=$PAGE_SIZE&offset=$offset"
+            val path = "/rest/v1/$table?select=*&updated_at=gte.$encoded&order=$order&limit=$PAGE_SIZE&offset=$offset"
             val response = client.authorized(SyncHttpRequest("GET", path))
             if (response.status !in 200..299) throw remoteError(response)
             val rows = CloudCipher.parseJson(response.body) as JSONArray

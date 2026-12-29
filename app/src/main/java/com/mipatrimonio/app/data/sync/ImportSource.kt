@@ -37,9 +37,14 @@ internal suspend fun SyncRepository.receiveForImport(): MovementExtras {
         cloud += row.getString("id")
         row.optJSONObject("extra")?.let { extras[row.getString("id")] = it }
     }
-    // Una operación de la nube que el móvil no tenga, porque choca con otra suya sin subir, se importaría otra vez.
-    require(portfolioEditor.movementIds().containsAll(cloud)) {
-        "Hay operaciones de tu cuenta que este móvil aún no muestra. Revísalo en Sincronización antes de importar."
+    // Una operación de la nube que el móvil no tenga se importaría otra vez. Si falta por un hueco al recibir, se piden
+    // todas de nuevo; si choca con otra del móvil sin subir, seguirá faltando.
+    if (!portfolioEditor.liveMovements().containsAll(cloud)) {
+        portfolioEditor.forgetReceivedMovements()
+        synchronize()
+        require(portfolioEditor.liveMovements().containsAll(cloud)) {
+            "Hay operaciones de tu cuenta que este móvil aún no muestra. Revísalo en Sincronización y vuelve a intentarlo."
+        }
     }
     return extras
 }

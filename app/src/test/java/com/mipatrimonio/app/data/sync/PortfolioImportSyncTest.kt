@@ -1,6 +1,7 @@
 package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.AccountEntity
+import com.mipatrimonio.app.data.db.SyncCursorEntity
 import com.mipatrimonio.app.data.importer.investments.ImportCases
 import com.mipatrimonio.app.data.importer.investments.PortfolioImport
 import com.mipatrimonio.app.data.importer.investments.MercadoImportacion
@@ -140,6 +141,20 @@ internal class PortfolioImportSyncTest : PortfolioSyncTest() {
         sync.portfolioEditor.clear(sync.portfolioEditor.clearEffect())
         connect()
         assertEquals(1, imports().text(csv).previa["repetidos"])
+    }
+
+    @Test fun unaOperacionQueFaltabaSeVuelveAPedirAntesDeImportar() = runBlocking {
+        profile()
+        seed("productos", """{"id":"web","perfil_id":"p","nombre":"ETF ABC","tipo":"etf","fuente":"yahoo","codigo":"ABC","moneda":"EUR","identificador":"ABC"}""")
+        seed("movimientos", """{"id":"11111111-1111-1111-1111-111111111111","perfil_id":"p","producto_id":"web","tipo":"compra",
+            "fecha":"2025-03-10","unidades":2,"importe":100,"origen":"importacion"}""")
+        connect()
+        // El móvil ya pasó de largo esa hora y no la volvería a recibir.
+        dao.deleteMovimientosOf(listOf("p"))
+        dao.upsertCursor(SyncCursorEntity("movimientos", "2099-01-01T00:00:00+00:00"))
+        sync.synchronize()
+        assertTrue(dao.movimientosOf("p").isEmpty())
+        assertEquals(1, imports().text("$head\n10/03/25;ABC;compra;2;100;").previa["repetidos"])
     }
 
     @Test fun unCorteTrasEnviarLosProductosContinuaSinRepetir() = runBlocking {

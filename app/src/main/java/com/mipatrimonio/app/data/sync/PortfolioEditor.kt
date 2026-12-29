@@ -154,7 +154,11 @@ class PortfolioEditor internal constructor(
 
     internal suspend fun profile() = settings.settings.first().requireProfile()
 
-    internal suspend fun movementIds() = dao.movementIds(profile()).toSet()
+    internal suspend fun liveMovements() =
+        dao.movimientosOf(profile()).mapNotNullTo(mutableSetOf()) { row -> row.id.takeIf { row.deletedAt == null } }
+
+    /** La próxima sincronización vuelve a pedir todas las operaciones a la nube. */
+    internal suspend fun forgetReceivedMovements() = dao.deleteCursor("movimientos")
 
     private fun Settings.requireProfile() = requireNotNull(investmentProfile) {
         "Falta el perfil de la cuenta. Puedes cerrar sesión para usar la cartera local."
