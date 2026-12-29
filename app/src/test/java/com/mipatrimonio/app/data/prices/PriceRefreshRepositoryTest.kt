@@ -64,9 +64,9 @@ class PriceRefreshRepositoryTest {
 
     @After fun tearDown() = db.close()
 
-    private suspend fun ready(today: LocalDate) = db.missingHistory("cloud", today,
+    private suspend fun ready(today: LocalDate, onlyUnasked: Boolean = false) = db.missingHistory("cloud", today,
         db.syncDao().observeCierres().first().groupBy({ it.productoId }, { LocalDate.parse(it.fecha) }).mapValues { it.value.min() },
-        db.syncDao().observeSeries().first().mapTo(mutableSetOf()) { it.clave }).isEmpty()
+        db.syncDao().observeSeries().first().mapTo(mutableSetOf()) { it.clave }, onlyUnasked).isEmpty()
 
     private fun repository(
         authProvider: suspend () -> SyncAuthClient?, market: MarketHttp, now: () -> Instant,
@@ -254,11 +254,13 @@ class PriceRefreshRepositoryTest {
         repo.completeHistory()
         assertTrue(dao.historico().any { it.clave == "p:A" && it.desde == "2020-01-01" })
         assertFalse(ready(today))
-        first = "2020-01-20"
-        repo.refresh()
+        assertTrue(ready(today, onlyUnasked = true))   // el proveedor ya ha dado todo lo que tiene
+        dao.upsertCierres(listOf(com.mipatrimonio.app.data.db.SyncCierreEntity("A", "2020-01-20", "5")))
         assertTrue(ready(today))
         dao.clearSeries()
         assertFalse(ready(today))   // sin los índices faltaría la comparación
+        db.accountDao().upsert(com.mipatrimonio.app.data.db.AccountEntity("usd", "Dólares", "CORRIENTE", "USD", 0, false, 1, 1))
+        assertFalse(ready(today, onlyUnasked = true))   // el cambio de esa cuenta aún no se ha pedido
     }
 
     @Test fun `un fallo de red ajeno no impide anotar lo que si ha contestado`() = runTest {
@@ -292,7 +294,10 @@ class PriceRefreshRepositoryTest {
         dao.upsertProducto(product)
         val auth = client { request ->
             if (request.pathAndQuery.startsWith("/rest/v1/productos?")) SyncHttpResponse(200, products(listOf("A")))
-            else SyncHttpResponse(if (request.method == "POST") 500 else 200, "[]")
+            else {
+                assertFalse("No se sube lo de otro código", request.method == "POST")
+                SyncHttpResponse(200, "[]")
+            }
         }
         val repo = repository({ auth }, MarketHttp {
             dao.receiveProduct(product.copy(codigo = "X"))

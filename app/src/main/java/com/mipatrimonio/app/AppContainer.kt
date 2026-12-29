@@ -247,7 +247,8 @@ class AppContainer(context: Context) {
             settings.settings.map { it.investmentProfile }.distinctUntilChanged().flatMapLatest { profile ->
                 if (profile == null) flowOf(Unit) else combine(
                     dao.observeFirstOperations(profile), dao.observeHasHistory(), dao.observeProductos(profile),
-                ) { operations, history, products -> Triple(operations, history, products) }.distinctUntilChanged().map { Unit }
+                    ledger.accounts.map { rows -> rows.map { it.currency }.toSet() },
+                ) { operations, history, products, currencies -> listOf(operations, history, products, currencies) }.distinctUntilChanged().map { Unit }
             }.debounce(1_000).collect {
                 try {
                     prices.completeHistory()

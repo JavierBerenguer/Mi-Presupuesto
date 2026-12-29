@@ -246,7 +246,7 @@ open class OperacionesSincronizadasTest {
         if (id == null) "movil" else "importacion", id,
     )
 
-    private suspend fun summary() = (sync.portfolioSummary.first() as PortfolioSummaryResult.Success).summary
+    private suspend fun summary() = (sync.currentPortfolio.first() as PortfolioSummaryResult.Success).summary
 
     /** Lo que muestra la app debe ser lo que sale de calcular desde cero sus operaciones. */
     private suspend fun check(moment: String) {

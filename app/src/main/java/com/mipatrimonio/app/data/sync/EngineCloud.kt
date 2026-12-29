@@ -6,6 +6,7 @@ import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.prices.PriceRefreshResult
 import com.mipatrimonio.app.domain.model.MoneyMath
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 internal suspend fun SyncDao.receiveProduct(value: SyncProductoEntity) {
@@ -38,13 +39,15 @@ internal fun JSONObject.toValuation(): SyncValoracionEntity {
 internal suspend fun refreshPortfolioData(
     local: Boolean, sync: suspend () -> Unit, refresh: suspend () -> PriceRefreshResult,
 ): PriceRefreshResult {
-    var result = PriceRefreshResult()
-    try {
-        if (!local) sync()
-    } finally {
-        result = refresh()
+    if (!local) try {
+        sync()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        try { refresh() } catch (other: Exception) { failure.addSuppressed(other) }
+        throw failure
     }
-    return result
+    return refresh()
 }
 
 /**
