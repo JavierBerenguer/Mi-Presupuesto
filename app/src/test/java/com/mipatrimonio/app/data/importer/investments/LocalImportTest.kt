@@ -107,6 +107,10 @@ class LocalImportTest {
         // Dos compras parecidas y solo una anotada: la otra es nueva.
         val twice = preview("$csv\n10/03/25;ABC;compra;2.02;100").previa
         assertEquals(listOf(1, 1), listOf(twice["repetidos"], twice["añadidos"]))
+        // La idéntica se queda con la anotada, aunque la parecida vaya antes en el archivo.
+        dao.upsertMovimiento(bought.copy(unidades = "2"))
+        val similarFirst = preview("fecha;isin;movimiento;unidades;importe\n10/03/25;ABC;compra;2.02;100\n10/03/25;ABC;compra;2;100")
+        assertEquals(1, similarFirst.previa["añadidos"])
         // De una compra importada no se supone nada.
         dao.upsertMovimiento(bought.copy(origen = "importado"))
         assertEquals(1, preview(csv).previa["añadidos"])
