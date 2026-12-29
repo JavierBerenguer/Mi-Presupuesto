@@ -190,6 +190,8 @@ interface SyncDao {
     @Query("SELECT * FROM sync_historico") suspend fun historico(): List<SyncHistoricoEntity>
     @Query("SELECT 'p:' || productoId AS clave, MAX(fecha) AS fecha FROM sync_cierre GROUP BY productoId")
     suspend fun lastCloses(): List<LastDate>
+    @Query("SELECT productoId AS clave, MIN(fecha) AS fecha FROM sync_cierre GROUP BY productoId")
+    suspend fun firstCloses(): List<LastDate>
     @Query("SELECT 's:' || clave AS clave, MAX(fecha) AS fecha FROM sync_serie GROUP BY clave")
     suspend fun lastSeries(): List<LastDate>
     @Query("SELECT EXISTS(SELECT 1 FROM sync_historico)") fun observeHasHistory(): Flow<Boolean>
@@ -199,6 +201,14 @@ interface SyncDao {
     @Query("SELECT * FROM sync_ajustes WHERE perfilId = :profile")
     fun observeAjustes(profile: String): Flow<SyncAjustesEntity?>
     @Upsert suspend fun upsertAjustes(value: SyncAjustesEntity)
+    @Query("DELETE FROM sync_ajustes WHERE perfilId != :keep") suspend fun clearOtherGoals(keep: String)
+    @Query("SELECT marca FROM sync_intento WHERE perfilId = :perfilId") suspend fun intento(perfilId: String): String?
+    @Upsert suspend fun upsertIntento(value: SyncIntentoEntity)
+    @Query("DELETE FROM sync_intento") suspend fun clearIntentos()
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_cursor WHERE tabla = 'ajustes_cartera')")
+    fun observeGoalsReceived(): Flow<Boolean>
+    @Query("SELECT marca FROM sync_intento WHERE perfilId = :profile")
+    fun observeAttempt(profile: String): Flow<String?>
     @Query("DELETE FROM sync_ajustes WHERE perfilId = :profile") suspend fun deleteAjustes(profile: String)
     @Query("DELETE FROM sync_ajustes") suspend fun clearAjustes()
 

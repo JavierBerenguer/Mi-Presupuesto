@@ -56,7 +56,7 @@ class LocalInvestmentsTest {
                 "v", "b", day.minusDays(1), 1234, 0)), emptyList(), mapOf("a" to 100L), day)
         assertEquals(2, accounts.products.size)
         assertEquals(listOf(49.51, 12.34), accounts.points.map { it.valor })
-        val input = LocalEngineInput(PortfolioMarket(emptyList(), emptyList(), emptyList()), emptyList(),
+        val input = EngineInput(PortfolioMarket(emptyList(), emptyList(), emptyList()), emptyList(),
             emptyList(), listOf(com.mipatrimonio.app.data.db.SyncSerieEntity("USDEUR=X", day.minusDays(1).toString(), "0.9")), null)
         val result = input.summary(day, java.time.Instant.EPOCH, accounts) { _, _ -> error("Sin compras") }
         val summary = (result as PortfolioSummaryResult.Success).summary

@@ -39,8 +39,7 @@ interface PortfolioGateway {
     val movements: Flow<List<SyncMovimientoEntity>>
     val summary: Flow<PortfolioSummaryResult?>
     suspend fun hasSession(): Boolean
-    suspend fun synchronize()
-    suspend fun refreshPrices(): PriceRefreshResult
+    suspend fun refreshPortfolio(): PriceRefreshResult
     suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?)
     suspend fun editMovement(id: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?)
     suspend fun deleteMovement(id: String)
@@ -51,8 +50,7 @@ class SyncPortfolioGateway(private val repository: SyncRepository, private val p
     override val movements = repository.movimientos
     override val summary = repository.portfolioSummary
     override suspend fun hasSession() = repository.hasSession()
-    override suspend fun synchronize() = repository.synchronize()
-    override suspend fun refreshPrices(): PriceRefreshResult = prices.refresh()
+    override suspend fun refreshPortfolio() = repository.refreshPortfolio(prices)
     override suspend fun createPurchase(productId: String, date: LocalDate, amountMinor: Long, units: BigDecimal?, commissionMinor: Long?, accountId: String?, note: String?) {
         repository.crearCompra(productId, date, amountMinor, units, commissionMinor, accountId, "movil", note)
     }
@@ -242,15 +240,15 @@ class PortfolioViewModel(
         syncing.value = true
         viewModelScope.launch {
             try {
-                try {
-                    if (!settings.settings.first().localOnly) gateway.synchronize()
-                    actionError.value = null
+                actionError.value = null
+                priceResult.value = try {
+                    gateway.refreshPortfolio()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    actionError.value = error.message ?: "No se pudo sincronizar"
+                    PriceRefreshResult()
                 }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { actionError.value = error.message ?: "No se pudo sincronizar" }
-                priceResult.value = try { gateway.refreshPrices() }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { PriceRefreshResult(catalogUnavailable = true) }
                 session.value = try { gateway.hasSession() } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) { false }

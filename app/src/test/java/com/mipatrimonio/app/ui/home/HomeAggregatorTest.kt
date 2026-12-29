@@ -8,6 +8,7 @@ import com.mipatrimonio.app.domain.model.Category
 import com.mipatrimonio.app.data.sync.PortfolioClass
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSummary
+import com.mipatrimonio.app.data.sync.PortfolioSource
 import com.mipatrimonio.app.data.sync.PortfolioTotal
 import com.mipatrimonio.app.data.sync.PortfolioHistoryPoint
 import com.mipatrimonio.app.domain.TestData.account
@@ -46,6 +47,17 @@ class HomeAggregatorTest {
         assertNull(base.toInvestmentSummary().localPricesAt)
         assertEquals(downloaded, state(portfolio = base.copy(localPricesAt = downloaded)).investmentPricesAt)
         assertEquals(downloaded, base.copy(localPricesAt = downloaded).toInvestmentSummary().localPricesAt)
+    }
+
+    @Test fun `con cuenta Inicio distingue el cálculo propio del publicado aunque ambos tengan precios locales`() {
+        val base = portfolio(history = listOf(PortfolioHistoryPoint(today, 100_000L)))
+            .copy(localPricesAt = Instant.parse("2026-03-20T12:30:00Z"))
+        val own = state(portfolio = base.copy(source = PortfolioSource.OWN))
+        val published = state(portfolio = base.copy(source = PortfolioSource.PUBLISHED))
+        assertFalse(own.localOnly)
+        assertEquals(true, own.investments?.isOwn)
+        assertEquals(false, published.investments?.isOwn)
+        assertEquals(own.investmentPricesAt, published.investmentPricesAt)
     }
 
     private fun state(

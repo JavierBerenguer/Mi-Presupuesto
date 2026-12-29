@@ -251,9 +251,9 @@ internal fun PortfolioContent(
                             }
                             PortfolioTabs(state.summary?.portfolios.orEmpty().map { it.name }, state.portfolio, onSelectPortfolio)
                             Spacer(Modifier.height(8.dp))
-                            if (!state.localOnly) SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
+                            if (!summary.isOwn) SecondaryText(stringResource(R.string.cartera_updated, formatDesktopTime(summary.generated)))
                             val count = summary.pendingOperations
-                            if (!state.localOnly && count > 0) {
+                            if (!summary.isOwn && count > 0) {
                                 SecondaryText(pluralStringResource(R.plurals.cartera_pending_operations, count, count))
                             }
                             summary.localPricesAt?.let { downloaded ->
@@ -270,7 +270,7 @@ internal fun PortfolioContent(
                                 )
                             }
                         }
-                        item { PortfolioMetrics(summary, formatValue, state.localOnly) }
+                        item { PortfolioMetrics(summary, formatValue) }
                         item { CompositionCard(summary, colors, state.groupSmallExposures, onGroupSmall, formatValue) }
                         val detail = state.summary?.detail
                         val allocation = detail?.allocation?.takeIf { it.rows.isNotEmpty() }
@@ -304,7 +304,7 @@ internal fun PortfolioContent(
                             )
                         }
                         if (summary.warnings.isNotEmpty()) item {
-                            SectionCard(title = stringResource(if (state.localOnly) R.string.local_warnings else R.string.cartera_warnings)) {
+                            SectionCard(title = stringResource(if (summary.isOwn) R.string.local_warnings else R.string.cartera_warnings)) {
                                 if (hiddenAmount == null) {
                                     summary.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                                 } else {
@@ -577,13 +577,16 @@ private fun OtherExposure(group: ExposureGroup, investedMinor: Long, formatValue
     }
 }
 
+internal fun PortfolioSummary?.irrLabel(): Int =
+    if (this != null && !isOwn && localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr
+
 @Composable
-private fun PortfolioMetrics(summary: PortfolioSummary, formatValue: (Long) -> String, localOnly: Boolean) {
+private fun PortfolioMetrics(summary: PortfolioSummary, formatValue: (Long) -> String) {
     val amountStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp)
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SecondaryText(stringResource(if (!localOnly && summary.localPricesAt != null) R.string.cartera_irr_desktop else R.string.cartera_irr))
+                SecondaryText(stringResource(summary.irrLabel()))
                 val irr = summary.total.irr
                 if (irr == null) Text(stringResource(R.string.cartera_not_available), style = amountStyle)
                 else VariationText(percentSign(irr), signedPercent(irr), style = amountStyle)

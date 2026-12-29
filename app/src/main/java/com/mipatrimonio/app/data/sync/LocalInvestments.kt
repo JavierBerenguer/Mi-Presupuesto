@@ -89,13 +89,13 @@ class LocalInvestments internal constructor(
         if (it.localOnly) dao.observeValoraciones(LOCAL_PROFILE) else flowOf(emptyList())
     }
 
-    internal fun engineInput(productTypes: Map<String, String>): Flow<LocalEngineInput> {
-        val market = combine(dao.observeProductos(LOCAL_PROFILE), dao.observePrecios(), dao.observeCierres()) { products, prices, closes ->
+    internal fun engineInput(productTypes: Map<String, String>, perfilId: String = LOCAL_PROFILE): Flow<EngineInput> {
+        val market = combine(dao.observeProductos(perfilId), dao.observePrecios(), dao.observeCierres()) { products, prices, closes ->
             PortfolioMarket(products, prices, closes, productTypes)
         }
-        return combine(market, dao.observeMovimientos(LOCAL_PROFILE), dao.observeValoraciones(LOCAL_PROFILE),
-            dao.observeSeries(), dao.observeAjustes(LOCAL_PROFILE)) { quotes, rows, points, series, adjustments ->
-            LocalEngineInput(quotes, rows, points, series, adjustments?.datosJson)
+        return combine(market, dao.observeMovimientos(perfilId), dao.observeValoraciones(perfilId),
+            dao.observeSeries(), dao.observeAjustes(perfilId)) { quotes, rows, points, series, adjustments ->
+            EngineInput(quotes, rows, points, series, adjustments?.datosJson, perfilId)
         }
     }
 

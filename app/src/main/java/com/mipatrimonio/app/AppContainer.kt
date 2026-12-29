@@ -23,7 +23,6 @@ import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.work.RecurringReminderScheduler
 import com.mipatrimonio.app.data.sync.AndroidKeystoreSessionStore
 import com.mipatrimonio.app.data.sync.EncryptedFile
-import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.data.sync.PlainTextFile
 import com.mipatrimonio.app.data.sync.SupabaseHttpTransport
 import com.mipatrimonio.app.data.sync.SyncAuthClient
@@ -48,6 +47,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 /** Inyección de dependencias manual: suficiente para el tamaño actual y sin magia de generación de código. */
 @OptIn(FlowPreview::class)
@@ -106,7 +107,8 @@ class AppContainer(context: Context) {
         localOnly = { settings.settings.first().localOnly },
     )
     val productSearch = ProductSearch(priceProviders, marketHttp)
-    val prices = PriceRefreshRepository(sync::authenticatedClient, database, priceProviders, reservePrices, marketHttp)
+    val prices = PriceRefreshRepository(sync::authenticatedClient, database, priceProviders, reservePrices, marketHttp,
+        cloudProfile = { settings.settings.first().syncProfileId })
     val neverless = NeverlessRepository(database, settings, sync)
     val cloudBackup = CloudBackupRepository(
         settings = settings,
@@ -235,8 +237,11 @@ class AppContainer(context: Context) {
         scope.launch {
             // Al restaurar una copia el historial se vacía, aunque las operaciones sean las mismas.
             val dao = database.syncDao()
-            combine(dao.observeFirstOperations(LOCAL_PROFILE), dao.observeHasHistory(), ::Pair)
-                .distinctUntilChanged().debounce(1_000).collect {
+            settings.settings.map { it.investmentProfile }.distinctUntilChanged().flatMapLatest { profile ->
+                if (profile == null) flowOf(Unit) else combine(
+                    dao.observeFirstOperations(profile), dao.observeHasHistory(), dao.observeProductos(profile),
+                ) { operations, history, products -> Triple(operations, history, products) }.distinctUntilChanged().map { Unit }
+            }.debounce(1_000).collect {
                 try {
                     prices.completeHistory()
                 } catch (cancelled: CancellationException) {

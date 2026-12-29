@@ -11,6 +11,7 @@ import com.mipatrimonio.app.data.db.migrations.MIGRATION_27_28
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_28_29
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_29_30
 import com.mipatrimonio.app.data.db.migrations.MIGRATION_30_31
+import com.mipatrimonio.app.data.db.migrations.MIGRATION_31_32
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -32,7 +33,7 @@ class Migration27to28Test {
             db.execSQL("INSERT INTO txn (id,type,amountMinor,currency,epochDay,accountId,description,merchant,notes,source,createdAt,updatedAt) VALUES ('t','gasto',123,'EUR',1,'a','Compra','','','manual',1,1)")
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32).allowMainThreadQueries().build()
         try {
             val database = migrated.openHelper.writableDatabase
             database.query("SELECT datosJson FROM sync_resumen WHERE perfilId = 'p'").use {

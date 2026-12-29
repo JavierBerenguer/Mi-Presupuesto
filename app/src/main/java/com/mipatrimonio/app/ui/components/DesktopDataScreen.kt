@@ -43,7 +43,6 @@ import com.mipatrimonio.app.ui.common.MoneyColors
 import com.mipatrimonio.app.ui.portfolio.formatDesktopTime
 import com.mipatrimonio.app.ui.portfolio.formatPortfolioPriceTime
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
-import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,21 +54,22 @@ import kotlinx.coroutines.launch
 
 internal class WealthViewModel(
     private val sync: SyncRepository,
-    private val settings: SettingsRepository,
+    settings: SettingsRepository,
     private val prices: PriceRefreshRepository,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(false)
-    private val refreshFailed = MutableStateFlow(false)
+    private val refreshFailure = MutableStateFlow<Int?>(null)
     val uiState: StateFlow<WealthState?> = combine(
-        sync.portfolioSummary, settings.settings, refreshing, refreshFailed,
-    ) { result, config, busy, failed ->
+        sync.portfolioSummary, settings.settings, refreshing, refreshFailure,
+    ) { result, config, busy, failure ->
         WealthState(
             summary = (result as? PortfolioSummaryResult.Success)?.summary,
             hidden = config.hideAmounts,
             localOnly = config.localOnly,
             error = (result as? PortfolioSummaryResult.Error)?.message?.takeIf { config.localOnly },
             refreshing = busy,
-            failed = failed,
+            failed = failure != null,
+            failureText = failure ?: R.string.wealth_sync_failed,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -78,15 +78,15 @@ internal class WealthViewModel(
         refreshing.value = true
         viewModelScope.launch {
             try {
-                refreshFailed.value = false
-                if (settings.settings.first().localOnly) {
-                    val result = prices.refresh()
-                    refreshFailed.value = result.catalogUnavailable || result.failedProducts > 0
-                } else sync.synchronize()
+                refreshFailure.value = null
+                val result = sync.refreshPortfolio(prices)
+                if (result.catalogUnavailable || result.failedProducts > 0) {
+                    refreshFailure.value = R.string.local_prices_failed
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                refreshFailed.value = true
+                refreshFailure.value = R.string.wealth_sync_failed
             } finally {
                 refreshing.value = false
             }
@@ -101,10 +101,15 @@ internal data class WealthState(
     val failed: Boolean,
     val localOnly: Boolean = false,
     val error: String? = null,
-)
+    @StringRes val failureText: Int = R.string.wealth_sync_failed,
+) {
+    val ownFigures get() = summary?.isOwn ?: localOnly
+}
 
-internal class WealthAmounts(val hidden: Boolean, private val placeholder: String, val localOnly: Boolean = false) {
-    val missingText get() = if (localOnly) R.string.local_sections_empty else R.string.wealth_missing_block
+internal class WealthAmounts(state: WealthState, private val placeholder: String) {
+    val hidden = state.hidden
+    val localOnly = state.localOnly
+    val missingText = if (state.ownFigures) R.string.local_sections_empty else R.string.wealth_missing_block
     fun money(minor: Long, currency: String = Currencies.EUR): String =
         if (hidden) placeholder else MoneyMath.format(minor, currency)
 
@@ -134,18 +139,15 @@ internal fun WealthContent(
     content: @Composable (PortfolioSummary, WealthAmounts) -> Unit,
 ) {
     val shown = state ?: run { LoadingBox(); return }
-    val amounts = WealthAmounts(shown.hidden, stringResource(R.string.common_hidden_amount), shown.localOnly)
+    val amounts = WealthAmounts(shown, stringResource(R.string.common_hidden_amount))
     DesktopDataRefresh(shown.refreshing, onRefresh) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            DesktopDataHeader(title, shown.summary?.generated?.takeUnless { shown.localOnly })
-            if (shown.localOnly) shown.summary?.localPricesAt?.let {
-                WealthNote(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(it)))
-            }
-            if (shown.failed) WealthNote(stringResource(if (shown.localOnly) R.string.local_prices_failed else R.string.wealth_sync_failed))
+            DesktopDataHeader(title, shown.summary)
+            if (shown.failed) WealthNote(stringResource(shown.failureText))
             if (shown.error != null) {
                 WealthNote(shown.error)
             } else if (shown.summary == null) {
@@ -177,14 +179,18 @@ internal fun DesktopDataRefresh(
 }
 
 @Composable
-internal fun DesktopDataHeader(@StringRes title: Int, generated: String? = null) {
+internal fun DesktopDataHeader(@StringRes title: Int, summary: PortfolioSummary?) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             stringResource(title),
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineLarge,
         )
-        generated?.let { WealthNote(desktopCaption(it)) }
+        if (summary?.isOwn == true) {
+            summary.localPricesAt?.let {
+                WealthNote(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(it)))
+            }
+        } else summary?.let { WealthNote(desktopCaption(it.generated)) }
     }
 }
 

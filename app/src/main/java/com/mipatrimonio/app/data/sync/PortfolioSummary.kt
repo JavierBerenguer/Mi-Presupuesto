@@ -37,6 +37,8 @@ data class PortfolioComparison(
     val indices: List<PortfolioIndex>,
 )
 data class PortfolioHistoryPoint(val date: LocalDate, val investmentMinor: Long)
+enum class PortfolioSource { OWN, PUBLISHED }
+
 data class PortfolioSummary(
     val generated: String, val currency: String, val total: PortfolioTotal,
     val classes: List<PortfolioClass>, val products: List<PortfolioProduct>, val warnings: List<String>,
@@ -49,7 +51,10 @@ data class PortfolioSummary(
     val comparison: PortfolioComparison? = null,
     val detail: PortfolioDetail? = null,
     val pendingOperations: Int = 0,
-)
+    val source: PortfolioSource = PortfolioSource.PUBLISHED,
+) {
+    val isOwn get() = source == PortfolioSource.OWN
+}
 /** Una cartera es el resumen de lo que hay en un mismo bróker. */
 data class Portfolio(val name: String, val summary: PortfolioSummary)
 

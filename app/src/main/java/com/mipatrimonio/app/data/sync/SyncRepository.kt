@@ -1,6 +1,7 @@
 package com.mipatrimonio.app.data.sync
 
 import androidx.room.withTransaction
+import com.mipatrimonio.app.data.prices.PriceRefreshRepository
 import com.mipatrimonio.app.data.db.*
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
@@ -20,6 +21,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -104,7 +107,7 @@ class SyncRepository(
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
     val localInvestments = LocalInvestments(db, settings, today, ::nowIso)
-    val localPortfolio = LocalPortfolioSource(localInvestments, ledger, scope, clock, today, productTypes, missingClose)
+    val localPortfolio = EnginePortfolioSource(localInvestments, ledger, db, clock, today, productTypes, missingClose)
 
     val productos: Flow<List<SyncProductoEntity>> = settings.settings.flatMapLatest { value ->
         value.investmentProfile?.let(dao::observeProductos) ?: flowOf(emptyList())
@@ -115,7 +118,7 @@ class SyncRepository(
     val resumen: Flow<SyncResumenEntity?> = settings.settings.flatMapLatest { value ->
         value.syncProfileId?.let(dao::observeResumen) ?: flowOf(null)
     }
-    private val connectedSummary: Flow<PortfolioSummaryResult?> = resumen
+    private fun published(profileId: String): Flow<PortfolioSummaryResult?> = dao.observeResumen(profileId)
         .onEach { raw -> raw?.let { dao.ensureBase(it.perfilId) } }
         .flatMapLatest { raw ->
             val parsed = raw?.let { PortfolioSummaryParser.parse(it.datosJson) }
@@ -140,9 +143,12 @@ class SyncRepository(
             }
         }.flowOn(Dispatchers.Default)
 
-    val portfolioSummary: Flow<PortfolioSummaryResult?> = settings.settings.map { it.localOnly }.distinctUntilChanged().flatMapLatest { local ->
-        if (local) localPortfolio.summary else connectedSummary
-    }.flowOn(Dispatchers.Default)
+    val portfolioSummary: Flow<PortfolioSummaryResult?> = settings.settings.map { it.investmentProfile }.distinctUntilChanged().flatMapLatest { profile ->
+        if (profile == null) flowOf(null) else localPortfolio.summary(profile, published(profile))
+    }.flowOn(Dispatchers.Default).shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+
+    suspend fun refreshPortfolio(prices: PriceRefreshRepository) =
+        refreshPortfolioData(settings.settings.first().localOnly, ::synchronize, prices::refresh)
 
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */
@@ -200,6 +206,7 @@ class SyncRepository(
             dao.clearOtherMovements(LOCAL_PROFILE)
             dao.clearOtherValuations(LOCAL_PROFILE)
             dao.clearOtherProducts(LOCAL_PROFILE)
+            dao.clearOtherGoals(LOCAL_PROFILE)
             dao.clearPerfiles()
             dao.clearCursors(); dao.clearFingerprints()
         }
@@ -227,6 +234,7 @@ class SyncRepository(
         pullTable("cuentas_app", client)
         dropStaleBalanceOutbox()
         pullTable("saldos_cuenta", client)
+        pullTable("ajustes_cartera", client)
         probeAccountHistorySupport(client)
         probeAccountShareSupport(client)
         val profiles = perfiles.first()
@@ -287,6 +295,7 @@ class SyncRepository(
         val vanished = dao.perfilIds().filter { it !in remote }
         if (vanished.isEmpty()) return
         db.withTransaction {
+            vanished.filterNot { it == LOCAL_PROFILE }.forEach { dao.deleteAjustes(it) }
             dao.deleteBasesOf(vanished)
             dao.deleteResumenOf(vanished); dao.deleteMovimientosOf(vanished); dao.deleteValoracionesOf(vanished); dao.deleteProductosOf(vanished); dao.deletePerfiles(vanished)
             db.clearPriceCache()
@@ -314,7 +323,7 @@ class SyncRepository(
         val client = authClient ?: configuredAuth() ?: throw SyncSessionExpiredException()
         val cursor = dao.cursor(table)?.ultimoUpdatedAt ?: EPOCH_CURSOR
         var offset = 0
-        val encrypted = client.isEncrypted()
+        val deferCursor = client.isEncrypted() || table == "ajustes_cartera"
         var greatest = cursor
         do {
             val encoded = URLEncoder.encode(cursor, "UTF-8")
@@ -330,11 +339,11 @@ class SyncRepository(
                     upsertDownloaded(table, row)
                     greatest = maxOf(greatest, row.getString("updated_at"))
                 }
-                if (!encrypted && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
+                if (!deferCursor && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
             }
             offset += rows.length()
         } while (rows.length() == PAGE_SIZE)
-        if (encrypted && greatest != cursor) dao.upsertCursor(SyncCursorEntity(table, greatest))
+        if (deferCursor && (greatest != cursor || table == "ajustes_cartera")) dao.upsertCursor(SyncCursorEntity(table, greatest))
     }
 
     suspend fun crearCompra(
@@ -751,7 +760,7 @@ class SyncRepository(
         val updated = row.getString("updated_at")
         when (table) {
             "perfiles" -> dao.upsertPerfil(SyncPerfilEntity(row.getString("id"), row.getString("nombre"), row.optInt("orden"), deleted, updated))
-            "productos" -> dao.upsertProducto(
+            "productos" -> dao.receiveProduct(
                 SyncProductoEntity(
                     row.getString("id"), row.getString("perfil_id"), row.getString("nombre"),
                     row.nullableString("corto"), row.getString("tipo"), row.optString("moneda", "EUR"),
@@ -763,9 +772,8 @@ class SyncRepository(
                 ),
             )
             "movimientos" -> applyRemoteMovement(row.toSyncMovement(updated))
-            "valoraciones" -> if (deleted != null) dao.deleteValoracion(row.getString("id")) else dao.upsertValoracion(
-                SyncValoracionEntity(row.getString("id"), row.getString("perfil_id"), row.getString("producto_id"), row.getString("fecha")),
-            )
+            "valoraciones" -> if (deleted != null) dao.deleteValoracion(row.getString("id")) else dao.upsertValoracion(row.toValuation())
+            "ajustes_cartera" -> dao.receiveGoals(row)
             "resumen_cartera" -> db.withTransaction {
                 val profile = row.getString("perfil_id")
                 val data = row.optJSONObject("datos")?.let { CloudCipher.json(it) } ?: "{}"
@@ -917,7 +925,7 @@ class SyncRepository(
     private fun isoToMillis(value: String) = OffsetDateTime.parse(value).toInstant().toEpochMilli()
 
     companion object {
-        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "valoraciones", "resumen_cartera", "cuentas_app", "saldos_cuenta")
+        private val PULL_TABLES = setOf("perfiles", "productos", "movimientos", "valoraciones", "resumen_cartera", "cuentas_app", "saldos_cuenta", "ajustes_cartera")
         private const val PAGE_SIZE = 1000
         private const val MAX_ATTEMPTS = 10
         private const val EPOCH_CURSOR = "1970-01-01T00:00:00Z"
@@ -943,7 +951,7 @@ internal fun JSONObject.toSyncMovement(updatedAt: String = getString("updated_at
     nullableString("deleted_at"), updatedAt, nullableString("destino_id"),
     nullableDecimal("unidades_destino")?.toPlainString(),
     nullableDecimal("retencion")?.let { MoneyMath.toMinor(it, "EUR") },
-    creadoAt = presentText("created_at") ?: updatedAt,
+    creadoAt = presentText("created_at") ?: updatedAt, total = nullableString("total"),
 )
 
 internal fun JSONObject.nullableString(name: String): String? = if (!has(name) || isNull(name)) null else getString(name)

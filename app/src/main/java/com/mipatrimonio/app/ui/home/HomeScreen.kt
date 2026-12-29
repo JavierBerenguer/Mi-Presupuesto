@@ -147,7 +147,7 @@ internal fun HomeContent(
         if (!automation.isEmpty) UndefinedAutomationCard(automation, onOpenAutomation)
         MonthCard(s, format, hiddenAmount)
         s.liquidityCushion?.let { LiquidityCushionCard(it, format, onOpenFund) }
-        s.investments?.let { InvestmentsCard(it, format, onOpenPortfolio, s.localOnly) }
+        s.investments?.let { InvestmentsCard(it, format, onOpenPortfolio) }
         Text(stringResource(R.string.ini_analysis), style = MaterialTheme.typography.titleLarge)
         ExpenseDistributionCard(s, categories, format)
         IncomeExpensesCard(s, format)
@@ -312,7 +312,7 @@ private fun EvolutionCard(state: HomeState, format: (Long) -> String, onSelectSe
             formatAxis = { if (state.hideAmounts) format(it) else compactAmount(it, state.baseCurrency) },
         )
         PeriodTabs(state.period, onSelectPeriod)
-        if (state.localOnly) {
+        if (state.investments?.isOwn == true) {
             state.investmentPricesAt?.let { downloaded ->
                 Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(downloaded)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -452,13 +452,13 @@ private fun LiquidityCushionCard(cushion: LiquidityCushion, format: (Long) -> St
 }
 
 @Composable
-private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String, onOpenPortfolio: () -> Unit, localOnly: Boolean) {
+private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String, onOpenPortfolio: () -> Unit) {
     SectionCard(title = stringResource(R.string.ini_investments_summary)) {
         if (summary.returnRate == null) {
             LabeledAmount(stringResource(R.string.ini_return), stringResource(R.string.ini_not_available), MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LabeledAmount(
-            stringResource(if (localOnly || summary.localPricesAt == null) R.string.ini_irr else R.string.ini_irr_desktop),
+            stringResource(if (summary.isOwn || summary.localPricesAt == null) R.string.ini_irr else R.string.ini_irr_desktop),
             summary.irr?.let(::variationPercent)
                 ?: stringResource(R.string.ini_not_available),
             MaterialTheme.colorScheme.onSurface,
@@ -472,7 +472,7 @@ private fun InvestmentsCard(summary: InvestmentSummary, format: (Long) -> String
                 }
             }
         }
-        if (localOnly) summary.localPricesAt?.let {
+        if (summary.isOwn) summary.localPricesAt?.let {
             Text(stringResource(R.string.cartera_prices_at, formatPortfolioPriceTime(it)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Text(

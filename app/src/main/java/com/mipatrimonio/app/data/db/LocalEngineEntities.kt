@@ -12,5 +12,8 @@ data class SyncHistoricoEntity(@PrimaryKey val clave: String, val desde: String)
 @Entity(tableName = "sync_ajustes")
 data class SyncAjustesEntity(@PrimaryKey val perfilId: String, val datosJson: String, val updatedAt: String)
 
-/** El último día guardado de un producto o una serie, con la misma clave que `sync_historico`. */
 data class LastDate(val clave: String, val fecha: String)
+
+/** La última vez que se intentó completar el historial y lo que quedó sin conseguir, ver `HistoryPlan.kt`. */
+@Entity(tableName = "sync_intento")
+data class SyncIntentoEntity(@PrimaryKey val perfilId: String, val marca: String)

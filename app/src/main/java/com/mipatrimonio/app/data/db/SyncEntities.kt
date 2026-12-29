@@ -26,6 +26,7 @@ data class SyncMovimientoEntity(
     val retencionMinor: Long? = null,
     /** Hora en que la nube recibió la operación por primera vez; nula si aún no ha salido del móvil. */
     val creadoAt: String? = null,
+    val total: String? = null,
 )
 
 @Entity(tableName = "sync_resumen")
@@ -45,7 +46,6 @@ data class MovementBase(
     val movimientos: List<SyncMovimientoEntity>,
 )
 
-/** Los importes solo se guardan para valoraciones locales. */
 @Entity(tableName = "sync_valoracion")
 data class SyncValoracionEntity(
     @PrimaryKey val id: String, val perfilId: String, val productoId: String, val fecha: String,

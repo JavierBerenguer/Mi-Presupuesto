@@ -23,8 +23,16 @@ internal fun unpack(value: Any?): Any? = when (value) {
     else -> value
 }
 
-private fun settings(json: String?): Ajustes {
-    val data = json?.let(::JSONObject) ?: JSONObject()
+private fun JSONObject.transfers(): List<Envio> {
+    val rows = optJSONArray("traspasosCartera") ?: return emptyList()
+    return List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        Envio(row.getString("producto"), dia(row.getString("fecha")), row.getString("desde"),
+            row.getString("hasta"), row.getDouble("unidades"))
+    }
+}
+
+private fun settings(data: JSONObject): Ajustes {
     fun value(key: String, start: Any? = null) = if (data.has(key)) unpack(data.get(key)) else start
     return Ajustes(value("hitos", DEFAULT_MILESTONES), value("colchon"), value("objetivoReparto"),
         value("comparador", listOf(mapOf("id" to "real", "nombre" to "Mi cartera real", "real" to true))))
@@ -81,30 +89,34 @@ internal fun engineAccounts(
     return EngineAccounts(products, points)
 }
 
-internal data class LocalEngineInput(
+internal data class EngineInput(
     val market: PortfolioMarket,
     val rows: List<SyncMovimientoEntity>,
     val valuations: List<SyncValoracionEntity>,
     val series: List<SyncSerieEntity>,
     val adjustments: String?,
+    val perfilId: String = LOCAL_PROFILE,
 ) {
-    private val catalog = market.products.filter { it.deletedAt == null && it.perfilId == LOCAL_PROFILE }.associateBy { it.id }
+    private val catalog = market.products.filter { it.deletedAt == null && it.perfilId == perfilId }.associateBy { it.id }
     private val prices = market.prices.filter { it.productoId in catalog }
+    val missingValuations get() = valuations.any { it.productoId in catalog && it.valorMinor == null }
 
     fun input(today: LocalDate, accounts: EngineAccounts, missingClose: (LocalDate, String) -> Unit): MotorEntrada {
         val closes = market.closesByProduct()
-        val movements = rows.sortedWith(compareBy({ it.fecha }, { it.id })).mapNotNull { row ->
-            if (row.deletedAt != null || row.perfilId != LOCAL_PROFILE) return@mapNotNull null
+        val order = compareBy<SyncMovimientoEntity> { it.fecha }
+        val byDate = if (perfilId == LOCAL_PROFILE) order else order.thenBy(nullsLast<String>()) { it.creadoAt }
+        val movements = rows.sortedWith(byDate.thenBy { it.id }).mapNotNull { row ->
+            if (row.deletedAt != null || row.perfilId != perfilId) return@mapNotNull null
             val item = catalog[row.productoId] ?: return@mapNotNull null
             val original = row.operation()
             val op = original.completeUnits(item.market, closes[item.id].orEmpty()) ?: original.also {
                 missingClose(it.fecha, item.corto.orEmpty().ifBlank { item.nombre })
             }
             Movimiento(item.id, dia(op.fecha.toString()), op.tipo, op.unidades.toDouble(), op.importe.toDouble(),
-                op.comision.toDouble(), row.cuentaId.orEmpty(), op.id, op.destino.orEmpty(), op.unidadesDestino.toDouble(), op.total)
+                op.comision.toDouble(), row.cuentaId.orEmpty(), op.id, op.destino.orEmpty(), op.unidadesDestino.toDouble(), row.total.toBoolean())
         }
         val points = valuations.mapNotNull { row ->
-            if (row.perfilId != LOCAL_PROFILE || row.productoId !in catalog) return@mapNotNull null
+            if (row.perfilId != perfilId || row.productoId !in catalog) return@mapNotNull null
             val value = row.valorMinor ?: return@mapNotNull null
             Valoracion(row.productoId, dia(row.fecha), value.euros().toDouble(), row.aportadoMinor?.euros()?.toDouble())
         }
@@ -118,8 +130,9 @@ internal data class LocalEngineInput(
         // Una divisa sin ningún cambio va vacía, para que el motor avise de lo que falta.
         val rates = catalog.values.associate { it.moneda.uppercase() to emptyMap<Int, Double>() } +
             values.filterKeys { it.endsWith("EUR=X") }.mapKeys { it.key.removeSuffix("EUR=X") }
+        val data = adjustments?.let(::JSONObject) ?: JSONObject()
         return MotorEntrada(dia(today.toString()), catalog.values.map { it.product() } + accounts.products,
-            movements, points + accounts.points, ajustes = settings(adjustments), precios = quotes,
+            movements, points + accounts.points, traspasosCartera = data.transfers(), ajustes = settings(data), precios = quotes,
             cambios = rates, referencias = values.filterKeys { !it.endsWith("EUR=X") })
     }
 
@@ -148,10 +161,11 @@ internal data class LocalEngineInput(
         }
         val dates = prices.associate { it.productoId to LocalDate.parse(it.fecha) }
         return PortfolioSummaryResult.Success(parsed.copy(
+            source = PortfolioSource.OWN,
             products = parsed.products + pending, warnings = (warnings + parsed.warnings).toList(),
             localPricesAt = last, localMarketDates = dates,
             portfolios = parsed.portfolios.map { part ->
-                part.copy(summary = part.summary.copy(localPricesAt = last, localMarketDates = dates))
+                part.copy(summary = part.summary.copy(source = PortfolioSource.OWN, localPricesAt = last, localMarketDates = dates))
             },
         ))
     }

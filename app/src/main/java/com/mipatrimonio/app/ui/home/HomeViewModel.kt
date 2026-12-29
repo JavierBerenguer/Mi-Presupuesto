@@ -132,10 +132,12 @@ class HomeViewModel(
 
     fun refresh() {
         val repository = sync ?: return
+        val priceRepository = prices ?: return
+        if (refreshing.value) return
+        refreshing.value = true
         viewModelScope.launch {
-            refreshing.value = true
             runCatching {
-                if (settings.settings.first().localOnly) prices?.refresh() else repository.synchronize()
+                repository.refreshPortfolio(priceRepository)
             }
             refreshing.value = false
         }

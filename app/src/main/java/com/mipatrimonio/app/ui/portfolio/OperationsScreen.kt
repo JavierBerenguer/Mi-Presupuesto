@@ -77,7 +77,7 @@ internal fun OperationsContent(
 ) {
     if (state == null || operations == null) { LoadingBox(); return }
     var showContributions by rememberSaveable { mutableStateOf(false) }
-    val amounts = WealthAmounts(state.hidden, stringResource(R.string.common_hidden_amount), state.localOnly)
+    val amounts = WealthAmounts(state, stringResource(R.string.common_hidden_amount))
     val summary = state.summary
     val register = rememberRegister(operations)
     val contributions = rememberContributions(summary?.detail?.contributions, summary?.detail?.date?.let { YearMonth.from(it) })
@@ -87,10 +87,9 @@ internal fun OperationsContent(
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Con cuenta, las aportaciones son cifras del ordenador; el registro está al día en el móvil.
-            item { DesktopDataHeader(R.string.ops_title, summary?.generated?.takeIf { !state.localOnly && showContributions }) }
+            item { DesktopDataHeader(R.string.ops_title, summary.takeIf { showContributions }) }
             if (state.failed) item {
-                WealthNote(stringResource(if (state.localOnly) R.string.local_prices_failed else R.string.wealth_sync_failed))
+                WealthNote(stringResource(state.failureText))
             }
             if (!state.localOnly && summary == null && operations.isEmpty()) {
                 item { DesktopDataUnavailable(onConnect) }

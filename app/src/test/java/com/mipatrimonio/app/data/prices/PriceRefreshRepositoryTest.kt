@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
@@ -22,6 +23,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.EmptyCoroutineContext
@@ -63,11 +65,11 @@ class PriceRefreshRepositoryTest {
 
     private fun repository(
         authProvider: suspend () -> SyncAuthClient?, market: MarketHttp, now: () -> Instant,
-        database: AppDatabase = db,
+        database: AppDatabase = db, profile: String? = null,
     ): PriceRefreshRepository {   // como en la app, con los ajustes de fábrica
         val reserves = ReservePrices(market, MemoryTextStore())
         val providers = PriceProviderRepository(authProvider, MemoryTextStore(), reserves, market, localOnly = { false }, now = now)
-        return PriceRefreshRepository(authProvider, database, providers, reserves, market, now, EmptyCoroutineContext)
+        return PriceRefreshRepository(authProvider, database, providers, reserves, market, now, EmptyCoroutineContext) { profile }
     }
 
     private suspend fun localRepository(
@@ -113,8 +115,8 @@ class PriceRefreshRepositoryTest {
         assertFalse(before == dao.observeFirstOperations(com.mipatrimonio.app.data.sync.LOCAL_PROFILE).first())
         repository.completeHistory()
         assertEquals(5, requests.size)
-        assertEquals(5, dao.historico().count { it.clave != "intento" })
-        assertTrue(dao.historico().filter { it.clave != "intento" }.all { it.desde == "2020-01-01" })
+        assertEquals(5, dao.historico().size)
+        assertTrue(dao.historico().all { it.desde == "2020-01-01" })
         assertEquals(4, dao.observeSeries().first().size)
         repository.completeHistory()
         assertEquals(5, requests.size)
@@ -122,6 +124,106 @@ class PriceRefreshRepositoryTest {
             com.mipatrimonio.app.data.sync.LocalProduct(it.nombre, it.tipo, fuente = "yahoo", codigo = "X")
         })
         assertFalse(dao.historico().any { it.clave == "p:a" })
+    }
+
+    @Test fun `con cuenta guarda todo el historial y sube solo los ultimos catorce dias`() = runTest {
+        val dao = db.syncDao()
+        val today = LocalDate.parse("2026-12-22")
+        val product = SyncProductoEntity("A", "cloud", "A", null, "etf", "EUR", null, null,
+            fixedNow.toString(), fuente = "yahoo", codigo = "A")
+        dao.upsertProducto(product)
+        dao.upsertMovimiento(SyncMovimientoEntity("m", "cloud", "A", LocalDate.parse("2020-01-16").toEpochDay(),
+            "compra", "1", 500L, null, null, "manual", null, null, fixedNow.toString()))
+        val posts = mutableListOf<SyncHttpRequest>()
+        val auth = client { request ->
+            when {
+                request.method == "POST" -> { posts += request; SyncHttpResponse(201, "") }
+                request.pathAndQuery.startsWith("/rest/v1/productos?") -> SyncHttpResponse(200, products(listOf("A")))
+                else -> SyncHttpResponse(200, "[]")
+            }
+        }
+        val requests = mutableListOf<String>()
+        val repo = repository({ auth }, MarketHttp {
+            requests += it
+            yahooBody(listOf("2020-01-16", "2026-12-18"), listOf("5", "6"))
+        }, { fixedNow }, profile = "cloud")
+        assertFalse(db.historyReady("cloud", today))
+        repeat(2) { repo.completeHistory() }
+        assertTrue(db.historyReady("cloud", today))
+        assertEquals(5, requests.size)
+        assertEquals(5, dao.historico().size)
+        assertTrue(dao.historico().all { it.desde == "2020-01-01" })
+        assertEquals(2, dao.observeCierres().first().size)
+        assertEquals(8, dao.observeSeries().first().size)
+        val uploaded = JSONArray(requireNotNull(posts.single().body))
+        assertEquals(1, uploaded.length())
+        assertEquals("2026-12-18", uploaded.getJSONObject(0).getString("fecha"))
+        requests.clear()
+        repo.refresh()
+        assertEquals(5, requests.size)
+        assertTrue(requests.all { "period1=${fixedNow.epochSecond - 30L * 86400}" in it })
+    }
+
+    @Test fun `el proveedor apagado no cuenta como intento y la marca caduca por perfil`() = runTest {
+        val dao = db.syncDao()
+        val today = LocalDate.parse("2026-12-22")
+        dao.upsertProducto(SyncProductoEntity("A", "cloud", "A", null, "etf", "EUR", null, null,
+            fixedNow.toString(), fuente = "yahoo", codigo = "A"))
+        var active = false
+        val auth = client { request ->
+            when {
+                request.pathAndQuery.startsWith("/rest/v1/productos?") -> SyncHttpResponse(200, products(listOf("A")))
+                request.pathAndQuery.contains("proveedores_datos") ->
+                    SyncHttpResponse(200, """[{"proveedor":"yahoo","activo":$active}]""")
+                else -> SyncHttpResponse(200, "[]")
+            }
+        }
+        var requests = 0
+        val repo = repository({ auth }, MarketHttp { requests++; throw MarketHttpException(404) },
+            { fixedNow }, profile = "cloud")
+        repo.completeHistory()
+        assertEquals(0, requests)
+        assertFalse(db.historyReady("cloud", today))
+        active = true
+        repeat(2) { repo.completeHistory() }
+        assertEquals(1, requests)
+        assertFalse(db.historyReady("cloud", today))   // intentado, pero sin un solo precio
+        assertTrue(dao.historico().isEmpty())
+        assertTrue(dao.intento(LOCAL_PROFILE) == null)
+    }
+
+    @Test fun `si un proveedor rechaza las consultas basta con el historial de los demas`() = runTest {
+        val dao = db.syncDao()
+        val today = LocalDate.parse("2026-12-22")
+        dao.upsertProducto(SyncProductoEntity("A", "cloud", "A", null, "fondo", "EUR", null, null,
+            fixedNow.toString(), fuente = "morningstar", codigo = "0PA"))
+        suspend fun operation(id: String, date: String) = dao.upsertMovimiento(SyncMovimientoEntity(id, "cloud", "A",
+            LocalDate.parse(date).toEpochDay(), "compra", "1", 500L, null, null, "manual", null, null, fixedNow.toString()))
+        operation("m", "2024-01-18")
+        val auth = client { request ->
+            if (request.pathAndQuery.startsWith("/rest/v1/productos?")) SyncHttpResponse(200,
+                products(listOf("A")).replace("\"yahoo\"", "\"morningstar\"").replace("\"codigo\":\"A\"", "\"codigo\":\"0PA\""))
+            else SyncHttpResponse(200, "[]")
+        }
+        var rejected = 0
+        var online = false
+        val repo = repository({ auth }, MarketHttp { url ->
+            if (!online) throw IOException()
+            if ("morningstar" in url) { rejected++; throw MarketHttpException(401) }
+            yahooBody(listOf("2024-01-16", "2026-12-18"), listOf("5", "6"))
+        }, { fixedNow }, profile = "cloud")
+        repo.completeHistory()
+        assertFalse(db.historyReady("cloud", today))
+        online = true
+        repeat(2) { repo.completeHistory() }
+        assertEquals(1, rejected)
+        assertTrue(db.historyReady("cloud", today))
+        assertTrue(db.historyReady("cloud", today.plusDays(20)))   // no vuelve atrás mientras se reintenta cada día
+        assertFalse(dao.historico().any { it.clave == "p:A" })
+        operation("n", "2020-01-16")
+        assertFalse(db.historyReady("cloud", today))
+        repo.completeHistory()
+        assertFalse(db.historyReady("cloud", today))   // la reserva no llega hasta esa compra
     }
 
     @Test fun `tras meses sin actualizar pide desde lo ultimo guardado`() = runTest {

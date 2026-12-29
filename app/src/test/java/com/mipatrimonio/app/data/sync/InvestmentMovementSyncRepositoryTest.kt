@@ -165,6 +165,7 @@ class InvestmentMovementSyncRepositoryTest {
             .put("cuenta_id", SyncRepository.accountIdToRemoteId("external"))
             .put("origen", "escritorio")
             .put("nota", JSONObject.NULL)
+            .put("total", true)
             .put("extra", JSONObject().put("neverlessId", "nl-42"))
             .put("deleted_at", JSONObject.NULL)
             .put("updated_at", "2026-01-01T00:00:00Z")
@@ -178,6 +179,7 @@ class InvestmentMovementSyncRepositoryTest {
                 request.method == "GET" -> SyncHttpResponse(200, "[]")
                 request.method == "POST" && request.pathAndQuery.startsWith("/rest/v1/movimientos?") -> {
                     val patch = JSONObject(request.body!!)
+                    assertFalse(patch.has("total"))
                     patch.keys().forEachRemaining { key -> remote.put(key, patch.get(key)) }
                     SyncHttpResponse(201, "")
                 }
@@ -196,6 +198,7 @@ class InvestmentMovementSyncRepositoryTest {
         connected.editarMovimientoInversion("remote", date, 250, BigDecimal("2"), null, "external", "editado")
         while (db.syncDao().observeOutbox().first().isNotEmpty()) connected.processNextOutbox()
 
+        assertEquals("true", db.syncDao().movimiento("remote")?.total)
         assertEquals("nl-42", remote.getJSONObject("extra").getString("neverlessId"))
         assertEquals(2.5, remote.getDouble("importe"), 0.0)
     }
