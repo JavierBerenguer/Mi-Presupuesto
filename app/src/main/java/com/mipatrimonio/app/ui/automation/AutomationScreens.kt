@@ -96,7 +96,7 @@ import com.mipatrimonio.app.ui.movements.CategoryPickerScreen
 import java.time.Instant
 import java.time.ZoneId
 
-private enum class AutomationTab { PENDING, NEW_MERCHANTS, STRUCTURES }
+private enum class AutomationTab { PENDING, NEW_MERCHANTS, STRUCTURES, ARCHIVED }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -134,6 +134,7 @@ fun AutomationScreen(
     }
     val startingTab = if (initialTab == MainActivity.TAB_NEW_MERCHANTS) AutomationTab.NEW_MERCHANTS else AutomationTab.PENDING
     var tab by rememberSaveable(initialTab) { mutableStateOf(startingTab) }
+    var archiveId by rememberSaveable { mutableStateOf<String?>(null) }
     var discardId by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -170,6 +171,11 @@ fun AutomationScreen(
                 onClick = { tab = AutomationTab.STRUCTURES },
                 label = { Text(stringResource(R.string.auto_structures_tab)) },
             )
+            FilterChip(
+                selected = tab == AutomationTab.ARCHIVED,
+                onClick = { tab = AutomationTab.ARCHIVED },
+                label = { Text(stringResource(R.string.auto_archived_tab, state.archived.size)) },
+            )
         }
         when (tab) {
             AutomationTab.PENDING -> PendingContent(
@@ -177,6 +183,7 @@ fun AutomationScreen(
                 onTeach = onTeach,
                 onConfigureRule = onConfigureRule,
                 onOpenNotificationSettings = onOpenNotificationSettings,
+                onArchive = { archiveId = it },
                 onDiscard = { discardId = it },
             )
             AutomationTab.NEW_MERCHANTS -> NewMerchantsContent(
@@ -184,8 +191,18 @@ fun AutomationScreen(
                 onConfigureRule = onConfigureRule,
                 onAlwaysUseStructureDefaults = viewModel::alwaysUseStructureDefaults,
             )
+            AutomationTab.ARCHIVED -> ArchivedContent(state, viewModel::restore)
             AutomationTab.STRUCTURES -> StructuresScreen(onOpenStructure = onOpenStructure)
         }
+    }
+    archiveId?.let { id ->
+        ConfirmDialog(
+            title = stringResource(R.string.auto_archive),
+            text = stringResource(R.string.auto_archive_message),
+            confirmLabel = stringResource(R.string.auto_archive),
+            onConfirm = { viewModel.archive(id); archiveId = null },
+            onDismiss = { archiveId = null },
+        )
     }
     discardId?.let { id ->
         ConfirmDialog(
@@ -252,12 +269,39 @@ private fun NewMerchantCard(
 }
 
 @Composable
+private fun ArchivedContent(state: PendingAutomationUiState, restore: (String) -> Unit) {
+    if (state.isLoading) { LoadingBox(); return }
+    if (state.archived.isEmpty()) {
+        EmptyState(Icons.Filled.Notifications, stringResource(R.string.auto_no_archived))
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        state.errorMessage?.let { item { ErrorText(it) } }
+        items(state.archived, key = NotificationRecord::id) { record ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(record.packageName, fontWeight = FontWeight.Bold)
+                    Text(formatDate(Instant.ofEpochMilli(record.postedAt).atZone(ZoneId.systemDefault()).toLocalDate()))
+                    Text(record.text)
+                    TextButton(onClick = { restore(record.id) }) { Text(stringResource(R.string.auto_restore)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PendingContent(
     state: PendingAutomationUiState,
     onTeach: (String) -> Unit,
     onConfigureRule: (String) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onDiscard: (String) -> Unit,
+    onArchive: (String) -> Unit,
 ) {
     if (state.isLoading) { LoadingBox(); return }
     if (state.records.isEmpty()) { EmptyState(Icons.Filled.Notifications, stringResource(R.string.auto_no_pending)); return }
@@ -268,12 +312,13 @@ private fun PendingContent(
     ) {
         items(state.records, key = NotificationRecord::id) { record ->
             PendingCard(record, record.structureId?.let { state.structures[it] }, onTeach, onConfigureRule,
-                onOpenNotificationSettings, onDiscard, state.transferProblems[record.id])
+                onOpenNotificationSettings, onDiscard, onArchive, state.transferProblems[record.id])
         }
         state.errorMessage?.let { item { ErrorText(it) } }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PendingCard(
     record: NotificationRecord,
@@ -282,6 +327,7 @@ private fun PendingCard(
     onConfigureRule: (String) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onDiscard: (String) -> Unit,
+    onArchive: (String) -> Unit,
     transferProblem: TransferAccountProblem?,
 ) {
     Card(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
@@ -301,8 +347,11 @@ private fun PendingCard(
                     LocalOnly.current -> R.string.auto_purchase_choose_product
                     else -> R.string.auto_sync_needed
                 }))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onOpenNotificationSettings) { Text(stringResource(R.string.aj_bank_notifications)) }
+                    if (record.structureId == null) {
+                        TextButton(onClick = { onArchive(record.id) }) { Text(stringResource(R.string.auto_archive)) }
+                    }
                     TextButton(onClick = { onDiscard(record.id) }) { Text(stringResource(R.string.notif_discard)) }
                 }
             } else {
@@ -311,12 +360,15 @@ private fun PendingCard(
                         matchedAmount(record, structure)?.hasExplicitPlus == true
                     Text(stringResource(if (positive) R.string.auto_purchase_positive else R.string.auto_purchase_choose_product))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         if (record.status == NotificationRecordStatus.PENDIENTE_REGLA) onConfigureRule(record.id)
                         else onTeach(record.id)
                     }) {
                         Text(stringResource(if (record.status == NotificationRecordStatus.PENDIENTE_REGLA) R.string.auto_choose_product else R.string.auto_teach))
+                    }
+                    if (record.structureId == null) {
+                        TextButton(onClick = { onArchive(record.id) }) { Text(stringResource(R.string.auto_archive)) }
                     }
                     TextButton(onClick = { onDiscard(record.id) }) { Text(stringResource(R.string.notif_discard)) }
                 }
@@ -349,7 +401,7 @@ fun TeachStructureScreen(
         contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item { WordSelector(state, viewModel) }
+        item { WordSelector(state, viewModel::selectMode, viewModel::selectWord, viewModel::clearSelection) }
         item {
             OutlinedTextField(
                 value = state.editor.name,
@@ -456,12 +508,17 @@ fun TeachStructureScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WordSelector(state: TeachStructureUiState, viewModel: TeachStructureViewModel) {
+internal fun WordSelector(
+    state: TeachStructureUiState,
+    selectMode: (SelectionMode) -> Unit,
+    selectWord: (Int) -> Unit,
+    clearSelection: (SelectionMode) -> Unit,
+) {
     SectionCard(title = stringResource(R.string.auto_mark_text)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(state.editor.mode == SelectionMode.KEY, { viewModel.selectMode(SelectionMode.KEY) },
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(state.editor.mode == SelectionMode.KEY, { selectMode(SelectionMode.KEY) },
                 label = { Text(stringResource(R.string.auto_mark_key)) })
-            FilterChip(state.editor.mode == SelectionMode.VARIABLE, { viewModel.selectMode(SelectionMode.VARIABLE) },
+            FilterChip(state.editor.mode == SelectionMode.VARIABLE, { selectMode(SelectionMode.VARIABLE) },
                 label = { Text(stringResource(R.string.auto_mark_variable)) })
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -482,14 +539,14 @@ private fun WordSelector(state: TeachStructureUiState, viewModel: TeachStructure
                         when { isAmount -> MaterialTheme.colorScheme.tertiaryContainer; isKey -> MaterialTheme.colorScheme.primaryContainer
                             isVariable -> MaterialTheme.colorScheme.secondaryContainer; else -> Color.Transparent }, shape,
                     ).then(if (isOtherAmount) Modifier.border(1.dp, MaterialTheme.colorScheme.tertiary, shape) else Modifier)
-                        .clickable(enabled = !isAmount) { viewModel.selectWord(token.index) }.padding(horizontal = 10.dp, vertical = 9.dp)
+                        .clickable(enabled = !isAmount) { selectWord(token.index) }.padding(horizontal = 10.dp, vertical = 9.dp)
                         .semantics { contentDescription = description },
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { viewModel.clearSelection(SelectionMode.KEY) }) { Text(stringResource(R.string.auto_redo_key)) }
-            TextButton(onClick = { viewModel.clearSelection(SelectionMode.VARIABLE) }) { Text(stringResource(R.string.auto_redo_variable)) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { clearSelection(SelectionMode.KEY) }) { Text(stringResource(R.string.auto_redo_key)) }
+            TextButton(onClick = { clearSelection(SelectionMode.VARIABLE) }) { Text(stringResource(R.string.auto_redo_variable)) }
         }
         Text(stringResource(R.string.auto_selection_help), style = MaterialTheme.typography.bodySmall)
         if (state.multiAccount) Text(stringResource(R.string.auto_multi_help), style = MaterialTheme.typography.bodySmall)

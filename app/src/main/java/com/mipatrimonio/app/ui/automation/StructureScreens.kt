@@ -166,7 +166,7 @@ fun StructureDetailScreen(
                 FilterChip(selectedTab == 1, { selectedTab = 1 }, { Text(stringResource(R.string.auto_rules_tab, managed.rules.size)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
             }
             if (selectedTab == 0) StructureConfiguration(
-                managed, state.categories, state.products, viewModel::saveStructure, { deleteStructure = true },
+                managed, viewModel, state.categories, state.products, viewModel::saveStructure, { deleteStructure = true },
                 state.groups.asSequence().flatMap { it.structures }.toList(),
             ) else StructureRules(
                 managed, state.categories, state.products, state.accounts,
@@ -184,7 +184,7 @@ fun StructureDetailScreen(
 
 @Composable
 private fun StructureConfiguration(
-    managed: ManagedStructure, categories: List<Category>, products: List<SyncProductoEntity>,
+    managed: ManagedStructure, viewModel: StructuresViewModel, categories: List<Category>, products: List<SyncProductoEntity>,
     onSave: (NotificationStructure) -> Unit, onDelete: () -> Unit, allStructures: List<ManagedStructure>,
 ) {
     val structure = managed.structure
@@ -201,6 +201,7 @@ private fun StructureConfiguration(
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { RemarkButton(managed, null, viewModel) }
         item { OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.auto_operation_type)) }, modifier = Modifier.fillMaxWidth()) }
         item { TargetField(target, {
             if (target != it) direction = direction.forTarget(it)
@@ -257,13 +258,13 @@ private fun StructureRules(
             }
         }
     }
-    editing?.let { rule ->
+    managed.rules.find { it.id == editing?.id }?.let { rule ->
         Dialog(onDismissRequest = { editing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize()) {
                 Column {
                     com.mipatrimonio.app.ui.components.SecondaryTopBar(stringResource(R.string.auto_edit_rule), { editing = null })
                     RuleEditor(
-                        rule, managed.structure.target, managed.structure.reinvestsDividend, categories, products, frequent,
+                        managed, viewModel, rule, managed.structure.target, managed.structure.reinvestsDividend, categories, products, frequent,
                         accounts,
                         onSave = { viewModel.saveRule(it); editing = null },
                         onEnabled = viewModel::setRuleEnabled,
@@ -313,6 +314,7 @@ private fun CompactRuleRow(
 
 @Composable
 private fun RuleEditor(
+    managed: ManagedStructure, viewModel: StructuresViewModel,
     rule: NotificationRule, target: NotificationTarget, reinvestsDividend: Boolean, categories: List<Category>,
     products: List<SyncProductoEntity>, frequent: List<SyncProductoEntity>, accounts: List<Account>,
     onSave: (NotificationRule) -> Unit, onEnabled: (String, Boolean) -> Unit, onDelete: (NotificationRule) -> Unit,
@@ -326,6 +328,7 @@ private fun RuleEditor(
         item {
             OutlinedTextField(variable, { variable = it }, label = { Text(stringResource(R.string.auto_variable_text)) }, modifier = Modifier.fillMaxWidth())
         }
+        item { RemarkButton(managed, rule, viewModel) }
         if (target == NotificationTarget.TRANSFERENCIA) item {
             TransferAccountField(accounts, values.transferAccountId) { values = values.copy(transferAccountId = it) }
         }

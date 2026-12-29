@@ -153,4 +153,18 @@
     <string name="auto_product_type_p2p">P2P</string>
     <string name="auto_product_type_private_equity">Private equity</string>
     <string name="auto_product_type_other">Otros</string>
+    <string name="auto_archived_tab">Archivadas (%1$d)</string>
+    <string name="auto_archive">Archivar</string>
+    <string name="auto_archive_message">Las notificaciones iguales, aunque cambien los importes o las fechas, dejarán de aparecer en Pendientes. Puedes recuperarla en Archivadas.</string>
+    <string name="auto_no_archived">No hay notificaciones archivadas</string>
+    <string name="auto_restore">Devolver a pendientes</string>
+    <string name="auto_remark">Volver a marcar textos</string>
+    <string name="auto_no_example">No queda ninguna notificación que coincida con esta plantilla.</string>
+    <string name="auto_shared_pattern">El cambio afecta a todas las reglas de esta estructura.</string>
+    <string name="auto_recognized">Se reconocen %1$d de %2$d notificaciones.</string>
+    <string name="auto_rename">%1$s → %2$s</string>
+    <string name="auto_example_error">La plantilla no reconoce el ejemplo. Revisa las marcas y el importe.</string>
+    <string name="auto_collision">Dos reglas tendrían el mismo nombre. Revisa el texto variable.</string>
+    <string name="auto_split">Una regla tendría dos nombres distintos. Revisa el texto variable.</string>
+    <string name="auto_revision_failed">No se pudo guardar la plantilla. Vuelve a abrir el ejemplo e inténtalo de nuevo.</string>
 </resources>

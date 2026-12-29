@@ -60,8 +60,30 @@ object NotificationTemplateBuilder {
     private data class Selection(val range: IntRange, val segment: TemplateSegment)
 }
 
+data class TemplateMarks(val key: IntRange, val variable: IntRange, val amount: IntRange)
+
 object NotificationTemplateMatcher {
-    fun match(template: NotificationTemplate, text: String): TemplateMatch? {
+    fun match(template: NotificationTemplate, text: String): TemplateMatch? = capture(template, text)?.first
+
+    fun marks(template: NotificationTemplate, text: String): TemplateMarks? {
+        val (match, ranges) = capture(template, text) ?: return null
+        val literals = template.segments.indices.filter {
+            val literal = template.segments[it] as? TemplateSegment.Literal
+            literal != null && literal.text.isNotBlank()
+        }
+        val key = when {
+            0 in literals -> 0
+            template.segments.lastIndex in literals -> template.segments.lastIndex
+            else -> literals.maxByOrNull { (template.segments[it] as TemplateSegment.Literal).text.length }
+                ?: return null
+        }
+        val variable = ranges[template.segments.indexOf(TemplateSegment.Variable)]
+        val start = text.indexOf(match.variableText, variable.first)
+        return TemplateMarks(ranges[key], start until start + match.variableText.length,
+            ranges[template.segments.indexOf(TemplateSegment.Amount)])
+    }
+
+    private fun capture(template: NotificationTemplate, text: String): Pair<TemplateMatch, List<IntRange>>? {
         if (!template.isValid) return null
         val normalized = indexedNormalize(text)
         val amounts = NotificationAmountRecognizer.findAll(text)
@@ -73,21 +95,31 @@ object NotificationTemplateMatcher {
             val otherPattern = if (others.isEmpty()) "(?!)" else others.joinToString("|", prefix = "(?:", postfix = ")")
             val pattern = buildString {
                 append(".*?")
-                template.segments.forEachIndexed { index, segment -> when (segment) {
-                    is TemplateSegment.Literal -> append(literalPattern(normalizeNotificationText(segment.text)))
-                    TemplateSegment.Amount -> append(Regex.escape(normalizedAmount(amount)))
-                    TemplateSegment.Variable -> append(if (index == template.segments.lastIndex) "(.*)" else "(.*?)")
-                    TemplateSegment.OtherAmount -> append(otherPattern)
-                } }
+                template.segments.forEachIndexed { index, segment ->
+                    append('(')
+                    when (segment) {
+                        is TemplateSegment.Literal -> append(literalPattern(normalizeNotificationText(segment.text)))
+                        TemplateSegment.Amount -> append(Regex.escape(normalizedAmount(amount)))
+                        TemplateSegment.Variable -> append(if (index == template.segments.lastIndex) ".*" else ".*?")
+                        TemplateSegment.OtherAmount -> append(otherPattern)
+                    }
+                    append(')')
+                }
                 append(".*")
             }
             val match = Regex(pattern, setOf(RegexOption.DOT_MATCHES_ALL)).matchEntire(normalized.text) ?: return@firstNotNullOfOrNull null
-            val group = match.groups[1] ?: return@firstNotNullOfOrNull null
+            val ranges = template.segments.indices.map { index ->
+                val range = requireNotNull(match.groups[index + 1]).range
+                normalized.map.getOrElse(range.first) { text.length } until
+                    normalized.map.getOrElse(range.last + 1) { text.length }
+            }
+            val group = match.groups[template.segments.indexOf(TemplateSegment.Variable) + 1]
+                ?: return@firstNotNullOfOrNull null
             val start = normalized.map.getOrElse(group.range.first) { text.length }
             val end = normalized.map.getOrElse(group.range.last) { text.lastIndex } + 1
             val variable = text.substring(start.coerceAtMost(text.length), end.coerceAtMost(text.length))
                 .trim().trimEnd(',', ';', ':', '-', '!', '?').trim()
-            variable.takeIf { it.isNotEmpty() }?.let { TemplateMatch(it, amount) }
+            variable.takeIf { it.isNotEmpty() }?.let { TemplateMatch(it, amount) to ranges }
         }
     }
 

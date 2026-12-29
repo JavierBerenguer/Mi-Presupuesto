@@ -26,7 +26,7 @@ enum class AutoConfirmMode { OFF, SOLO_SEGURAS, TODAS }
 
 enum class NoInterpretableReason { SIN_TEXTO, CONTENIDO_SENSIBLE, SIN_IMPORTE, DIVISA_NO_RECONOCIDA }
 
-enum class DiagnosticOutcome { APP_NO_AUTORIZADA, NO_INTERPRETABLE, DUPLICADA, PENDIENTE, AUTO_CONFIRMADA }
+enum class DiagnosticOutcome { APP_NO_AUTORIZADA, NO_INTERPRETABLE, DUPLICADA, ARCHIVADA, PENDIENTE, AUTO_CONFIRMADA }
 
 data class ParsedNotification(
     val kind: ProposalKind,

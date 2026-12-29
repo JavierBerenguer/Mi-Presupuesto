@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NotificationTemplateEngineTest {
+    @Test fun marcaLiteralInicialOInteriorMasLargo() {
+        val text = "Pago de 4 € al comercio Sol"
+        val first = NotificationTemplateBuilder.build(text, 0..3, 24..26)
+        assertEquals("Pago de", text.substring(requireNotNull(NotificationTemplateMatcher.marks(first, text)).key).trim())
+        val middle = NotificationTemplateBuilder.build(text, 12..22, 24..26)
+        assertEquals("al comercio", text.substring(requireNotNull(NotificationTemplateMatcher.marks(middle, text)).key).trim())
+    }
+
     @Test fun `clave que contiene importe construye plantilla y reconoce comercios`() {
         val text = "Gastaste 3,75 € en CHANGLONET, S.L."
         val template = NotificationTemplateBuilder.build(
@@ -237,6 +245,42 @@ class NotificationTemplateEngineTest {
 
         assertEquals("MERCADONA", match?.variableText)
         assertEquals(1_240L, match?.amount?.amountMinor)
+    }
+
+    @Test fun esqueletoNormalizaFechasPeroConservaCifrasAisladas() {
+        assertEquals(notificationSkeleton("Tu recibo de 45,30 € se cargará el miércoles 5 de enero."),
+            notificationSkeleton("TU  RECIBO de 52,10 € se cargara el jueves 6 de febrero"))
+        assertEquals(notificationSkeleton("Aviso 30/12/2026"), notificationSkeleton("Aviso 1-1-2027!"))
+        assertNotEquals(notificationSkeleton("123"), notificationSkeleton("456"))
+        assertNotEquals(notificationSkeleton("123."), notificationSkeleton("123"))
+    }
+
+    @Test fun marcaSegundoImporteRepetidoYClaveFinal() {
+        val text = "Ana cobra 2 € y 2 € hoy"
+        val template = NotificationTemplateBuilder.build(text, text.indexOf("hoy")..text.lastIndex,
+            0..2, text.lastIndexOf("2 €")..text.lastIndex)
+        val marks = requireNotNull(NotificationTemplateMatcher.marks(template, text))
+        assertEquals("Ana", text.substring(marks.variable))
+        assertEquals("hoy", text.substring(marks.key).trim())
+        assertEquals(text.lastIndexOf("2 €"), marks.amount.first)
+    }
+
+    @Test fun previsualizaReglaDesactivadaYBloqueaColisionesYDivisiones() {
+        val text = "Pago a Javier Sabater de 5 €"
+        val original = NotificationTemplateBuilder.build(text, 0..5, 7..12)
+        val updated = NotificationTemplateBuilder.build(text, 0..5, 7..20)
+        val rule = NotificationRule("r", "s", "javier", "Javier", enabled = false, createdAt = 1, updatedAt = 1)
+        val record = NotificationRecord("a", "bank", 1, text, 500, "EUR", "s", null, "Javier",
+            NotificationRecordStatus.AUTOMATIZADA, "t", 1)
+        val revision = TemplateRevision(structure("s", 1, original), listOf(rule), listOf(record))
+        assertNull(revision.copy(records = emptyList()).example(null))
+        assertEquals(record, revision.example(rule))
+        assertEquals("Javier Sabater", revision.effect("a", updated).renames["r"])
+        val other = rule.copy(id = "b", variableKey = "javier sabater", variableDisplay = "Javier Sabater")
+        assertEquals(RevisionProblem.COLLISION, revision.copy(rules = listOf(rule, other)).effect("a", updated).problem)
+        val second = record.copy(id = "b", text = text.replace("Sabater", "Soto"))
+        assertEquals(RevisionProblem.SPLIT, revision.copy(records = listOf(record, second)).effect("a", updated).problem)
+        assertEquals(RevisionProblem.EXAMPLE, revision.effect("missing", updated).problem)
     }
 
     private fun assertBuildError(expected: String, text: String, keyRange: IntRange, variableRange: IntRange) {

@@ -35,6 +35,46 @@ class NotificationRepositoryTest {
     }
     @After fun tearDown() = db.close()
 
+    @Test fun remarcarConservaTransferenciaYCuenta() = runTest {
+        authorizeWithAccount()
+        saveAccount("otra", "EUR")
+        val text = "Pago a Javier Sabater de 5 €"
+        val id = (repository.ingest(notification(text)) as NotificationOutcome.Registrada).recordId
+        val structure = repository.createStructureFromRecord(id, "Pago", 0..5, 7..12,
+            NotificationDirection.GASTO, ruleValues = NotificationRuleValues(transferAccountId = "otra"),
+            target = NotificationTarget.TRANSFERENCIA)
+        val rules = repository.rules(structure.id).first()
+        val records = repository.structureRecords(structure.id).first()
+        val transferId = requireNotNull(records.single().transferId)
+        val before = db.transferDao().getById(transferId)
+        repository.saveTemplate(TemplateRevision(structure, rules, records), id,
+            NotificationTemplateBuilder.build(text, 0..5, 7..20))
+        assertEquals(before, db.transferDao().getById(transferId))
+        assertEquals(transferId, db.notificationDao().getRecord(id)?.transferId)
+        assertEquals("otra", repository.rules(structure.id).first().single().transferAccountId)
+    }
+
+    @Test fun ampliarVariablePreservaReglaYApunte() = runTest {
+        authorizeWithAccount()
+        db.categoryDao().upsert(CategoryEntity("general", "General", "GASTO", null, 0, false, 0))
+        val text = "Pago a Javier Sabater de 5 €"
+        val id = (repository.ingest(notification(text)) as NotificationOutcome.Registrada).recordId
+        val structure = repository.createStructureFromRecord(id, "Pago", 0..5, 7..12,
+            NotificationDirection.GASTO, ruleValues = NotificationRuleValues("Título", "Detalle", "general"))
+        val rules = repository.rules(structure.id).first()
+        val records = repository.structureRecords(structure.id).first()
+        val transactionId = requireNotNull(records.single().transactionId)
+        val before = db.transactionDao().getById(transactionId)
+        val revision = TemplateRevision(structure, rules, records)
+        repository.saveTemplate(revision, id, NotificationTemplateBuilder.build(text, 0..5, 7..20))
+        val after = repository.rules(structure.id).first().single()
+        assertEquals(rules.single().copy(variableDisplay = "Javier Sabater", variableKey = "javier sabater",
+            updatedAt = after.updatedAt), after)
+        assertEquals(records.single().copy(variableText = "Javier Sabater"), repository.structureRecords(structure.id).first().single())
+        assertEquals(before, db.transactionDao().getById(transactionId))
+        assertTrue(runCatching { repository.saveTemplate(revision, id, structure.template) }.isFailure)
+    }
+
     @Test fun `no autorizada no guarda y autenticacion solo diagnostico`() = runTest {
         assertEquals(NotificationOutcome.AppNoAutorizada, repository.ingest(notification("Pago 10 EUR")))
         assertTrue(db.notificationDao().getAllRecordsForBackup().isEmpty())
@@ -55,6 +95,73 @@ class NotificationRepositoryTest {
         assertEquals(160L, stored.amountMinor)
         assertTrue(repository.ingest(notification(text, 1_001)) is NotificationOutcome.Duplicada)
         assertEquals(NotificationRecordStatus.DUPLICADA.name, db.notificationDao().getAllRecordsForBackup().last().status)
+    }
+
+    @Test fun `archiva la mas reciente del grupo y actualiza sin avisar ni duplicar`() = runTest {
+        authorizeWithAccount()
+        val dao = db.notificationDao()
+        val january = "Tu recibo de 45,30 € se cargará el 5 de enero"
+        val february = "Tu recibo de 52,10 € se cargará el 5 de febrero"
+        val latest = repository.ingest(notification(february, 2_000)) as NotificationOutcome.Registrada
+        val older = repository.ingest(notification(january)) as NotificationOutcome.Registrada
+        repository.archiveRecord(older.recordId)
+        repository.archiveRecord(latest.recordId)
+        assertEquals(NotificationRecordStatus.DESCARTADA.name, dao.getRecord(older.recordId)?.status)
+        assertEquals(latest.recordId, dao.getArchivedRecords(PACKAGE).single().id)
+        for (time in listOf(3_000L, 3_001L)) {
+            val (result, alert) = repository.ingestWithPendingAlert(notification(january, time))
+            assertEquals(NotificationOutcome.Archivada(latest.recordId), result)
+            assertNull(alert)
+        }
+        assertEquals(2, dao.getAllRecordsForBackup().size)
+        assertEquals(2, repository.diagnostics.first().count { it.outcome == DiagnosticOutcome.ARCHIVADA })
+        assertTrue(repository.undefinedAutomation.first().isEmpty)
+        assertEquals(1, dao.deleteDiscardedRecordsOlderThan(Long.MAX_VALUE))
+        val archived = dao.getArchivedRecords(PACKAGE).single()
+        assertEquals(january, archived.text)
+        assertEquals(4_530L, archived.amountMinor)
+        assertEquals(3_001L, archived.postedAt)
+        val different = repository.ingest(notification("Tu recibo ha sido devuelto")) as NotificationOutcome.Registrada
+        assertEquals(NotificationRecordStatus.PENDIENTE_ESTRUCTURA, different.status)
+    }
+
+    @Test fun `archivar sin cuenta respeta la app y devolver vuelve a resolver la cuenta`() = runTest {
+        repository.setAuthorized(PACKAGE, true, null)
+        repository.setAuthorized("otro.banco", true, null)
+        val payment = notification("Pago 1 EUR en Uno")
+        val first = repository.ingest(payment) as NotificationOutcome.Registrada
+        val other = repository.ingest(payment.copy(packageName = "otro.banco")) as NotificationOutcome.Registrada
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA, first.status)
+        repository.archiveRecord(first.recordId)
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(other.recordId)?.status)
+        assertEquals(NotificationOutcome.Archivada(first.recordId), repository.ingest(payment))
+        repository.restoreArchivedRecord(first.recordId)
+        assertEquals(NotificationRecordStatus.PENDIENTE_CUENTA.name, db.notificationDao().getRecord(first.recordId)?.status)
+        assertTrue(db.notificationDao().getArchivedRecords(PACKAGE).isEmpty())
+    }
+
+    @Test fun `devolver permite enseñar la estructura y automatizar el siguiente pago`() = runTest {
+        authorizeWithAccount()
+        val seed = repository.ingest(notification("Pago 1 EUR en Uno")) as NotificationOutcome.Registrada
+        repository.archiveRecord(seed.recordId)
+        repository.restoreArchivedRecord(seed.recordId)
+        assertEquals(NotificationRecordStatus.PENDIENTE_ESTRUCTURA.name, db.notificationDao().getRecord(seed.recordId)?.status)
+        repository.createStructureFromRecord(seed.recordId, "Pago", 0..3, 14..16, NotificationDirection.GASTO)
+        val next = repository.ingest(notification("Pago 2 EUR en Uno")) as NotificationOutcome.Registrada
+        assertNotNull(db.notificationDao().getRecord(next.recordId)?.transactionId)
+    }
+
+    @Test fun `estructura activa prevalece sobre archivo identico dentro de cinco minutos`() = runTest {
+        authorizeWithAccount()
+        val payment = notification("Pago 1 EUR en Uno")
+        val archived = repository.ingest(payment) as NotificationOutcome.Registrada
+        repository.archiveRecord(archived.recordId)
+        val seed = repository.ingest(notification("Pago 2 EUR en Dos")) as NotificationOutcome.Registrada
+        repository.createStructureFromRecord(seed.recordId, "Pago", 0..3, 14..16, NotificationDirection.GASTO)
+        val next = repository.ingest(payment) as NotificationOutcome.Registrada
+        assertEquals(NotificationRecordStatus.AUTOMATIZADA, next.status)
+        assertNotNull(db.notificationDao().getRecord(next.recordId)?.transactionId)
+        assertEquals(archived.recordId, db.notificationDao().getArchivedRecords(PACKAGE).single().id)
     }
 
     @Test fun `comercio nuevo usa valores generales y regla deshabilitada tambien`() = runTest {

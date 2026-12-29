@@ -22,6 +22,8 @@ import com.mipatrimonio.app.domain.notifications.NotificationTemplate
 import com.mipatrimonio.app.domain.notifications.ProposalKind
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.domain.notifications.TemplateSegment
+import com.mipatrimonio.app.domain.notifications.NotificationTemplateBuilder
+import com.mipatrimonio.app.domain.notifications.NotificationRecord
 import com.mipatrimonio.app.domain.notifications.TransferAccountProblem
 import com.mipatrimonio.app.testutil.awaitValue
 import com.mipatrimonio.app.testutil.SettingsStoreRule
@@ -68,6 +70,19 @@ class AutomationViewModelsTest {
     }
 
     @After fun tearDown() { db.close(); Dispatchers.resetMain() }
+
+    @Test fun conservaPlantillaExactaSinCambiosEnLasMarcas() {
+        val text = "Ana cobra 2 € y 2 € hoy"
+        val template = NotificationTemplateBuilder.build(
+            text, text.indexOf("hoy")..text.lastIndex, 0..2, text.lastIndexOf("2 €")..text.lastIndex)
+        val record = NotificationRecord(
+            "a", "pkg", 1, text, 200, "EUR", "s", null, "Ana", NotificationRecordStatus.AUTOMATIZADA, "t", 1)
+        val initial = initialMarks(template, record)
+        assertEquals(text.lastIndexOf("2 €"), initial.amountRange?.first)
+        assertEquals(template, initial.revisedTemplate(initial, template))
+        val cleared = initial.copy(editor = initial.editor.clearMark(SelectionMode.KEY))
+        assertNull(cleared.revisedTemplate(initial, template))
+    }
 
     @Test fun `pendientes ordena cuenta descarta y actualiza contador`() = runTest {
         authorize()

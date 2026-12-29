@@ -20,6 +20,8 @@ import com.mipatrimonio.app.domain.notifications.NotificationRule
 import com.mipatrimonio.app.domain.notifications.NotificationRuleValues
 import com.mipatrimonio.app.domain.notifications.NotificationStructure
 import com.mipatrimonio.app.domain.notifications.NotificationTarget
+import com.mipatrimonio.app.domain.notifications.NotificationTemplate
+import com.mipatrimonio.app.domain.notifications.TemplateRevision
 import com.mipatrimonio.app.domain.notifications.NotificationTemplateMatcher
 import com.mipatrimonio.app.domain.notifications.acceptsProductType
 import com.mipatrimonio.app.domain.notifications.isInvestment
@@ -74,6 +76,7 @@ data class PendingAutomationUiState(
     val newMerchants: List<MerchantUsingStructureDefaults> = emptyList(),
     val alertsEnabled: Boolean = true,
     val errorMessage: String? = null,
+    val archived: List<NotificationRecord> = emptyList(),
     val transferProblems: Map<String, TransferAccountProblem> = emptyMap(),
 ) {
     val count: Int get() = records.size
@@ -120,13 +123,17 @@ class PendingAutomationViewModel(
             merchants,
             currentSettings.pendingAutomationAlertsEnabled,
             message,
-            problems,
+            transferProblems = problems,
         )
+    }.combine(notifications.records(NotificationRecordStatus.ARCHIVADA)) { state, archived ->
+        state.copy(archived = archived)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PendingAutomationUiState())
 
     /** Al entrar o volver a la pantalla: puede haberse corregido la cuenta que dejaba algo pendiente. */
     fun reprocess() = runOperation { notifications.reprocessPending() }
+    fun archive(id: String) = runOperation { notifications.archiveRecord(id) }
+    fun restore(id: String) = runOperation { notifications.restoreArchivedRecord(id) }
     fun discard(id: String) = runOperation { notifications.discardRecord(id) }
     fun alwaysUseStructureDefaults(recordId: String) = runOperation {
         notifications.createRuleForRecord(recordId, NotificationRuleValues())
@@ -338,25 +345,12 @@ class TeachStructureViewModel(
     fun selectWord(index: Int) {
         val state = uiState.value
         val token = state.tokens.getOrNull(index) ?: return
-        state.amounts.firstOrNull { rangesOverlap(it, token.range) }?.let { amount ->
-            editor.update { it.copy(amountStart = amount.first) }
-            refreshPreview(editor.value)
-            return
-        }
-        editor.update { current ->
-            if (current.mode == SelectionMode.KEY) {
-                if (current.keyFirst == null || current.keyLast != null) current.copy(keyFirst = index, keyLast = null)
-                else current.copy(keyLast = index)
-            } else {
-                if (current.variableFirst == null || current.variableLast != null) current.copy(variableFirst = index, variableLast = null)
-                else current.copy(variableLast = index)
-            }
-        }
+        editor.update { it.selectToken(token, state.amounts) }
         refreshPreview(editor.value)
     }
 
     fun clearSelection(mode: SelectionMode) {
-        editor.update { if (mode == SelectionMode.KEY) it.copy(keyFirst = null, keyLast = null) else it.copy(variableFirst = null, variableLast = null) }
+        editor.update { it.clearMark(mode) }
         preview.value = null
     }
     fun setName(value: String) { editor.update { it.copy(name = value) }; refreshPreview(editor.value) }
@@ -547,6 +541,12 @@ class StructuresViewModel(
         StructuresUiState(false, values.groupBy { it.structure.packageName }.map { StructureGroup(it.key, it.value) },
             categories, message, selectableInvestmentProducts(products, NotificationTarget.DIVIDENDO), accounts)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StructuresUiState())
+
+    fun structureRecords(id: String) = notifications.structureRecords(id)
+
+    suspend fun saveTemplate(
+        revision: TemplateRevision, exampleId: String, template: NotificationTemplate,
+    ) = notifications.saveTemplate(revision, exampleId, template)
 
     fun saveStructure(value: NotificationStructure) = operate { notifications.saveStructure(value) }
     fun setStructureEnabled(id: String, enabled: Boolean) = operate { notifications.setStructureEnabled(id, enabled) }

@@ -143,10 +143,13 @@ class BackupTest {
         db.notificationDao().upsertStructure(NotificationStructureEntity("s", "pkg", "Compra", "{}", "GASTO", null, null, null, true, 1, 1, "COMPRA", "p-default"))
         db.notificationDao().upsertRule(NotificationRuleEntity("r", "s", "fondo", "Fondo", null, null, null, true, 1, 1, "p-rule"))
         db.notificationDao().upsertRecord(NotificationRecordEntity("n", "pkg", 1, "Compra 1 EUR", 100, "EUR", "s", "r", "Fondo", "AUTOMATIZADA", null, 1, "m"))
+        val archived = NotificationRecordEntity("a", "pkg", 2, "Aviso", null, null, null, null, null, "ARCHIVADA", null, 2)
+        db.notificationDao().upsertRecord(archived)
         val repository = BackupRepository(db, settingsRule.repository, "test")
         val decoded = BackupJson().decode(BackupJson().encode(repository.export()))
         repository.restore(decoded)
 
+        assertEquals(archived, db.notificationDao().getRecord("a"))
         assertEquals("COMPRA", db.notificationDao().getStructure("s")?.target)
         assertEquals("p-default", db.notificationDao().getStructure("s")?.defaultProductId)
         assertEquals("p-rule", db.notificationDao().getRule("r")?.productId)

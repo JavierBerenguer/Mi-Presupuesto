@@ -96,4 +96,5 @@
     <string name="notif_description">Descripción</string>
     <string name="notif_account_with_currency">%1$s · %2$s</string>
     <string name="notif_proposal_icon">Propuesta de %1$s</string>
+    <string name="notif_diagnostics_outcome_archived">Archivada</string>
 </resources>

@@ -26,6 +26,8 @@ import com.mipatrimonio.app.domain.notifications.NotificationTarget
 import com.mipatrimonio.app.domain.notifications.NotificationTemplate
 import com.mipatrimonio.app.domain.notifications.NotificationTemplateJson
 import com.mipatrimonio.app.domain.notifications.TemplateSegment
+import com.mipatrimonio.app.domain.notifications.NotificationTemplateBuilder
+import com.mipatrimonio.app.domain.notifications.TemplateRevision
 import com.mipatrimonio.app.domain.calc.RoundUpCalculator
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
@@ -79,6 +81,21 @@ class NotificationInvestmentRepositoryTest {
     }
 
     @After fun tearDown() = db.close()
+
+    @Test fun remarcarConservaCompraYProducto() = runTest {
+        prepare("EUR", product = true)
+        val id = createPurchaseStructure(PRODUCT)
+        val structure = repository.structures.first().single()
+        val revision = TemplateRevision(structure,
+            repository.rules(structure.id).first(), repository.structureRecords(structure.id).first())
+        val template = NotificationTemplateBuilder.build(
+            revision.records.single().text, 0..5, 14..21)
+        repository.saveTemplate(revision, id, template)
+        assertEquals("de Fondo", db.notificationDao().getRecord(id)?.variableText)
+        assertEquals("movement-1", db.notificationDao().getRecord(id)?.syncMovementId)
+        assertEquals(PRODUCT, repository.rules(structure.id).first().single().productId)
+        assertEquals(1, purchases.size)
+    }
 
     @Test fun avisoLocalTrasSubir() = checkDeferredPurchase(upload = true)
     @Test fun avisoLocalTrasCerrarSesion() = checkDeferredPurchase(upload = false)

@@ -406,6 +406,15 @@ interface NotificationDao {
     @Query("SELECT * FROM notification_rule WHERE structureId = :structureId ORDER BY createdAt, id")
     fun observeRules(structureId: String): Flow<List<NotificationRuleEntity>>
 
+    @Query("SELECT * FROM notification_rule WHERE structureId = :structureId ORDER BY createdAt, id")
+    suspend fun getStructureRules(structureId: String): List<NotificationRuleEntity>
+
+    @Query("SELECT * FROM notification_record WHERE structureId = :structureId ORDER BY postedAt DESC, createdAt DESC, id")
+    fun observeStructureRecords(structureId: String): Flow<List<NotificationRecordEntity>>
+
+    @Query("SELECT * FROM notification_record WHERE structureId = :structureId ORDER BY postedAt DESC, createdAt DESC, id")
+    suspend fun getStructureRecords(structureId: String): List<NotificationRecordEntity>
+
     @Query("SELECT * FROM notification_rule WHERE structureId = :structureId AND variableKey = :variableKey AND enabled = 1 LIMIT 1")
     suspend fun getEnabledRule(structureId: String, variableKey: String): NotificationRuleEntity?
     @Query("SELECT * FROM notification_rule WHERE structureId = :structureId AND variableKey = :variableKey LIMIT 1")
@@ -462,12 +471,15 @@ interface NotificationDao {
     """)
     suspend fun getLinkedRecords(structureId: String, fromInclusive: Long, toInclusive: Long, sourceId: String?): List<NotificationRecordEntity>
 
-    @Query("SELECT * FROM notification_record WHERE packageName = :packageName AND postedAt BETWEEN :fromInclusive AND :toInclusive")
+    @Query("SELECT * FROM notification_record WHERE packageName = :packageName AND status = 'ARCHIVADA'")
+    suspend fun getArchivedRecords(packageName: String): List<NotificationRecordEntity>
+
+    @Query("SELECT * FROM notification_record WHERE packageName = :packageName AND status != 'ARCHIVADA' AND postedAt BETWEEN :fromInclusive AND :toInclusive")
     suspend fun getRecordsBetween(packageName: String, fromInclusive: Long, toInclusive: Long): List<NotificationRecordEntity>
     @Upsert suspend fun upsertRecord(row: NotificationRecordEntity)
-    @Query("UPDATE notification_record SET status = 'DESCARTADA' WHERE id = :id AND transactionId IS NULL AND transferId IS NULL AND syncMovementId IS NULL")
+    @Query("UPDATE notification_record SET status = 'DESCARTADA' WHERE id = :id AND status != 'ARCHIVADA' AND transactionId IS NULL AND transferId IS NULL AND syncMovementId IS NULL")
     suspend fun discardRecord(id: String): Int
-    @Query("UPDATE notification_record SET status = 'CREADA_MANUAL', transactionId = :transactionId WHERE id = :id AND transactionId IS NULL AND transferId IS NULL AND syncMovementId IS NULL")
+    @Query("UPDATE notification_record SET status = 'CREADA_MANUAL', transactionId = :transactionId WHERE id = :id AND status != 'ARCHIVADA' AND transactionId IS NULL AND transferId IS NULL AND syncMovementId IS NULL")
     suspend fun markRecordCreatedManually(id: String, transactionId: String): Int
     @Query("DELETE FROM notification_record WHERE status = 'DESCARTADA' AND createdAt < :cutoff")
     suspend fun deleteDiscardedRecordsOlderThan(cutoff: Long): Int
