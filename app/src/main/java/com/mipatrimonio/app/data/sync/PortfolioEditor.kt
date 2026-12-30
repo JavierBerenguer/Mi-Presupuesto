@@ -57,6 +57,9 @@ data class LocalProduct(
     val largoPlazo: Boolean = true,
     /** Null: lo que suele ser liquidez, ver [cuentaComoLiquidez]. */
     val liquidez: Boolean? = null,
+    val slot: Int? = null,
+    val expoComo: String? = null,
+    val papel: String? = null,
 ) {
     val cuentaComoLiquidez: Boolean get() = liquidez ?: esMonetario(nombre, clase)
 }
@@ -82,6 +85,7 @@ fun SyncProductoEntity.toLocalProduct(): LocalProduct {
         text("riesgo")?.toInt(), text("gestora"), text("vivo"), text("respaldo"), text("respaldoMoneda"),
         exposure("paises"), exposure("sectores"),
         fields.optBoolean("largoPlazo", true), fields.opt("liquidez") as? Boolean,
+        text("slot")?.toIntOrNull(), text("expoComo"), text("papel"),
     )
 }
 
@@ -162,7 +166,16 @@ class PortfolioEditor internal constructor(
         require(old == null || current?.perfilId == LOCAL_PROFILE && current.deletedAt == null) {
             "Esta operación ya no existe"
         }
-        dao.upsertMovimiento(value)
+        val corrected = value.tipo == "compra" && old != null &&
+            old.unidades.toBigDecimal().compareTo(value.unidades.toBigDecimal()) != 0
+        val extra = value.extra
+        if (corrected && extra != null) {
+            val fields = CloudCipher.parseJson(extra) as JSONObject
+            ESTIMATED_UNITS.forEach { fields.remove(it) }
+            dao.upsertMovimiento(value.copy(extra = CloudCipher.json(fields)))
+        } else {
+            dao.upsertMovimiento(value)
+        }
     }
 
     internal suspend fun <T> write(block: suspend () -> T): T = settings.investmentModeLock.withLock {
@@ -418,7 +431,10 @@ class PortfolioEditor internal constructor(
 
     suspend fun saveProduct(id: String? = null, product: LocalProduct): String = edit {
         val old = id?.let { this@PortfolioEditor.product(profile, it) }
-        val row = LocalInvestmentRules.product(product, old, now()).copy(perfilId = profile)
+        val products = if (old == null && product.slot == null) {
+            dao.productosForBackup(profile).filter { it.deletedAt == null }
+        } else emptyList()
+        val row = LocalInvestmentRules.product(product, old, now(), products).copy(perfilId = profile)
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
             dao.forceDeleteProductPrices(listOf(old.id))
         }
@@ -441,6 +457,40 @@ class PortfolioEditor internal constructor(
         val row = requireNotNull(dao.movimiento(id)?.takeIf { it.canDeleteFromPortfolio() })
         product(profile, row.productoId)
         retireMovement(row, now())
+    }
+
+    internal suspend fun saveReturn(productId: String, month: String, percentage: String, total: String) = edit {
+        val row = product(profile, productId)
+        val values = dao.valoracionesForBackup(profile).filter { it.productoId == productId }
+        val (rate, minor) = MonthlyReturnRules.calculate(
+            row, month, percentage, total, dao.movimientosOf(profile), values, today(),
+        )
+        val date = MonthlyReturnRules.close(row, month).toString()
+        val id = values.firstOrNull { it.fecha == date }?.id ?: UUID.randomUUID().toString()
+        val at = now()
+        storeProduct(row.withReturn(month, rate, at))
+        storeValuation(SyncValoracionEntity(id, profile, productId, date, minor))
+        MonthlyReturnRules.replaced(row, month, values).forEach { retireValuation(it.id, at) }
+    }
+
+    internal suspend fun deleteReturn(productId: String, month: String) = edit {
+        val row = product(profile, productId)
+        val date = MonthlyReturnRules.close(row, month)
+        val id = dao.valuationOn(profile, productId, date.toString())
+        require(id != null || month in row.monthlyReturns()) { "Ese rendimiento ya no existe." }
+        val at = now()
+        storeProduct(row.withReturn(month, null, at))
+        if (id != null) retireValuation(id, at)
+    }
+
+    private fun SyncProductoEntity.withReturn(month: String, rate: BigDecimal?, at: String): SyncProductoEntity {
+        val fields = CloudCipher.parseJson(extra ?: "{}") as JSONObject
+        val rates = monthlyReturns().toSortedMap()
+        if (rate == null) rates.remove(month) else rates[month] = rate
+        val saved = JSONObject()
+        rates.forEach { (key, value) -> saved.put(key, value) }
+        fields.put("rendimientos", saved)
+        return copy(extra = CloudCipher.json(fields), updatedAt = at)
     }
 
     suspend fun saveValuation(

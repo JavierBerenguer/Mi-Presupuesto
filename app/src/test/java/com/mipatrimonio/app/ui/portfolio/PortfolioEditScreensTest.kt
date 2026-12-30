@@ -177,6 +177,35 @@ class PortfolioEditScreensTest {
         checkModes(R.string.port_new)
     }
 
+    @Test
+    @Config(qualifiers = "w320dp-h1000dp-mdpi")
+    fun rendimientosSoloEnPrivateEquityFueraDeLite() {
+        var type by mutableStateOf("fondo")
+        var opened = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                MiPatrimonioTheme {
+                    val row = SyncProductoEntity(
+                        product.id, requireNotNull(settings.investmentProfile), product.name, null, type, "EUR",
+                        null, null, summary.generated, fuente = "manual",
+                    )
+                    ProductDetailContent(product.id, PortfolioUiState(
+                        loading = false, status = PortfolioStatus.READY, products = listOf(row),
+                        summary = summary.copy(products = listOf(product.copy(type = type))),
+                        localOnly = settings.localOnly, canEditPortfolio = settings.canEditPortfolio,
+                    ), onReturns = { opened = true })
+                }
+            }
+        }
+        expectActions(false, R.string.pe_returns)
+        compose.runOnIdle { type = "private_equity" }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(R.string.pe_returns)).performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
+        checkModes(R.string.pe_returns)
+    }
+
     @Test fun `editar producto y valor manual salvo en lite o cuenta presentada como producto`() {
         var id by mutableStateOf(product.id)
         compose.setContent {

@@ -97,10 +97,16 @@ internal fun ProductDetailScreen(
     }
     val valuations = rows
     if (valuations == null) { LoadingBox(); return }
+    var showReturns by rememberSaveable(productId) { mutableStateOf(false) }
+    if (showReturns && state.products.any { it.id == productId && it.tipo == "private_equity" }) {
+        MonthlyReturnsScreen(productId, state.hideAmounts, onClose = { showReturns = false })
+        return
+    }
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = state.syncing, onRefresh = viewModel::refresh) {
         ProductDetailContent(
             productId, state, valuations, onEditProduct, vm::deleteProduct, vm::edit, vm::delete,
             { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving, onOperation,
+            onReturns = { showReturns = true },
         )
     }
     val error = editor.error ?: editor.errorRes?.let { stringResource(it) }
@@ -131,6 +137,7 @@ internal fun ProductDetailContent(
     openMovement: Boolean = false,
     saving: Boolean = false,
     onOperation: (PortfolioAction, String?) -> Unit = { _, _ -> },
+    onReturns: () -> Unit = {},
 ) {
     var buying by rememberSaveable(productId) { mutableStateOf(openMovement) }
     var deletingProduct by rememberSaveable(productId) { mutableStateOf(false) }
@@ -193,6 +200,11 @@ internal fun ProductDetailContent(
                     TextButton(onClick = onEditProduct, enabled = !saving) { Text(stringResource(R.string.common_edit)) }
                     TextButton(onClick = { deletingProduct = true }, enabled = !saving) {
                         Text(stringResource(R.string.common_delete))
+                    }
+                }
+                if (productType == "private_equity") {
+                    Button(onClick = onReturns, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.pe_returns))
                     }
                 }
                 if (manual) {

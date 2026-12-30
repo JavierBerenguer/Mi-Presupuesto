@@ -33,8 +33,7 @@ private fun settings(data: JSONObject): Ajustes {
 
 private val detailKeys = setOf("isin", "indice", "gestora", "politica", "mercado", "papel", "indiceDetalle")
 
-private fun SyncProductoEntity.product(): Producto {
-    val data = extra?.let(::JSONObject) ?: JSONObject()
+private fun SyncProductoEntity.product(data: JSONObject = extra?.let(::JSONObject) ?: JSONObject()): Producto {
     fun text(key: String) = if (data.isNull(key)) null else data.optString(key)
     return Producto(
         id, nombre, tipo.lowercase(), corto ?: nombre.take(24).trim(), fuente ?: "manual",
@@ -45,6 +44,28 @@ private fun SyncProductoEntity.product(): Producto {
         ficha = detailKeys.filter(data::has).associateWith { unpack(data.opt(it)) },
         expoManual = unpack(data.opt("expoManual")), exposicion = unpack(data.opt("exposicion")),
     )
+}
+
+private fun Collection<SyncProductoEntity>.productsWithExposure(): List<Producto> {
+    val references = mutableMapOf<String, String>()
+    val byIsin = mutableMapOf<String, Producto>()
+    val products = map { row ->
+        val data = row.extra?.let(::JSONObject) ?: JSONObject()
+        val product = row.product(data)
+        val reference = data.nullableString("expoComo")?.trim()?.uppercase()
+        val isin = row.identificador?.trim()?.uppercase()
+        if (!reference.isNullOrBlank()) {
+            if (reference != isin && product.expoManual == null) references[row.id] = reference
+        } else if (!isin.isNullOrBlank() && (product.expoManual != null || product.exposicion != null)) {
+            byIsin[isin] = product
+        }
+        product
+    }
+    // Solo se consulta el reparto directo. Sin él se conserva lo descargado por la web.
+    return products.map { product ->
+        val source = references[product.id]?.let(byIsin::get) ?: return@map product
+        product.copy(expoManual = source.expoManual, exposicion = source.exposicion)
+    }
 }
 
 /** Como la web: por fecha y, el mismo día, por orden de llegada. */
@@ -149,7 +170,7 @@ internal data class EngineInput(
         val rates = catalog.values.associate { it.moneda.uppercase() to emptyMap<Int, Double>() } +
             values.filterKeys { it.endsWith("EUR=X") }.mapKeys { it.key.removeSuffix("EUR=X") }
         val data = adjustments?.let(::JSONObject) ?: JSONObject()
-        return MotorEntrada(dia(today.toString()), catalog.values.map { it.product() } + accounts.products,
+        return MotorEntrada(dia(today.toString()), catalog.values.productsWithExposure() + accounts.products,
             movements, points + accounts.points, traspasosCartera = data.transfers(), ajustes = settings(data), precios = quotes,
             cambios = rates, referencias = values.filterKeys { !it.endsWith("EUR=X") })
     }

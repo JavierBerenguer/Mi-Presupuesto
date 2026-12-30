@@ -127,7 +127,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         transport = SyncTransport { server.handle(it) }
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertSent("productos", """{"id":"$id","perfil_id":"p","nombre":"Editado","corto":"Editado","tipo":"fondo",
-            "fuente":"manual","codigo":null,"identificador":null,"moneda":"EUR","extra":{"largoPlazo":true}}""")
+            "fuente":"manual","codigo":null,"identificador":null,"moneda":"EUR","extra":{"slot":1,"largoPlazo":true}}""")
         assertSent("movimientos", """{"id":"$buy","perfil_id":"p","producto_id":"$id","fecha":"$day","tipo":"compra",
             "unidades":1,"importe":100,"comision":null,"cuenta_id":null,"origen":"movil","nota":null,"deleted_at":null}""")
         assertSent("valoraciones", """{"id":"$valuation","perfil_id":"p","producto_id":"$id","fecha":"$day",

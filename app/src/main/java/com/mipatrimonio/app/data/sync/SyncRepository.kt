@@ -767,6 +767,7 @@ class SyncRepository(
         val response = try {
             if (row.tabla == "movimientos") resolveImportedMovement(row, client, imported)?.let { return it }
             if (row.tabla == "ajustes_cartera") return investmentOutbox.sendGoal(row, client)
+            investmentOutbox.sendMerged(row, client)?.let { return it }
             val retirement = if (row.tabla in INVESTMENT_TABLES) investmentOutbox.retirement(row) else null
             val request = retirement ?: SyncHttpRequest("POST", "/rest/v1/${row.tabla}?on_conflict=id", body = row.json,
                 headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"))

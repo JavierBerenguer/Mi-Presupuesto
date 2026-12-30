@@ -1,5 +1,7 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,14 +39,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
@@ -58,6 +69,7 @@ import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.unreadableNumber
 import com.mipatrimonio.app.ui.components.SectionCard
 import com.mipatrimonio.app.ui.components.WealthNote
+import com.mipatrimonio.app.ui.theme.extras
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -223,10 +235,69 @@ private fun ProductFields(p: LocalProduct, state: ProductFormState, change: (Loc
             { change(p.copy(riesgo = it)) }, noneLabel = stringResource(R.string.product_form_risk_none),
         )
     }
+    MoreProductFields(p, change)
     SectionCard(title = stringResource(R.string.product_form_exposure)) {
         WealthNote(stringResource(R.string.product_form_exposure_note))
         ExposureRows(R.string.product_form_country, R.string.product_form_country_add, countryNames, p.paises) { change(p.copy(paises = it)) }
         ExposureRows(R.string.product_form_sector, R.string.product_form_sector_add, sectorNames, p.sectores) { change(p.copy(sectores = it)) }
+    }
+}
+
+@Composable
+private fun MoreProductFields(p: LocalProduct, change: (LocalProduct) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val status = stringResource(if (expanded) R.string.product_form_expanded else R.string.product_form_collapsed)
+    SectionCard {
+        TextButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = status },
+        ) {
+            Text(stringResource(R.string.product_form_more), Modifier.weight(1f))
+            Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
+        }
+        if (expanded) {
+            ProductColors(p.slot) { change(p.copy(slot = it)) }
+            ProductText(R.string.product_form_manager, p.gestora.orEmpty()) { change(p.copy(gestora = it)) }
+            if (p.fuente != "manual") {
+                ProductText(R.string.product_form_backup, p.respaldo.orEmpty()) { change(p.copy(respaldo = it)) }
+                ProductText(R.string.product_form_backup_currency, p.respaldoMoneda.orEmpty()) {
+                    change(p.copy(respaldoMoneda = it.take(3)))
+                }
+                WealthNote(stringResource(R.string.product_form_backup_note))
+            }
+            ProductText(R.string.product_form_reference, p.expoComo.orEmpty()) { change(p.copy(expoComo = it)) }
+            WealthNote(stringResource(R.string.product_form_reference_note))
+            OutlinedTextField(
+                p.papel.orEmpty(), { change(p.copy(papel = it)) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.product_form_description)) }, minLines = 2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProductColors(slot: Int?, select: (Int) -> Unit) {
+    val palette = MaterialTheme.extras.productColors
+    Text(stringResource(if (slot == null) R.string.product_form_auto_color else R.string.product_form_color))
+    Column(Modifier.selectableGroup()) {
+        palette.indices.chunked(4).forEach { indices ->
+            Row(Modifier.fillMaxWidth()) {
+                indices.forEach { index ->
+                    val selected = slot == index + 1
+                    val shape = if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                    else Modifier
+                    val label = stringResource(R.string.product_form_color_number, index + 1)
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 48.dp)
+                            .selectable(selected, role = Role.RadioButton) { select(index + 1) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(40.dp).then(shape).padding(6.dp).background(palette[index], CircleShape)
+                            .semantics { contentDescription = label })
+                    }
+                }
+            }
+        }
     }
 }
 
