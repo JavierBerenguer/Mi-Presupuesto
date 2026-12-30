@@ -34,6 +34,10 @@ import com.mipatrimonio.app.data.sync.PortfolioSource
 import com.mipatrimonio.app.data.sync.PortfolioSummary
 import com.mipatrimonio.app.data.sync.PortfolioSyncTest
 import com.mipatrimonio.app.data.sync.PortfolioTotal
+import com.mipatrimonio.app.data.sync.Goals
+import com.mipatrimonio.app.data.sync.WealthTarget
+import com.mipatrimonio.app.ui.goals.GoalPage
+import com.mipatrimonio.app.ui.goals.GoalsState
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.ui.components.WealthAmounts
 import com.mipatrimonio.app.ui.components.WealthState
@@ -195,6 +199,29 @@ class PortfolioEditScreensTest {
         expectActions(false, R.string.common_edit, R.string.common_delete, R.string.valuation_add)
     }
 
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-mdpi")
+    fun objetivoPropioConLetraGrande() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val goal = WealthTarget(true, 200L, "Entrada")
+        val state = GoalsState(Goals(target = goal))
+        var saved: WealthTarget? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                MiPatrimonioTheme {
+                    GoalPage(state, {}) { WealthTargetContent(it.target, state) { saved = it } }
+                }
+            }
+        }
+        compose.onNodeWithText("2").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(goal.label).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.wealth_target_switch))
+            .performScrollTo().assertIsOn().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText(goal.label).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.common_save)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(goal.copy(active = false), saved) }
+    }
+
     @Test fun `editar objetivos aunque aún no haya hitos ni fondo`() {
         compose.setContent {
             MiPatrimonioTheme {
@@ -208,7 +235,7 @@ class PortfolioEditScreensTest {
                 }
             }
         }
-        checkModes(R.string.goal_fund_set, R.string.goal_milestones_edit)
+        checkModes(R.string.goal_fund_set, R.string.goal_milestones_edit, R.string.wealth_target_edit)
     }
 }
 

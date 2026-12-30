@@ -27,6 +27,14 @@ internal data class PortfolioMarket(
     val valuedOn: Map<String, LocalDate> = emptyMap(),
 )
 
+/** Igual que EngineInput, la última cotización prevalece sobre el cierre de su día. */
+internal fun PortfolioMarket.dailyEuros(productId: String): Map<LocalDate, BigDecimal> = buildMap {
+    putAll(closesByProduct()[productId].orEmpty())
+    for (price in prices) if (price.productoId == productId) {
+        put(LocalDate.parse(price.fecha), price.precioEur.toBigDecimal())
+    }
+}
+
 internal fun PortfolioMarket.priceAt(productId: String, date: LocalDate): BigDecimal? {
     val start = date.minusDays(7).toString()
     val end = date.toString()

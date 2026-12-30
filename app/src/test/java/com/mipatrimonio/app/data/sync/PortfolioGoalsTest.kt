@@ -11,6 +11,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -85,6 +86,23 @@ class PortfolioGoalsTest {
         val group = sync.localPortfolio.allocationCandidates().single().grupo(porProducto = true)
         goals.saveAllocation(allocation(group to "100").copy(byProduct = true))
         assertEquals(1, summary().detail?.allocation?.rows?.size)
+    }
+
+    @Test fun objetivoAntiguoSoloSeActivaAlElegirlo() = runTest {
+        dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE,
+            """{"objetivo":{"activo":true,"importe":100000},"hitos":[200]}""", ""))
+        assertFalse(requireNotNull(goals.load().target).active)
+        val selected = WealthTarget(true, 10_000_000L, " <> ")
+        goals.saveTarget(selected)
+        assertEquals(selected.copy(label = "Mi objetivo"), goals.observeTarget(LOCAL_PROFILE).first())
+        val saved = requireNotNull(dao.observeAjustes(LOCAL_PROFILE).first()).datosJson
+        GoalRules.validate(saved)
+        assertTrue(JSONObject(saved).getJSONObject("objetivo").getBoolean("elegido"))
+        assertEquals(listOf(20000L), goals.load().milestonesMinor)
+        goals.saveTarget(WealthTarget(false, null, " Entrada <del> piso "))
+        assertEquals(WealthTarget(false, null, "Entrada del piso"), goals.load().target)
+        fails("Falta el importe") { goals.saveTarget(selected.copy(amountMinor = null)) }
+        fails("mayor que 0") { goals.saveTarget(selected.copy(amountMinor = -1)) }
     }
 
     @Test fun `guardar uno conserva los demas y lo que no conoce`() = runBlocking {

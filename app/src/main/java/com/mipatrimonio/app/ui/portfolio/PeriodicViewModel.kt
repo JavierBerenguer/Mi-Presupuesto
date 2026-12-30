@@ -3,6 +3,7 @@ package com.mipatrimonio.app.ui.portfolio
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.sync.PeriodicError
 import com.mipatrimonio.app.data.sync.PeriodicPlan
 import com.mipatrimonio.app.data.sync.PeriodicRequest
 import com.mipatrimonio.app.data.sync.cash
@@ -69,6 +70,8 @@ internal class PeriodicViewModel(
                 else pending.copy(plan = review(request), busy = false)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: PeriodicError) {
+                pending.copy(plan = e.revisedPlan ?: pending.plan, busy = false, error = e)
             } catch (e: Exception) {
                 pending.copy(busy = false, error = e)
             }

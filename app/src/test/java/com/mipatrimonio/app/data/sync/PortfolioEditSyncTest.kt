@@ -222,6 +222,17 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         assertEquals(9, data().getJSONArray("periodicas").getJSONObject(0).getInt("dia"))
         assertEquals("web", data().getString("otra"))
         assertEquals("[250,500.75]", data().getJSONArray("hitos").toString())
+        val target = WealthTarget(true, 1_234_567L, "Entrada del piso")
+        goals.saveTarget(target)
+        val patch = JSONObject(dao.outboxFor("ajustes_cartera").single().json).getJSONObject("datos")
+        assertEquals("objetivo", patch.keys().asSequence().single())
+        attempts = 0
+        web(3)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(2, attempts)
+        assertEquals(9, data().getJSONArray("periodicas").getJSONObject(0).getInt("dia"))
+        assertEquals(target, GoalRules.readTarget(data()))
+        assertTrue(data().getJSONObject("objetivo").getBoolean("elegido"))
     }
 
     @Test fun editarHitosConservaPaisesYSectores() = runBlocking {

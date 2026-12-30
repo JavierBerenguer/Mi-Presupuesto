@@ -1,7 +1,8 @@
 <resources>
     <string name="periodic_title">Compras periódicas</string>
-    <string name="periodic_empty">Primero añade un producto en «Cartera».</string>
-    <string name="periodic_intro">Añade compras de meses anteriores. Podrás revisarlas antes de guardar. No se harán compras futuras.</string>
+    <string name="periodic_no_products">Primero añade un producto en «Cartera».</string>
+    <string name="periodic_intro">Registra compras que ya hiciste. Podrás revisarlas antes de guardar. La app no programará compras futuras.</string>
+    <string name="periodic_missing_account">La cuenta ya no está disponible. Elige otra o selecciona «Sin cuenta».</string>
     <string name="periodic_estimate">Las unidades se estiman con el precio de cierre de ese día o el último de los 7 días anteriores.</string>
     <string name="periodic_amount">Importe mensual</string>
     <string name="periodic_day">Día del mes</string>
@@ -17,7 +18,8 @@
     <string name="periodic_units">%1$s unidades</string>
     <string name="periodic_edit">Cambiar datos</string>
     <string name="periodic_nothing">Nada que añadir</string>
-    <string name="periodic_result">Compras guardadas %1$d de %2$d</string>
+    <string name="periodic_result">Compras guardadas · %1$d de %2$d</string>
+    <string name="periodic_added">Guardada</string>
     <string name="periodic_skipped">Se han omitido las compras repetidas o sin precio.</string>
     <plurals name="periodic_add">
         <item quantity="one">Añadir %1$d compra</item>

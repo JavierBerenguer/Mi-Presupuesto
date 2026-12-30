@@ -27,6 +27,7 @@ import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.portfolio.ProductFormScreen
 import com.mipatrimonio.app.ui.portfolio.NewOperation
+import com.mipatrimonio.app.ui.portfolio.WealthTargetScreen
 import com.mipatrimonio.app.ui.portfolio.OperationScreen
 import com.mipatrimonio.app.ui.portfolio.PortfolioAction
 import androidx.navigation.NavBackStackEntry
@@ -244,6 +245,7 @@ private fun titleFor(route: String, entry: NavBackStackEntry?): Int = when {
     route == Rutas.SINCRONIZACION -> R.string.sync_title
     route == Rutas.OBJETIVO_FONDO -> R.string.goal_fund_title
     route == Rutas.OBJETIVO_HITOS -> R.string.goal_milestones_title
+    route == Rutas.OBJETIVO_PATRIMONIO -> R.string.wealth_target_title
     route == Rutas.OBJETIVO_REPARTO -> R.string.alloc_title
     route == Rutas.NUEVO_PRODUCTO -> R.string.product_form_add
     route == Rutas.EDITAR_PRODUCTO -> R.string.product_form_edit
@@ -304,6 +306,7 @@ private fun AppNavHost(
             MilestonesScreen(
                 onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
                 onEditMilestones = { navController.navigate(Rutas.OBJETIVO_HITOS) },
+                onEditTarget = { navController.navigate(Rutas.OBJETIVO_PATRIMONIO) },
             )
         }
         composable(Destino.Cartera.ruta) {
@@ -466,6 +469,9 @@ private fun AppNavHost(
         composable(Rutas.SINCRONIZACION) { SyncScreen() }
         composable(Rutas.OBJETIVO_FONDO) { FundGoalScreen(onDone = { navController.popBackStack() }) }
         composable(Rutas.OBJETIVO_HITOS) { MilestonesGoalScreen(onDone = { navController.popBackStack() }) }
+        composable(Rutas.OBJETIVO_PATRIMONIO) {
+            if (PortfolioEditable.current) WealthTargetScreen(onDone = { navController.popBackStack() })
+        }
         composable(Rutas.OBJETIVO_REPARTO) { AllocationGoalScreen(onDone = { navController.popBackStack() }) }
         fun openRegistration(id: String, action: String) {
             navController.navigate("cartera/registrar/$id/$action") {

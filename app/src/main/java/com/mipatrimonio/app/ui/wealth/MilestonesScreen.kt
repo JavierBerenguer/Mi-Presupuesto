@@ -32,6 +32,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mipatrimonio.app.data.sync.WealthTarget
+import com.mipatrimonio.app.ui.components.ProgressBar
+import com.mipatrimonio.app.ui.portfolio.WealthTargetViewModel
+import com.mipatrimonio.app.ui.portfolio.targetProgress
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.PortfolioMilestone
 import com.mipatrimonio.app.data.sync.PortfolioProjection
@@ -62,16 +67,37 @@ private val projectionMonthFormat = DateTimeFormatter.ofPattern("MM/yy")
 internal fun MilestonesScreen(
     onConnect: () -> Unit,
     onEditMilestones: () -> Unit,
+    onEditTarget: () -> Unit,
+    targetViewModel: WealthTargetViewModel = appViewModel { c -> WealthTargetViewModel(c.settings, c.sync.portfolioEditor.goals) },
     viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
 ) {
+    val target by targetViewModel.target.collectAsStateWithLifecycle()
     WealthPage(R.string.wealth_milestones_projection, viewModel, onConnect) { summary, amounts ->
-        MilestonesContent(summary, amounts, onEditMilestones)
+        MilestonesContent(summary, amounts, onEditMilestones, target, onEditTarget)
     }
 }
 
 @Composable
-internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts, onEditMilestones: () -> Unit = {}) {
+internal fun MilestonesContent(
+    summary: PortfolioSummary, amounts: WealthAmounts, onEditMilestones: () -> Unit = {},
+    target: WealthTarget? = null, onEditTarget: () -> Unit = {},
+) {
     val detail = summary.detail
+    val goal = detail?.netWorthMinor?.let { targetProgress(target, it, detail.milestones.orEmpty()) }
+    if (goal != null) {
+        SectionCard {
+            WealthNote(goal.label?.takeIf { it.isNotBlank() } ?: stringResource(
+                if (goal.label == null) R.string.wealth_milestone_next else R.string.wealth_target_title,
+            ))
+            if (!amounts.hidden) {
+                Text(stringResource(R.string.wealth_target_progress,
+                    formatDecimal(goal.fraction.movePointRight(2), 1), amounts.money(goal.amountMinor)))
+                ProgressBar(goal.fraction.toFloat())
+                goal.remainingMinor?.let { WealthNote(stringResource(R.string.wealth_milestone_remaining, amounts.money(it))) }
+            } else Text(amounts.money(goal.amountMinor))
+            EditTargetButton(amounts, onEditTarget)
+        }
+    } else EditTargetButton(amounts, onEditTarget)
     if (detail == null || (detail.milestones.isNullOrEmpty() && detail.projection == null)) {
         MissingWealthBlock(amounts)
         EditMilestonesButton(amounts, onEditMilestones)
@@ -93,6 +119,13 @@ internal fun MilestonesContent(summary: PortfolioSummary, amounts: WealthAmounts
         }
     } else {
         ProjectionCard(projection, detail.date, amounts)
+    }
+}
+
+@Composable
+private fun EditTargetButton(amounts: WealthAmounts, onEdit: () -> Unit) {
+    if (amounts.canEditPortfolio) TextButton(onEdit, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.wealth_target_edit))
     }
 }
 

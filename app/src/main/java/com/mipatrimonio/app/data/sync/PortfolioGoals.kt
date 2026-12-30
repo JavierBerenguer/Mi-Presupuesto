@@ -141,7 +141,10 @@ internal object GoalRules {
         if (settings.has("objetivo")) {
             val goal = settings.getJSONObject("objetivo")
             require(goal.get("activo") is Boolean && goal.has("importe"))
-            require(goal.isNull("importe") || goal.get("importe") is Number)
+            if (!goal.isNull("importe")) {
+                val value = (goal.get("importe") as Number).toString().toBigDecimal()
+                require(value.stripTrailingZeros().scale() <= 2)
+            }
             require(!goal.has("elegido") || goal.get("elegido") is Boolean)
             val label = goal.opt("etiqueta")
             require(label == null || label is String && label.length <= 60 && '<' !in label && '>' !in label)

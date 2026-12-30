@@ -115,6 +115,28 @@ internal class LocalPortfolioUploadTest : PortfolioSyncTest() {
         assertEquals(ids + "web", (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }.toSet())
     }
 
+    @Test fun subeObjetivoYComprasSinPerderElAlquilerCifrado() = runBlocking {
+        encrypted()
+        profile()
+        seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200],"periodicas":[
+            {"tipo":"alquiler","producto":"piso","dia":2},{"producto":"otro","dia":1,"importe":5,"ultima":"2025-02-01"}
+        ]}}""")
+        val editor = sync.portfolioEditor
+        val id = editor.saveProduct(product = fund)
+        editor.goals.saveTarget(WealthTarget(true, 450000L, "Viaje"))
+        editor.createPeriodic(PeriodicRequest(id, "12.34", "2", day.toString(), day.toString()))
+        connect()
+        assertTrue(sync.uploadLocalPortfolio())
+        val data = read("ajustes_cartera", "p").getJSONObject("datos")
+        assertEquals(200, data.getJSONArray("hitos").getInt(0))
+        assertEquals("Viaje", data.getJSONObject("objetivo").getString("etiqueta"))
+        val rules = data.getJSONArray("periodicas")
+        assertEquals(3, rules.length())
+        assertEquals("alquiler", rules.getJSONObject(0).getString("tipo"))
+        assertEquals("otro", rules.getJSONObject(1).getString("producto"))
+        assertEquals(id, rules.getJSONObject(2).getString("producto"))
+    }
+
     @Test fun conservaObjetivosExistentes() = runBlocking {
         profile()
         seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200]}}""")
