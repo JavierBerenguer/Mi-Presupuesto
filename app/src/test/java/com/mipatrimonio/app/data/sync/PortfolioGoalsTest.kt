@@ -14,6 +14,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -83,7 +84,7 @@ class PortfolioGoalsTest {
         val editor = sync.portfolioEditor
         val fund = editor.saveProduct(product = LocalProduct("Fondo A", "fondo", corto = "Fondo A"))
         goals.saveAllocation(allocation("Fondo A" to "70", "Otro" to "30").copy(byProduct = true, counts = mapOf(fund to true)))
-        val data = dao.dataFor(LOCAL_PROFILE).put("comparador", org.json.JSONArray("""[{"pesos":{"$fund":100}},{"pesos":{"$fund":40,"otro":60}}]"""))
+        val data = dao.dataFor(LOCAL_PROFILE).put("comparador", JSONArray("""[{"pesos":{"$fund":100}},{"pesos":{"$fund":40,"otro":60}}]"""))
         dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE, CloudCipher.queueJson(data), "2026-01-02T12:00:00Z"))
         val before = goals.load().allocation
         editor.deleteProduct(fund)

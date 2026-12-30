@@ -72,7 +72,7 @@ internal class InvestmentOutbox(
                 return OutboxResult.SENT
             }
             when {
-                key == REMOVE_PRODUCT -> Unit
+                key == REMOVE_PRODUCT -> Unit // Ya se ha quitado al comprobar si hacía falta.
                 delta.isNull(key) -> data.remove(key)
                 key == MOVES -> data.put(key, delta.getJSONObject(key).mergedInto(data.moveRows()))
                 key == "periodicas" -> data.put(key, delta.getJSONArray(key).mergedPurchases(data.optJSONArray(key)))
