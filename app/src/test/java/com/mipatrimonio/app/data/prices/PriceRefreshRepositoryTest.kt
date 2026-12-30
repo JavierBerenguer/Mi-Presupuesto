@@ -107,7 +107,7 @@ class PriceRefreshRepositoryTest {
         val dao = db.syncDao()
         dao.upsertProducto(requireNotNull(dao.producto("a")).copy(fuente = PriceSource.COINGECKO.id))
         dao.upsertHistorico(listOf(com.mipatrimonio.app.data.db.SyncHistoricoEntity("p:a", "2025-12-22")))
-        repository.withHistory("a", LocalDate.parse("2021-12-07")).refresh()
+        repository.refresh(ProductHistory("a", LocalDate.parse("2021-12-07")))
     }
 
     private suspend fun checkPeriodicHistory(currency: String, expected: String) {
@@ -127,16 +127,16 @@ class PriceRefreshRepositoryTest {
         assertEquals(today.minusDays(400).toString(), dao.observeCierres().first().minOf { it.fecha })
         requests.clear()
 
-        repository.withHistory("a", since).refresh()
+        repository.refresh(ProductHistory("a", since))
         val seconds = (today.toEpochDay() - since.toEpochDay()) * 86400
         assertEquals(if (currency == "EUR") 1 else 2, requests.size)
         assertTrue(requests.all { "period1=${fixedNow.epochSecond - seconds}" in it })
         val close = dao.observeCierres().first().single { it.fecha == first.toString() }
         assertEquals(0, BigDecimal(expected).compareTo(BigDecimal(close.precioEur)))
-        assertTrue(dao.historico().all { it.desde == since.toString() })
+        assertEquals(since.toString(), dao.historico().single { it.clave == "p:a" }.desde)
         requests.clear()
         // El proveedor solo llega a la primera compra, no a los quince días anteriores.
-        repository.withHistory("a", since).refresh()
+        repository.refresh(ProductHistory("a", since))
         assertTrue(requests.isEmpty())
     }
 

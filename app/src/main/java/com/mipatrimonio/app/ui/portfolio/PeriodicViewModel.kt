@@ -25,7 +25,6 @@ internal data class PeriodicState(
     val busy: Boolean = false,
     val error: Exception? = null,
     val saved: PeriodicPlan? = null,
-    val rechecked: Boolean = false,
 )
 
 internal data class PeriodicOptions(val products: List<SyncProductoEntity>, val accounts: List<Account>)
@@ -89,7 +88,7 @@ internal class PeriodicViewModel(
             val result = try {
                 if (save) {
                     val actual = create(request)
-                    pending.copy(plan = actual, saved = actual.takeIf { it.newCount > 0 }, busy = false, rechecked = true)
+                    pending.copy(plan = actual, saved = actual.takeIf { it.newCount > 0 }, busy = false)
                 } else pending.copy(plan = review(request), busy = false)
             } catch (e: CancellationException) {
                 throw e

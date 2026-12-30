@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.SavedStateHandle
 import com.mipatrimonio.app.R
+import com.mipatrimonio.app.data.prices.ProductHistory
 import com.mipatrimonio.app.data.sync.PeriodicError
 import com.mipatrimonio.app.data.sync.PeriodicLine
 import com.mipatrimonio.app.data.sync.PeriodicPlan
@@ -51,7 +52,7 @@ internal fun PeriodicScreen(
             handle = handle,
             review = { request ->
                 editor.reviewPeriodic(request) { since ->
-                    container.sync.refreshPortfolio(container.prices.withHistory(request.productId, since))
+                    container.sync.refreshPortfolio(container.prices, ProductHistory(request.productId, since))
                 }
             },
             create = editor::createPeriodic)
@@ -143,7 +144,7 @@ private fun PeriodicReview(
                     if (missingAccount) FormError(stringResource(R.string.periodic_missing_account))
                     PeriodicFailure(state.error)
                     if (plan.newCount == 0) {
-                        Text(stringResource(if (state.rechecked) R.string.periodic_none_new else R.string.periodic_nothing))
+                        Text(stringResource(if (plan.lines.all { it.status == PeriodicStatus.DUPLICATE }) R.string.periodic_none_new else R.string.periodic_nothing))
                     } else Button(onClick = vm::save, enabled = !missingAccount,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(pluralStringResource(R.plurals.periodic_add, plan.newCount, plan.newCount))

@@ -196,17 +196,18 @@ class PortfolioEditor internal constructor(
         db.withTransaction { block(profile) }
     }
 
-    internal suspend fun <T> edit(block: suspend Edit.() -> T): T = edit(deferStart = false, block = block)
-
-    private suspend fun <T> edit(deferStart: Boolean, block: suspend Edit.() -> T): T = settings.investmentModeLock.withLock {
+    internal suspend fun <T> edit(block: suspend Edit.() -> T): T = settings.investmentModeLock.withLock {
         val change = Edit(editableProfile())
-        edit(change, deferStart, block).also {
-            if (change.started && change.profile != LOCAL_PROFILE) onEdited(change.accountTouched)
+        edit(change, block).also {
+            if (change.profile != LOCAL_PROFILE) onEdited(change.accountTouched)
         }
     }
 
-    private suspend fun <T> edit(change: Edit, deferStart: Boolean = false, block: suspend Edit.() -> T): T = db.withTransaction {
-        if (!deferStart) change.begin()
+    private suspend fun <T> edit(change: Edit, block: suspend Edit.() -> T): T = db.withTransaction {
+        if (change.profile != LOCAL_PROFILE) {
+            dao.markEdited(change.profile)
+            dao.ensureBase(change.profile)
+        }
         change.block()
     }
 
@@ -217,17 +218,6 @@ class PortfolioEditor internal constructor(
     }
 
     internal inner class Edit(val profile: String) {
-        var started = false
-            private set
-
-        suspend fun begin() {
-            if (profile != LOCAL_PROFILE) {
-                dao.markEdited(profile)
-                dao.ensureBase(profile)
-            }
-            started = true
-        }
-
         suspend fun queue(table: String, id: String, fields: JSONObject) {
             if (profile == LOCAL_PROFILE) return
             fields.put("perfil_id", profile)
@@ -308,6 +298,7 @@ class PortfolioEditor internal constructor(
         request: PeriodicRequest, refresh: suspend (LocalDate) -> Unit = {},
     ): PeriodicPlan {
         if (profile() != LOCAL_PROFILE) receiveBeforeEdit()
+        request.amountMinor()
         val since = request.periodicDates(today()).first().minusDays(15)
         read { profile ->
             val market = periodicMarket(profile, request.productId)
@@ -339,10 +330,12 @@ class PortfolioEditor internal constructor(
 
     internal suspend fun createPeriodic(request: PeriodicRequest): PeriodicPlan {
         if (profile() != LOCAL_PROFILE) receiveBeforeEdit()
-        return edit(deferStart = true) {
+        // Sin compras nuevas no se marca la cartera como editada.
+        val previous = read { planFor(it, request, periodicMarket(it, request.productId)) }
+        if (previous.newCount == 0) return previous
+        return edit {
             val plan = planFor(profile, request, periodicMarket(profile, request.productId))
             if (plan.newCount == 0) return@edit plan
-            begin()
             val account = request.accountId?.let { id ->
                 val available = db.accountDao().getAllForBackup().any {
                     it.id == id && it.deletedAt == null && !it.archived && it.currency == "EUR"

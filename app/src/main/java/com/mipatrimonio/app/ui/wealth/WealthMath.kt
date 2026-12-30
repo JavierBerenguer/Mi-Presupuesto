@@ -30,7 +30,6 @@ internal fun targetProgress(
     val own = target?.takeIf { it.active && (it.amountMinor ?: 0L) > current }
     val amount = own?.amountMinor ?: milestones.firstOrNull { it.amountMinor > current }?.amountMinor
         ?: return null
-    if (netWorth < amount - Long.MAX_VALUE) return null
     val fraction = current.toBigDecimal().divide(amount.toBigDecimal(), 8, RoundingMode.HALF_EVEN)
     return TargetProgress(own?.label, amount, fraction, amount - netWorth)
 }

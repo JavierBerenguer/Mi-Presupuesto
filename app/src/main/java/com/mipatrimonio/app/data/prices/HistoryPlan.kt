@@ -22,7 +22,7 @@ internal class HistoryPlan {
     val required = mutableSetOf<SeriesKey>()
 }
 
-internal data class ProductHistory(val id: String, val since: LocalDate)
+data class ProductHistory(val id: String, val since: LocalDate)
 
 internal suspend fun AppDatabase.historyPlan(
     profile: String, products: List<MarketProduct>, today: LocalDate, extra: ProductHistory? = null,
@@ -51,17 +51,13 @@ internal suspend fun AppDatabase.historyPlan(
             plan.days[series] = maxOf(plan.days[series] ?: DOWNLOAD_DAYS, today.toEpochDay() - from.toEpochDay())
         }
     }
-    val currencyStarts = mutableMapOf<String, LocalDate>()
     for (product in products) {
         val currencies = listOfNotNull(product.currency, product.backupCurrency.takeIf { product.backup != null })
             .map(::normalizedCurrency).filter { it != "EUR" }
         plan.currencies += currencies
         val keys = product.series()
         var start = minOf(year, starts[product.id] ?: year)
-        if (extra != null && product.id == extra.id) {
-            start = minOf(start, extra.since)
-            for (currency in currencies) currencyStarts[fxKey(currency).code] = start
-        }
+        if (product.id == extra?.id) start = minOf(start, extra.since)
         request("p:${product.id}", start,
             setOfNotNull(keys.principal, keys.backup) + currencies.map(::fxKey))
         for (alternative in keys.alternatives) {
@@ -78,9 +74,7 @@ internal suspend fun AppDatabase.historyPlan(
         REFERENCIAS.mapTo(plan.references) { SeriesKey(PriceSource.YAHOO, it) }
     }
     plan.required += plan.references
-    for (key in plan.references + plan.currencies.map(::fxKey)) {
-        request("s:${key.code}", minOf(earliest, currencyStarts[key.code] ?: earliest), setOf(key))
-    }
+    for (key in plan.references + plan.currencies.map(::fxKey)) request("s:${key.code}", earliest, setOf(key))
     return plan
 }
 

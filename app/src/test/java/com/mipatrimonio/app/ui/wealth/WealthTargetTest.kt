@@ -13,10 +13,6 @@ class WealthTargetTest {
     )
     private val goal = WealthTarget(true, 150L, "Entrada")
 
-    @Test fun noMuestraUnRestanteQueDesborda() {
-        assertNull(targetProgress(goal, Long.MIN_VALUE, milestones))
-    }
-
     @Test fun objetivoHastaAlcanzarloLuegoHitos() {
         val own = requireNotNull(targetProgress(goal, 75L, milestones))
         assertEquals("Entrada", own.label)

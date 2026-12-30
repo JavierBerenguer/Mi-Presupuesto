@@ -3,6 +3,8 @@ package com.mipatrimonio.app.data.sync
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.prices.COINGECKO_DAYS
+import com.mipatrimonio.app.data.prices.PriceSource
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
 import java.math.RoundingMode.HALF_EVEN
@@ -99,7 +101,7 @@ internal fun validatePeriodicRules(settings: JSONObject) {
     }
 }
 
-private fun PeriodicRequest.amountMinor(): Long {
+internal fun PeriodicRequest.amountMinor(): Long {
     if (amount.isBlank()) throw PeriodicError(R.string.periodic_missing_amount)
     val value = MoneyMath.parse(amount) ?: throw PeriodicError(R.string.periodic_invalid_amount, listOf(amount))
     if (value.signum() <= 0) throw PeriodicError(R.string.periodic_positive_amount)
@@ -121,7 +123,6 @@ internal fun PeriodicRequest.periodicDates(today: LocalDate): List<LocalDate> {
     if (until > today) throw PeriodicError(R.string.periodic_future)
     if (from > until) throw PeriodicError(R.string.periodic_reversed)
     InvestmentMovementRules.validateDate(from, today)
-    InvestmentMovementRules.validateDate(until, today)
     fun YearMonth.due() = atDay(minOf(day, lengthOfMonth()))
     val first = YearMonth.from(from).let { if (it.due() < from) it.plusMonths(1) else it }
     val last = YearMonth.from(until).let { if (it.due() > until) it.minusMonths(1) else it }
@@ -172,5 +173,6 @@ internal fun periodicPlan(
         PeriodicLine(date, price?.setScale(6, HALF_EVEN), close?.first, units, status)
     }
     return PeriodicPlan(request, product.nombre.ifBlank { product.id }.clean(), manual, cents, monthDay,
-        lines, limitedHistory = product.fuente.equals("coingecko", true) && dates.first() < today.minusDays(365))
+        lines, limitedHistory = product.fuente.equals(PriceSource.COINGECKO.id, true) &&
+            dates.first() < today.minusDays(COINGECKO_DAYS))
 }

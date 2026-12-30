@@ -108,19 +108,7 @@ internal class PortfolioUpload(
                 .put("aportado", it.aportadoMinor.amount())
         }
         if (dao.goalsFor(profile) == null) {
-            val preferences = dao.dataFor(LOCAL_PROFILE).apply {
-                remove(MOVES)
-                remove("objetivo")
-                val rules = remove("periodicas") as? JSONArray
-                if (rules != null) {
-                    val rentals = JSONArray()
-                    repeat(rules.length()) { index ->
-                        val rule = rules.getJSONObject(index)
-                        if (rule.optString("tipo") == "alquiler") rentals.put(rule)
-                    }
-                    if (rentals.length() > 0) put("periodicas", rentals)
-                }
-            }
+            val preferences = dao.dataFor(LOCAL_PROFILE).apply { remove(MOVES) }
             if (preferences.length() > 0) client.postRows("ajustes_cartera", listOf(preferences)) {
                 JSONObject().put("perfil_id", profile).put("datos", it)
             }
