@@ -164,7 +164,7 @@ class AppContainer(context: Context) {
     )
     val csvExportFiles = CsvExportFileStore(context.applicationContext.contentResolver)
     val csvExport = CsvExportService(CsvExportRepository(database))
-    val investmentExcelExport = InvestmentExcelExport(database, settings)
+    val investmentExcelExport = InvestmentExcelExport(database, sync.portfolioEditor)
     val importFiles = ImportFileStore(context.applicationContext.contentResolver)
     val tradeRepublicImport = TradeRepublicImportRepository(
         db = database,

@@ -5,7 +5,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-interface CsvExportFileAccess {
+fun interface CsvExportFileAccess {
     suspend fun write(uri: Uri, bytes: ByteArray)
 }
 

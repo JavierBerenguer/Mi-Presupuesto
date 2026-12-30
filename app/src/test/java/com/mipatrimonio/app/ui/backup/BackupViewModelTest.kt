@@ -167,10 +167,25 @@ class BackupViewModelTest {
     }
 
     @Test
+    fun otraOperacionConElSelectorAbiertoNoPierdeElArchivo() = runTest {
+        val files = MemoryFiles()
+        val viewModel = excelViewModel(files) { byteArrayOf(1, 2, 3) }
+        viewModel.openExportWarning(BackupExportFormat.EXCEL)
+        viewModel.prepareExport()
+        viewModel.uiState.first { it.pendingExport == BackupExportFormat.EXCEL }
+        viewModel.exportPickerOpened()
+        viewModel.cancelPendingCreate()
+        val uri = Uri.parse("content://test/exportacion.xlsx")
+        viewModel.writeExport(uri)
+        viewModel.uiState.first { it.notice == BackupNotice.EXCEL_EXPORTED }
+        assertTrue(files.read(uri).contentEquals(byteArrayOf(1, 2, 3)))
+    }
+
+    @Test
     fun falloDeEscrituraDeExcelPermiteReintentar() = runTest {
         val files = MemoryFiles()
         var fail = true
-        val viewModel = excelViewModel(files, CsvExportFileAccessForTest { uri, bytes ->
+        val viewModel = excelViewModel(files, CsvExportFileAccess { uri, bytes ->
             if (fail) throw java.io.IOException()
             files.write(uri, bytes)
         }) { byteArrayOf(1, 2, 3) }
@@ -200,10 +215,6 @@ class BackupViewModelTest {
         BackupService(BackupRepository(db, settingsRule.repository, "test", { 1 })),
         files, CsvExportService(CsvExportRepository(db)), output, createExcel = create,
     )
-
-    private class CsvExportFileAccessForTest(private val save: suspend (Uri, ByteArray) -> Unit) : CsvExportFileAccess {
-        override suspend fun write(uri: Uri, bytes: ByteArray) = save(uri, bytes)
-    }
 
     @Test
     fun `copia previa exige confirmar y cancelar no sube`() = runTest {

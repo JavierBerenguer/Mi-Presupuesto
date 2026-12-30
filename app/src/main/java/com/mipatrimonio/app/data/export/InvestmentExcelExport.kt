@@ -1,39 +1,32 @@
 package com.mipatrimonio.app.data.export
 
-import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
-import com.mipatrimonio.app.data.repository.SettingsRepository
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.data.sync.SyncRepository
 import com.mipatrimonio.app.data.sync.movementOrder
 import com.mipatrimonio.app.data.sync.nullableString
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-class InvestmentExcelExport(private val db: AppDatabase, private val settings: SettingsRepository) {
+class InvestmentExcelExport(private val db: AppDatabase, private val portfolio: PortfolioEditor) {
+    /** Nulo si no hay inversiones. */
     suspend fun create(): ByteArray? = withContext(Dispatchers.IO) {
-        val snapshot = settings.investmentModeLock.withLock {
-            val config = settings.settings.first()
-            val profile = config.investmentProfile
-            if (!config.canEditPortfolio || profile == null) return@withLock null
-            db.withTransaction {
-                val dao = db.syncDao()
-                val accounts = db.accountDao().getAllForBackup().filter { it.deletedAt == null }
-                InvestmentExcelRows(
-                    dao.productosForBackup(profile),
-                    dao.movimientosOf(profile),
-                    dao.valoracionesForBackup(profile),
-                    accounts.associate { SyncRepository.accountIdToRemoteId(it.id) to it.name },
-                )
-            }
-        } ?: return@withContext null
+        val snapshot = portfolio.read { profile ->
+            val dao = db.syncDao()
+            val accounts = db.accountDao().getAllForBackup().filter { it.deletedAt == null }
+            InvestmentExcelRows(
+                dao.productosForBackup(profile),
+                dao.movimientosOf(profile),
+                dao.valoracionesForBackup(profile),
+                accounts.associate { SyncRepository.accountIdToRemoteId(it.id) to it.name },
+            )
+        }
         snapshot.sheets().takeIf { sheets -> sheets.any { it.rows.isNotEmpty() } }?.let(::writeXlsx)
     }
 }
@@ -51,26 +44,32 @@ internal class InvestmentExcelRows(
         val activity = movements.filter {
             it.deletedAt == null && it.productoId in catalog && (it.tipo != "traspaso" || it.destinoId in catalog)
         }.sortedWith(movementOrder).flatMap(::movementRows)
-        val balances = valuations.filter { it.productoId in catalog }.map {
+        // La app no admite importar el valor de una deuda: el archivo entero dejaría de poder volver a importarse.
+        val balances = valuations.filter { row -> catalog[row.productoId]?.let { it.tipo != "deuda" } == true }.map {
             movementRow(LocalDate.parse(it.fecha), catalog.getValue(it.productoId), "saldo", null, it.valorMinor)
         }
         return listOf(
             XlsxSheet(
                 "Movimientos",
-                listOf("fecha", "identificador", "nombre", "tipo_producto", "tipo_movimiento", "unidades",
-                    "importe", "moneda", "comision", "retencion", "nota", "cuenta"),
-                listOf(13, 16, 28, 15, 17, 12, 12, 9, 11, 12, 30, 24),
+                listOf(
+                    XlsxColumn("fecha", 13, XlsxStyle.DATE), XlsxColumn("identificador", 16), XlsxColumn("nombre", 28),
+                    XlsxColumn("tipo_producto", 15), XlsxColumn("tipo_movimiento", 17),
+                    XlsxColumn("unidades", 12, XlsxStyle.NUMBER), XlsxColumn("importe", 12, XlsxStyle.NUMBER),
+                    XlsxColumn("moneda", 9), XlsxColumn("comision", 11, XlsxStyle.NUMBER),
+                    XlsxColumn("retencion", 12, XlsxStyle.NUMBER), XlsxColumn("nota", 30), XlsxColumn("cuenta", 24),
+                ),
                 (activity + balances).sortedBy { it.first() as LocalDate },
-                styles = mapOf(0 to 2, 5 to 3, 6 to 3, 8 to 3, 9 to 3),
                 minimumRows = 500,
             ),
             XlsxSheet(
                 "Productos",
-                listOf("Nombre", "Tipo", "Identificador", "Precio de", "Código", "Moneda", "Entidad",
-                    "Comisión anual", "Riesgo (1-7)"),
-                listOf(34, 12, 16, 14, 16, 9, 18, 15, 13),
+                listOf(
+                    XlsxColumn("Nombre", 34), XlsxColumn("Tipo", 12), XlsxColumn("Identificador", 16),
+                    XlsxColumn("Precio de", 14), XlsxColumn("Código", 16), XlsxColumn("Moneda", 9),
+                    XlsxColumn("Entidad", 18), XlsxColumn("Comisión anual", 15, XlsxStyle.PERCENT),
+                    XlsxColumn("Riesgo (1-7)", 13),
+                ),
                 catalog.values.map(::productRow),
-                styles = mapOf(7 to 4),
             ),
         )
     }

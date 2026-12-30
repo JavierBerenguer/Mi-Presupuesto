@@ -8,12 +8,15 @@ import java.time.temporal.ChronoUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+/** En el mismo orden que `cellXfs`. */
+internal enum class XlsxStyle { TEXT, HEADING, DATE, NUMBER, PERCENT }
+
+internal data class XlsxColumn(val title: String, val width: Int, val style: XlsxStyle = XlsxStyle.TEXT)
+
 internal data class XlsxSheet(
     val name: String,
-    val headings: List<String>,
-    val widths: List<Int>,
+    val columns: List<XlsxColumn>,
     val rows: List<List<Any?>>,
-    val styles: Map<Int, Int>,
     val minimumRows: Int = 1,
 )
 
@@ -76,28 +79,28 @@ private fun Writer.writeSheet(sheet: XlsxSheet) {
         <pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>
         <selection pane="bottomLeft" activeCell="A2" sqref="A2"/>
         </sheetView></sheetViews><cols>""")
-    sheet.widths.forEachIndexed { index, width ->
-        val column = index + 1
-        write("""<col min="$column" max="$column" width="$width" customWidth="1"/>""")
+    sheet.columns.forEachIndexed { index, column ->
+        val number = index + 1
+        write("""<col min="$number" max="$number" width="${column.width}" customWidth="1"/>""")
     }
     write("""</cols><sheetData><row r="1" ht="22" customHeight="1">""")
-    sheet.headings.forEachIndexed { column, value -> writeCell(1, column, 1, value) }
+    sheet.columns.forEachIndexed { index, column -> writeCell(1, index, XlsxStyle.HEADING, column.title) }
     write("</row>")
     for (row in 2..maxOf(sheet.minimumRows, sheet.rows.size + 1)) {
         val values = sheet.rows.getOrNull(row - 2)
         write("""<row r="$row">""")
-        sheet.headings.indices.forEach { column ->
-            writeCell(row, column, sheet.styles[column] ?: 0, values?.get(column))
+        sheet.columns.forEachIndexed { index, column ->
+            writeCell(row, index, column.style, values?.get(index))
         }
         write("</row>")
     }
     write("</sheetData></worksheet>")
 }
 
-private fun Writer.writeCell(row: Int, column: Int, style: Int, value: Any?) {
-    if ((value == null || value == "") && style == 0) return
+private fun Writer.writeCell(row: Int, column: Int, style: XlsxStyle, value: Any?) {
+    if ((value == null || value == "") && style == XlsxStyle.TEXT) return
     val address = "${'A' + column}$row"
-    val cell = "<c r=\"$address\" s=\"$style\""
+    val cell = "<c r=\"$address\" s=\"${style.ordinal}\""
     when (value) {
         null -> write("$cell/>")
         is String -> write("""$cell t="inlineStr"><is><t xml:space="preserve">${xmlText(value)}</t></is></c>""")

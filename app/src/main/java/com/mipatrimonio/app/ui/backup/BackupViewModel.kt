@@ -86,7 +86,7 @@ class BackupViewModel(
     private val cloudRepository: CloudBackupRepository? = null,
     private val createCloudBackup: suspend (CharArray) -> Pair<ByteArray, BackupSummary> = service::create,
     private val verifyCloudBackup: suspend (ByteArray, CharArray, BackupSummary) -> BackupSummary = service::verify,
-    private val createExcel: suspend () -> ByteArray? = { null },
+    private val createExcel: suspend () -> ByteArray? = { error("Exportación a Excel sin configurar") },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = mutableState.asStateFlow()
@@ -95,7 +95,9 @@ class BackupViewModel(
     private var createdBytes: ByteArray? = null
     private var createdSummary: BackupSummary? = null
     private var restoreData: BackupData? = null
-    private data class PreparedExport(val bytes: ByteArray, val csvRowCounts: Map<String, Int> = emptyMap())
+    private data class PreparedExport(
+        val format: BackupExportFormat, val bytes: ByteArray, val csvRowCounts: Map<String, Int> = emptyMap(),
+    )
 
     private var preparedExport: PreparedExport? = null
     private var cloudRestoreBytes: ByteArray? = null
@@ -454,8 +456,8 @@ class BackupViewModel(
         viewModelScope.launch {
             try {
                 preparedExport = when (format) {
-                    BackupExportFormat.CSV -> csvService.create().let { PreparedExport(it.bytes, it.rowCounts) }
-                    BackupExportFormat.EXCEL -> createExcel()?.let { PreparedExport(it) }
+                    BackupExportFormat.CSV -> csvService.create().let { PreparedExport(format, it.bytes, it.rowCounts) }
+                    BackupExportFormat.EXCEL -> createExcel()?.let { PreparedExport(format, it) }
                 }
                 mutableState.value = if (preparedExport == null) {
                     BackupUiState(notice = BackupNotice.NO_INVESTMENTS)
@@ -465,7 +467,7 @@ class BackupViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                showExportError(format, error)
+                showError(error)
             }
         }
     }
@@ -482,8 +484,8 @@ class BackupViewModel(
     }
 
     fun writeExport(uri: Uri) {
-        val format = mutableState.value.activeExport ?: return
         val archive = preparedExport ?: return
+        val format = archive.format
         preparedExport = null
         mutableState.value = BackupUiState(busy = true, operation = BackupOperation.EXPORTING, activeExport = format)
         viewModelScope.launch {
@@ -499,7 +501,7 @@ class BackupViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                showExportError(format, error)
+                showError(error)
             } finally {
                 archive.bytes.fill(0)
             }
@@ -509,11 +511,6 @@ class BackupViewModel(
     override fun onCleared() {
         preparedExport?.bytes?.fill(0)
         super.onCleared()
-    }
-
-    private fun showExportError(format: BackupExportFormat, error: Exception) {
-        if (format == BackupExportFormat.CSV) showError(error)
-        else mutableState.value = BackupUiState(error = "")
     }
 
     private fun showError(error: Throwable) {

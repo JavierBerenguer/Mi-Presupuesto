@@ -14,6 +14,7 @@ import com.mipatrimonio.app.data.importer.investments.importarInversiones
 import com.mipatrimonio.app.data.importer.investments.leerTabla
 import com.mipatrimonio.app.data.importer.investments.num
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import java.math.BigDecimal
@@ -48,7 +49,7 @@ class InvestmentExcelExportTest {
         val web = fixture.getJSONObject("hojas")
         for (sheet in sheets) {
             val expected = web.getJSONArray(sheet.name)
-            val actual = listOf(sheet.headings) + sheet.rows
+            val actual = listOf(sheet.columns.map { it.title }) + sheet.rows
             assertEquals(expected.length(), actual.size)
             actual.forEachIndexed { index, row ->
                 val reference = expected.getJSONArray(index)
@@ -86,6 +87,14 @@ class InvestmentExcelExportTest {
         assertEquals(0, leerTabla("export.xlsx", writeXlsx(sheets)).single().second.num("unidades").signum())
         assertNotNull(leerTabla("export.xlsx", writeXlsx(sheets)).single().second["unidades"])
         assertTrue(sheets.last().rows.all { it[6] == "" })
+    }
+
+    @Test fun elValorDeUnaDeudaNoImpideVolverAImportar() {
+        val debt = products.first().entity("test").copy(id = "debt", nombre = "Hipoteca", tipo = "deuda")
+        val value = SyncValoracionEntity("v", "test", "debt", "2025-01-02", 100L)
+        val sheets = InvestmentExcelRows(listOf(debt), emptyList(), listOf(value), emptyMap()).sheets()
+        assertTrue(sheets.first().rows.isEmpty())
+        assertEquals("Hipoteca", sheets.last().rows.single().first())
     }
 
     @Test fun reimportaSinDuplicarYReproduceOperacionesEnCarteraVacia() = runTest {
@@ -128,7 +137,9 @@ class InvestmentExcelExportTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
-            val exporter = InvestmentExcelExport(db, settings.repository)
+            val exporter = InvestmentExcelExport(db, PortfolioEditor(
+                db, settings.repository, { LocalDate.of(2025, 1, 2) }, { "2025-01-02T00:00:00Z" },
+            ))
             assertNull(exporter.create())
             val dao = db.syncDao()
             val local = products.first().entity(LOCAL_PROFILE)
@@ -153,7 +164,7 @@ class InvestmentExcelExportTest {
             assertTrue(cloudCatalog.contains("Fondo nube"))
             assertFalse(cloudCatalog.contains("Europa"))
             settings.repository.setLiteMode(true)
-            assertNull(exporter.create())
+            assertTrue(runCatching { exporter.create() }.exceptionOrNull() is IllegalStateException)
         } finally {
             db.close()
         }
