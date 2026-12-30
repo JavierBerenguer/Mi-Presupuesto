@@ -31,18 +31,29 @@ import org.json.JSONObject
 
 data class PriceRefreshResult(val failedProducts: Int = 0, val catalogUnavailable: Boolean = false)
 
-class PriceRefreshRepository(
+class PriceRefreshRepository private constructor(
     private val authProvider: suspend () -> SyncAuthClient?,
     private val db: AppDatabase,
     private val providers: PriceProviderRepository,
     private val reserves: ReservePrices,
-    private val market: MarketHttp = RestrictedMarketHttp(),
-    private val now: () -> Instant = Instant::now,
+    private val market: MarketHttp,
+    private val now: () -> Instant,
     /** Fuera del hilo de la pantalla: leer años de cierres lleva su tiempo. */
-    private val work: CoroutineContext = Dispatchers.Default,
-    private val cloudProfile: suspend () -> String? = { null },
+    private val work: CoroutineContext,
+    private val cloudProfile: suspend () -> String?,
+    private val turn: Mutex,
+    private val extra: ProductHistory?,
 ) {
-    private val turn = Mutex()
+    constructor(
+        authProvider: suspend () -> SyncAuthClient?, db: AppDatabase, providers: PriceProviderRepository,
+        reserves: ReservePrices, market: MarketHttp = RestrictedMarketHttp(), now: () -> Instant = Instant::now,
+        work: CoroutineContext = Dispatchers.Default, cloudProfile: suspend () -> String? = { null },
+    ) : this(authProvider, db, providers, reserves, market, now, work, cloudProfile, Mutex(), null)
+
+    internal fun withHistory(productId: String, since: LocalDate) = PriceRefreshRepository(
+        authProvider, db, providers, reserves, market, now, work, cloudProfile, turn, ProductHistory(productId, since),
+    )
+
     private val exposures = ExposureRefresh(db, providers, market)
 
     suspend fun completeHistory() = withContext(work) {
@@ -64,6 +75,16 @@ class PriceRefreshRepository(
     suspend fun refresh(): PriceRefreshResult = withContext(work) {
         turn.withLock {
             val local = providers.localOnly()
+            if (extra != null) {
+                val mark = db.syncDao().historico().find { it.clave == "p:${extra.id}" }
+                if (mark != null) {
+                    if (mark.desde <= extra.since.toString()) return@withLock PriceRefreshResult()
+                    val product = db.syncDao().producto(extra.id)
+                    if (product?.fuente.equals(PriceSource.COINGECKO.id, ignoreCase = true) &&
+                        mark.desde <= now().atZone(ZoneOffset.UTC).toLocalDate().minusDays(COINGECKO_DAYS).toString()
+                    ) return@withLock PriceRefreshResult()
+                }
+            }
             val client = if (local) null else authProvider() ?: return@withLock PriceRefreshResult()
             download(client, if (local) LOCAL_PROFILE else cloudProfile(), providers.load(), automatic = false)
         }
@@ -86,7 +107,17 @@ class PriceRefreshRepository(
                 val ids = dao.productosForBackup(it).filter { row -> row.deletedAt == null }.map { row -> row.id }.toSet()
                 products.filter { product -> product.id in ids }
             }
-            db.historyPlan(it, active, today)
+            db.historyPlan(it, active, today, extra)
+        }
+        if (extra != null && profile != null && history != null) {
+            val requested = history.pending(settings).filterKeys { it.clave == "p:${extra.id}" }.attempts()
+            val previous = dao.intento(profile)
+            if (previous?.lineSequence()?.firstOrNull() == today.toString()) {
+                val answered = readAttempts(previous)
+                if (requested.all { (key, since) -> answered[key]?.let { it <= since } == true }) {
+                    return PriceRefreshResult()
+                }
+            }
         }
         val currencies = (products.flatMap { product ->
             listOf(product.currency, product.backupCurrency.takeIf { product.backup != null } ?: "EUR")
@@ -146,7 +177,7 @@ class PriceRefreshRepository(
                             (previous[mark.clave]?.let { it > mark.desde } ?: true)
                     }.keys
                     dao.upsertHistorico(completed.toList())
-                    if (automatic || client != null) {
+                    if (automatic || client != null || extra != null) {
                         val missing = history.pending(settings) - completed
                         val answered = missing.filter { (mark, keys) ->
                             mark.clave.removePrefix("p:") !in changed && keys.none { responses[it] == null }
@@ -225,7 +256,7 @@ class PriceRefreshRepository(
                     try {
                         val span = days[key] ?: DOWNLOAD_DAYS
                         market.series(key.source, key.code, refreshTime,
-                            if (key.source == PriceSource.COINGECKO) minOf(365L, span) else span, settings[provider].secret)
+                            if (key.source == PriceSource.COINGECKO) minOf(COINGECKO_DAYS, span) else span, settings[provider].secret)
                             .also { providers.report(provider, null) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -322,6 +353,7 @@ class PriceRefreshRepository(
 
     private companion object {
         const val PAGE_SIZE = 200
+        const val COINGECKO_DAYS = 365L
         const val UPLOAD_DAYS = 14L
         const val MAX_DOWNLOADS = 4
         const val DOWNLOAD_TIMEOUT_MS = 60_000L

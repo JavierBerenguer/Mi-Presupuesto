@@ -22,7 +22,11 @@ internal class HistoryPlan {
     val required = mutableSetOf<SeriesKey>()
 }
 
-internal suspend fun AppDatabase.historyPlan(profile: String, products: List<MarketProduct>, today: LocalDate): HistoryPlan {
+internal data class ProductHistory(val id: String, val since: LocalDate)
+
+internal suspend fun AppDatabase.historyPlan(
+    profile: String, products: List<MarketProduct>, today: LocalDate, extra: ProductHistory? = null,
+): HistoryPlan {
     val plan = HistoryPlan()
     val dao = syncDao()
     val marks = dao.historico().associate { it.clave to LocalDate.parse(it.desde) }
@@ -47,12 +51,18 @@ internal suspend fun AppDatabase.historyPlan(profile: String, products: List<Mar
             plan.days[series] = maxOf(plan.days[series] ?: DOWNLOAD_DAYS, today.toEpochDay() - from.toEpochDay())
         }
     }
+    val currencyStarts = mutableMapOf<String, LocalDate>()
     for (product in products) {
         val currencies = listOfNotNull(product.currency, product.backupCurrency.takeIf { product.backup != null })
             .map(::normalizedCurrency).filter { it != "EUR" }
         plan.currencies += currencies
         val keys = product.series()
-        request("p:${product.id}", minOf(year, starts[product.id] ?: year),
+        var start = minOf(year, starts[product.id] ?: year)
+        if (extra != null && product.id == extra.id) {
+            start = minOf(start, extra.since)
+            for (currency in currencies) currencyStarts[fxKey(currency).code] = start
+        }
+        request("p:${product.id}", start,
             setOfNotNull(keys.principal, keys.backup) + currencies.map(::fxKey))
         for (alternative in keys.alternatives) {
             plan.days[keys.principal]?.let { plan.days[alternative] = it }
@@ -68,7 +78,9 @@ internal suspend fun AppDatabase.historyPlan(profile: String, products: List<Mar
         REFERENCIAS.mapTo(plan.references) { SeriesKey(PriceSource.YAHOO, it) }
     }
     plan.required += plan.references
-    for (key in plan.references + plan.currencies.map(::fxKey)) request("s:${key.code}", earliest, setOf(key))
+    for (key in plan.references + plan.currencies.map(::fxKey)) {
+        request("s:${key.code}", minOf(earliest, currencyStarts[key.code] ?: earliest), setOf(key))
+    }
     return plan
 }
 

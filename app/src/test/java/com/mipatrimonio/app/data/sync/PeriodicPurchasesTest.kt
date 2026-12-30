@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -10,14 +11,14 @@ import org.junit.Test
 
 class PeriodicPurchasesTest {
     private val today = LocalDate.of(2024, 5, 31)
-    private val request = PeriodicRequest("f", "100,01", "31", "2024-02-29", "2024-05-31")
+    private val request = PeriodicRequest("f", "100,01", "31", LocalDate.parse("2024-02-29"), today)
     private val product = SyncProductoEntity("f", "p", "Mi fondo", null, "fondo", "EUR", null, null, "", "yahoo")
-    private val prices = mapOf(
-        LocalDate.parse("2024-02-22") to BigDecimal("3"),
-        LocalDate.parse("2024-03-28") to BigDecimal("23.4567894"),
-        LocalDate.parse("2024-04-22") to BigDecimal("4"),
-        LocalDate.parse("2024-06-01") to BigDecimal("9"),
-    )
+    private val prices = PortfolioMarket(listOf(product), emptyList(), listOf(
+        SyncCierreEntity("f", "2024-02-22", "3"),
+        SyncCierreEntity("f", "2024-03-28", "23.4567894"),
+        SyncCierreEntity("f", "2024-04-22", "4"),
+        SyncCierreEntity("f", "2024-06-01", "9"),
+    ))
 
     @Test fun febreroSemanaSantaYPreciosFueraDelMargen() {
         val plan = periodicPlan(request, product, emptyList(), prices, today)
@@ -44,11 +45,11 @@ class PeriodicPurchasesTest {
     }
 
     @Test fun fechasInclusivasYLimiteDeCincuentaAnos() {
-        val feb = "2023-02-28"
-        assertEquals(listOf(LocalDate.parse(feb)), periodicDates(request.copy(from = feb, until = feb), today))
-        assertEquals(600, periodicDates(request.copy(from = "1974-06-01", until = ""), today).size)
+        val feb = LocalDate.parse("2023-02-28")
+        assertEquals(listOf(feb), request.copy(from = feb, until = feb).periodicDates(today))
+        assertEquals(600, request.copy(from = LocalDate.parse("1974-06-01")).periodicDates(today).size)
         val error = assertThrows(PeriodicError::class.java) {
-            periodicDates(request.copy(from = "1974-05-31"), today)
+            request.copy(from = LocalDate.parse("1974-05-31")).periodicDates(today)
         }
         assertEquals(R.string.periodic_limit, error.resource)
         assertEquals(listOf(601), error.args)
@@ -57,11 +58,9 @@ class PeriodicPurchasesTest {
     @Test fun erroresDeLaPeticion() {
         val cases = listOf(
             request.copy(productId = "") to R.string.periodic_invalid_product,
-            request.copy(from = "2023-02-29") to R.string.periodic_invalid_from,
-            request.copy(until = "2024-02-30") to R.string.periodic_invalid_until,
-            request.copy(until = "2024-06-01") to R.string.periodic_future,
-            request.copy(until = "2024-02-28") to R.string.periodic_reversed,
-            request.copy(from = "2024-05-01", until = "2024-05-30") to R.string.periodic_empty,
+            request.copy(until = today.plusDays(1)) to R.string.periodic_future,
+            request.copy(until = request.from.minusDays(1)) to R.string.periodic_reversed,
+            request.copy(from = today.withDayOfMonth(1), until = today.minusDays(1)) to R.string.periodic_empty,
             request.copy(day = "1,5") to R.string.periodic_day_range,
             request.copy(day = "32") to R.string.periodic_day_range,
             request.copy(amount = "-1") to R.string.periodic_positive_amount,
@@ -71,15 +70,30 @@ class PeriodicPurchasesTest {
         )
         for ((input, code) in cases) {
             val error = assertThrows(PeriodicError::class.java) {
-                periodicPlan(input, product, emptyList(), emptyMap(), today)
+                periodicPlan(input, product, emptyList(), prices.copy(closes = emptyList()), today)
             }
             assertEquals(input.toString(), code, error.resource)
         }
     }
 
+    @Test fun validaFechasYProductosAntesDeGuardar() {
+        val old = LocalDate.of(1949, 12, 31)
+        assertThrows(IllegalArgumentException::class.java) {
+            periodicPlan(request.copy(from = old, until = old), product, emptyList(), prices, today)
+        }
+        val manual = product.copy(fuente = null)
+        assertTrue(periodicPlan(request, manual, emptyList(), prices, today).manual)
+        assertThrows(PeriodicError::class.java) {
+            periodicPlan(request, manual.copy(tipo = "private_equity"), emptyList(), prices, today)
+        }
+        val coin = product.copy(fuente = "coingecko")
+        assertTrue(periodicPlan(request.copy(from = today.minusYears(2)), coin, emptyList(), prices, today).limitedHistory)
+        assertFalse(periodicPlan(request, coin, emptyList(), prices, today).limitedHistory)
+    }
+
     @Test fun cincoDiasYDosPorCientoConMinimoDeUnEuroInclusivos() {
-        val last = request.copy(from = today.toString(), amount = "100")
-        val row = periodicPlan(last, product.copy(fuente = "manual"), emptyList(), emptyMap(), today)
+        val last = request.copy(from = today, amount = "100")
+        val row = periodicPlan(last, product.copy(fuente = "manual"), emptyList(), prices, today)
             .newMovements("p", "").single()
         fun duplicate(movement: SyncMovimientoEntity, amount: String = "100") =
             periodicPlan(last.copy(amount = amount), product, listOf(movement), prices, today)

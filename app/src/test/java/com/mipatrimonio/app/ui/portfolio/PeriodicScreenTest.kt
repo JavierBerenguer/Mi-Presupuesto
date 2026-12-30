@@ -12,9 +12,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.data.db.SyncProductoEntity
-import com.mipatrimonio.app.data.sync.PeriodicLine
-import com.mipatrimonio.app.data.sync.PeriodicPlan
-import com.mipatrimonio.app.data.sync.PeriodicRequest
+import androidx.lifecycle.SavedStateHandle
+import com.mipatrimonio.app.data.db.SyncCierreEntity
+import com.mipatrimonio.app.data.sync.PortfolioMarket
+import com.mipatrimonio.app.data.sync.periodicPlan
 import com.mipatrimonio.app.data.sync.PeriodicStatus
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
 import java.time.LocalDate
@@ -33,29 +34,25 @@ class PeriodicScreenTest {
     private val product = SyncProductoEntity("p", "profile", "Fondo", null,
         "fondo", "EUR", null, null, "", fuente = "yahoo")
 
-    private fun plan(request: PeriodicRequest, status: PeriodicStatus) = PeriodicPlan(
-        request, product.nombre, false, 123456L, 1,
-        listOf(
-            if (status == PeriodicStatus.NO_PRICE) PeriodicLine(date, null, null, null, status)
-            else PeriodicLine(date, "10.000000".toBigDecimal(), date, "123.456".toBigDecimal(), status),
-        ),
-    )
-
     private fun open(status: PeriodicStatus) {
-        val vm = PeriodicViewModel(null, date, flowOf(listOf(product)), flowOf(emptyList()),
-            review = { plan(it, status) }, create = {
-                plan(it, PeriodicStatus.DUPLICATE).also { updated -> updated.newMovements("profile", "") }
+        val close = if (status == PeriodicStatus.NO_PRICE) date.minusDays(8) else date
+        val market = PortfolioMarket(listOf(product), emptyList(), listOf(SyncCierreEntity("p", close.toString(), "10")))
+        val handle = SavedStateHandle()
+        val vm = PeriodicViewModel(null, date, flowOf(listOf(product)), flowOf(emptyList()), handle,
+            review = { periodicPlan(it, product, emptyList(), market, date) }, create = {
+                val arrived = periodicPlan(it, product, emptyList(), market, date).newMovements("profile", "")
+                periodicPlan(it, product, arrived, market, date)
             })
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
-                MiPatrimonioTheme { PeriodicScreen(null, {}, vm) }
+                MiPatrimonioTheme { PeriodicScreen(null, {}, handle, vm) }
             }
         }
         compose.onNodeWithText("Fondo").assertExists()
         compose.onNodeWithText("Importe mensual").performScrollTo().performTextInput("1234.56")
         compose.onNodeWithText("Sin cuenta").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Revisar compras").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("1 234.56 € al mes, el día 1").assertIsDisplayed()
+        compose.onNodeWithText("1\u00A0234.56 € al mes, el día 1").assertIsDisplayed()
     }
 
     @Test fun revisaEn320DpConLetraGrandeYAvisaSiLlegaLaCompraAlGuardar() {

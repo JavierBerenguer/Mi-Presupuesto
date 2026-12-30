@@ -94,6 +94,52 @@ class PriceRefreshRepositoryTest {
         return PriceRefreshRepository(auth, db, providers, reserves, market, now, EmptyCoroutineContext)
     }
 
+    @Test fun revisionAmpliaCuatrocientosDiasACincoAniosEnEuros() = runTest {
+        checkPeriodicHistory("EUR", "10")
+    }
+
+    @Test fun revisionAmpliaTambienElCambioDeDivisa() = runTest {
+        checkPeriodicHistory("USD", "9")
+    }
+
+    @Test fun revisionNoVuelveAPedirElAnioCompletoDeCoinGecko() = runTest {
+        val repository = localRepository(MarketHttp { throw AssertionError("Descarga repetida") }) { true }
+        val dao = db.syncDao()
+        dao.upsertProducto(requireNotNull(dao.producto("a")).copy(fuente = PriceSource.COINGECKO.id))
+        dao.upsertHistorico(listOf(com.mipatrimonio.app.data.db.SyncHistoricoEntity("p:a", "2025-12-22")))
+        repository.withHistory("a", LocalDate.parse("2021-12-07")).refresh()
+    }
+
+    private suspend fun checkPeriodicHistory(currency: String, expected: String) {
+        val today = LocalDate.parse("2026-12-22")
+        val first = today.minusYears(5)
+        val since = first.minusDays(15)
+        val requests = mutableListOf<String>()
+        val repository = localRepository(MarketHttp { url ->
+            requests += url
+            val price = if ("USDEUR" in url) "0.9" else "10"
+            val oldest = if ("period1=${fixedNow.epochSecond - 400L * 86400}" in url) today.minusDays(400) else first
+            yahooBody(listOf(oldest.toString(), today.toString()), listOf(price, price))
+        }) { true }
+        val dao = db.syncDao()
+        dao.upsertProducto(requireNotNull(dao.producto("a")).copy(moneda = currency))
+        repository.refresh()
+        assertEquals(today.minusDays(400).toString(), dao.observeCierres().first().minOf { it.fecha })
+        requests.clear()
+
+        repository.withHistory("a", since).refresh()
+        val seconds = (today.toEpochDay() - since.toEpochDay()) * 86400
+        assertEquals(if (currency == "EUR") 1 else 2, requests.size)
+        assertTrue(requests.all { "period1=${fixedNow.epochSecond - seconds}" in it })
+        val close = dao.observeCierres().first().single { it.fecha == first.toString() }
+        assertEquals(0, BigDecimal(expected).compareTo(BigDecimal(close.precioEur)))
+        assertTrue(dao.historico().all { it.desde == since.toString() })
+        requests.clear()
+        // El proveedor solo llega a la primera compra, no a los quince días anteriores.
+        repository.withHistory("a", since).refresh()
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun historialLocalSeAmpliaSoloAlRetrocederLaPrimeraCompra() = runTest {
         val requests = mutableListOf<String>()
         var fail = true

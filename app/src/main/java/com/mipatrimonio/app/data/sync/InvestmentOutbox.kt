@@ -64,7 +64,15 @@ internal class InvestmentOutbox(
             val data = current?.optJSONObject("datos") ?: JSONObject()
             if (delta.isNull(key)) data.remove(key)
             else if (key == MOVES) data.put(key, delta.getJSONObject(key).mergedInto(data.moveRows()))
-            else data.put(key, delta.get(key))
+            else if (key == "periodicas") data.put(key, delta.getJSONArray(key).mergedPurchases(data.optJSONArray(key)))
+            else if (key == "objetivo" && change.optBoolean("soloSiFalta") && data.has(key)) {
+                db.withTransaction {
+                    if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction
+                    dao.deleteOutbox(row.id)
+                    if (!hasPendingGoals(profile)) dao.receiveGoals(requireNotNull(current))
+                }
+                return OutboxResult.SENT
+            } else data.put(key, delta.get(key))
             val body = JSONObject().put("datos", data)
             val request = if (current == null) {
                 body.put("perfil_id", profile).put("titular", JSONObject.NULL).put("moneda", "EUR")

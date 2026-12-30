@@ -48,12 +48,13 @@ internal fun GoalPage(state: GoalsState, onDone: () -> Unit, content: @Composabl
 /** Guardar y, si ya había un objetivo, quitarlo tras preguntar. */
 @Composable
 internal fun GoalActions(
-    state: GoalsState, canSave: Boolean, onSave: () -> Unit, @StringRes remove: Int, onRemove: (() -> Unit)?,
+    state: GoalsState, canSave: Boolean, onSave: () -> Unit,
+    @StringRes remove: Int? = null, onRemove: (() -> Unit)? = null,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
     state.error?.let { FormError(it.ifEmpty { stringResource(R.string.goal_save_failed) }) }
     Button(onSave, Modifier.fillMaxWidth(), enabled = canSave && !state.saving) { Text(stringResource(R.string.common_save)) }
-    if (onRemove == null) return
+    if (remove == null || onRemove == null) return
     TextButton({ asking = true }, Modifier.fillMaxWidth(), enabled = !state.saving) { Text(stringResource(remove)) }
     if (asking) ConfirmDialog(
         stringResource(remove), stringResource(R.string.goal_remove_text),

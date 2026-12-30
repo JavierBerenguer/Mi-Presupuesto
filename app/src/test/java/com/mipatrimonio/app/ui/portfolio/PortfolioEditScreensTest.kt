@@ -36,6 +36,7 @@ import com.mipatrimonio.app.data.sync.PortfolioSyncTest
 import com.mipatrimonio.app.data.sync.PortfolioTotal
 import com.mipatrimonio.app.data.sync.Goals
 import com.mipatrimonio.app.data.sync.WealthTarget
+import com.mipatrimonio.app.ui.goals.WealthTargetContent
 import com.mipatrimonio.app.ui.goals.GoalPage
 import com.mipatrimonio.app.ui.goals.GoalsState
 import com.mipatrimonio.app.testutil.SettingsStoreRule

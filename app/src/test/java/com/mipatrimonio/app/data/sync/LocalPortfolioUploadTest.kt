@@ -124,7 +124,7 @@ internal class LocalPortfolioUploadTest : PortfolioSyncTest() {
         val editor = sync.portfolioEditor
         val id = editor.saveProduct(product = fund)
         editor.goals.saveTarget(WealthTarget(true, 450000L, "Viaje"))
-        editor.createPeriodic(PeriodicRequest(id, "12.34", "2", day.toString(), day.toString()))
+        editor.createPeriodic(PeriodicRequest(id, "12.34", "2", day, day))
         connect()
         assertTrue(sync.uploadLocalPortfolio())
         val data = read("ajustes_cartera", "p").getJSONObject("datos")
@@ -137,14 +137,37 @@ internal class LocalPortfolioUploadTest : PortfolioSyncTest() {
         assertEquals(id, rules.getJSONObject(2).getString("producto"))
     }
 
+    @Test fun conservaElObjetivoCreadoEnLaWebDuranteLaSubida() = runBlocking {
+        encrypted()
+        profile()
+        sync.portfolioEditor.saveProduct(product = fund)
+        sync.portfolioEditor.goals.saveTarget(WealthTarget(true, 450000L, "Viaje"))
+        connect()
+        transport = SyncTransport { request ->
+            if (request.method == "POST" && "/productos?" in request.pathAndQuery) {
+                seed("ajustes_cartera", """{"perfil_id":"p","datos":{
+                    "objetivo":{"activo":true,"importe":123,"etiqueta":"Web","elegido":true}}}""")
+            }
+            server.handle(request)
+        }
+        assertTrue(sync.uploadLocalPortfolio())
+        val data = read("ajustes_cartera", "p").getJSONObject("datos")
+        assertEquals(WealthTarget(true, 12300L, "Web"), GoalRules.readTarget(data))
+        assertEquals(GoalRules.readTarget(data), sync.portfolioEditor.goals.load().target)
+        assertTrue(dao.outboxFor("ajustes_cartera").isEmpty())
+    }
+
     @Test fun conservaObjetivosExistentes() = runBlocking {
         profile()
-        seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200]}}""")
+        seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200],
+            "objetivo":{"activo":true,"importe":123,"etiqueta":"Web","elegido":true}}}""")
         sync.portfolioEditor.saveProduct(product = fund)
+        sync.portfolioEditor.goals.saveTarget(WealthTarget(true, 450000L, "Viaje"))
         sync.portfolioEditor.goals.saveMilestones(listOf(12300L))
         connect()
         assertTrue(sync.uploadLocalPortfolio())
         assertEquals(200, read("ajustes_cartera", "p").getJSONObject("datos").getJSONArray("hitos").getInt(0))
+        assertEquals(WealthTarget(true, 12300L, "Web"), sync.portfolioEditor.goals.load().target)
     }
 
     @Test fun productoBorradoEnLaCuentaTambienImpideLaSubida() = runBlocking {

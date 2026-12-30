@@ -1,5 +1,7 @@
 package com.mipatrimonio.app.ui.portfolio
 
+import androidx.lifecycle.SavedStateHandle
+
 import com.mipatrimonio.app.data.sync.PeriodicLine
 import com.mipatrimonio.app.data.sync.PeriodicPlan
 import com.mipatrimonio.app.data.sync.PeriodicRequest
@@ -26,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class PeriodicViewModelTest {
     private val day = LocalDate.of(2026, 1, 1)
-    private val request = PeriodicRequest("f", "20", "1", "2025-12-01", "2026-01-01")
+    private val request = PeriodicRequest("f", "20", "1", day.minusMonths(1), day)
     private val line = PeriodicLine(day, null, null, null, PeriodicStatus.NEW)
     private val review = PeriodicPlan(request, "Fondo", true, 2000, 1, listOf(line.copy(date = day.minusMonths(1)), line))
 
@@ -36,7 +38,7 @@ class PeriodicViewModelTest {
     @Test fun dobleToqueDuranteYDespuesDelGuardado() = runTest {
         val result = CompletableDeferred<PeriodicPlan>()
         var calls = 0
-        val vm = PeriodicViewModel("f", day, emptyFlow(), emptyFlow(), { review }) {
+        val vm = PeriodicViewModel("f", day, emptyFlow(), emptyFlow(), review = { review }) {
             calls++
             result.await()
         }
@@ -45,6 +47,7 @@ class PeriodicViewModelTest {
         vm.preview(request)
         vm.save()
         vm.save()
+        vm.backToForm()
         vm.edit(request.copy(amount = "999"))
         assertTrue(vm.uiState.value.busy)
         assertEquals(request, vm.uiState.value.draft)
@@ -57,9 +60,25 @@ class PeriodicViewModelTest {
         assertEquals(1, calls)
     }
 
+    @Test fun volverCancelaLaBusquedaYElBorradorSeRestaura() = runTest {
+        val handle = SavedStateHandle()
+        var cancelled = false
+        fun model() = PeriodicViewModel(null, day, emptyFlow(), emptyFlow(), handle, review = {
+            try { kotlinx.coroutines.awaitCancellation() } finally { cancelled = true }
+        }) { error("No se guarda") }
+        val vm = model()
+        val draft = request.copy(accountId = "cuenta", day = "3")
+        vm.edit(draft)
+        vm.preview(draft)
+        vm.backToForm()
+        assertTrue(cancelled)
+        assertEquals(PeriodicState(draft), vm.uiState.value)
+        assertEquals(PeriodicState(draft), model().uiState.value)
+    }
+
     @Test fun conservaLaRevisionTrasUnErrorHastaEditar() = runTest {
         val failure = IllegalArgumentException()
-        val vm = PeriodicViewModel("f", day, emptyFlow(), emptyFlow(), { review }) { throw failure }
+        val vm = PeriodicViewModel("f", day, emptyFlow(), emptyFlow(), review = { review }) { throw failure }
         vm.preview(request)
         vm.save()
         assertSame(failure, vm.uiState.value.error)

@@ -91,7 +91,7 @@ class PortfolioEditor internal constructor(
     internal val today: () -> LocalDate,
     private val now: () -> String,
     private val clock: () -> Long = System::currentTimeMillis,
-    internal val receiveBeforeEdit: suspend () -> Unit = {},
+    private val receiveBeforeEdit: suspend () -> Unit = {},
     private val onEdited: suspend (Boolean) -> Unit = {},
 ) {
     private val dao = db.syncDao()
@@ -122,17 +122,7 @@ class PortfolioEditor internal constructor(
 
     // La subida ya tiene el bloqueo de modo y hace la sincronización al terminar.
     internal suspend fun deleteAllRows() = edit(Edit(profile())) {
-        val local = dao.dataFor(LOCAL_PROFILE)
-        val hasSettings = dao.goalsFor(profile) != null
-        queueUploadedMoves(dao, now())
-        // Si ya había ajustes, la subida inicial conserva la fila de la web.
-        if (hasSettings) {
-            local.optJSONObject("objetivo")?.let { saveSetting(dao, now(), "objetivo", it) }
-            local.optJSONArray("periodicas")?.let { rules ->
-                val current = dao.dataFor(profile).optJSONArray("periodicas")
-                saveSetting(dao, now(), "periodicas", rules.mergedPurchases(current))
-            }
-        }
+        queueUploadedSettings(dao, now())
         clearLocalRows()
     }
 
@@ -206,18 +196,17 @@ class PortfolioEditor internal constructor(
         db.withTransaction { block(profile) }
     }
 
-    internal suspend fun <T> edit(block: suspend Edit.() -> T): T = settings.investmentModeLock.withLock {
+    internal suspend fun <T> edit(block: suspend Edit.() -> T): T = edit(deferStart = false, block = block)
+
+    private suspend fun <T> edit(deferStart: Boolean, block: suspend Edit.() -> T): T = settings.investmentModeLock.withLock {
         val change = Edit(editableProfile())
-        edit(change, block).also {
-            if (change.profile != LOCAL_PROFILE) onEdited(change.accountTouched)
+        edit(change, deferStart, block).also {
+            if (change.started && change.profile != LOCAL_PROFILE) onEdited(change.accountTouched)
         }
     }
 
-    private suspend fun <T> edit(change: Edit, block: suspend Edit.() -> T): T = db.withTransaction {
-        if (change.profile != LOCAL_PROFILE) {
-            dao.markEdited(change.profile)
-            dao.ensureBase(change.profile)
-        }
+    private suspend fun <T> edit(change: Edit, deferStart: Boolean = false, block: suspend Edit.() -> T): T = db.withTransaction {
+        if (!deferStart) change.begin()
         change.block()
     }
 
@@ -228,6 +217,17 @@ class PortfolioEditor internal constructor(
     }
 
     internal inner class Edit(val profile: String) {
+        var started = false
+            private set
+
+        suspend fun begin() {
+            if (profile != LOCAL_PROFILE) {
+                dao.markEdited(profile)
+                dao.ensureBase(profile)
+            }
+            started = true
+        }
+
         suspend fun queue(table: String, id: String, fields: JSONObject) {
             if (profile == LOCAL_PROFILE) return
             fields.put("perfil_id", profile)
@@ -305,40 +305,44 @@ class PortfolioEditor internal constructor(
     }
 
     internal suspend fun reviewPeriodic(
-        request: PeriodicRequest, refresh: suspend () -> Unit = {},
+        request: PeriodicRequest, refresh: suspend (LocalDate) -> Unit = {},
     ): PeriodicPlan {
         if (profile() != LOCAL_PROFILE) receiveBeforeEdit()
-        try {
-            return read { planFor(it, request) }
-        } catch (error: PeriodicError) {
-            if (error.resource != R.string.periodic_no_series) throw error
-        }
+        val since = request.periodicDates(today()).first().minusDays(15)
+        read { profile ->
+            val market = periodicMarket(profile, request.productId)
+            if (market.products.single().market && market.closes.none { it.fecha <= since.toString() } &&
+                market.prices.none { it.fecha <= since.toString() }) null
+            else planFor(profile, request, market)
+        }?.let { return it }
         // La descarga necesita su propia transacción y puede dejar cierres útiles aunque falle el envío.
         try {
-            refresh()
+            refresh(since)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // Si sigue sin haber precios, el plan devuelve el aviso del producto.
         }
-        return read { planFor(it, request) }
+        return read { planFor(it, request, periodicMarket(it, request.productId)) }
     }
 
-    private suspend fun planFor(profile: String, request: PeriodicRequest): PeriodicPlan {
-        val id = request.productId
-        val product = dao.producto(id)?.takeIf { it.perfilId == profile }
-        val series = if (product == null || product.fuente == "manual") emptyMap() else {
-            val closes = dao.observeCierres().first().filter { it.productoId == id }
-            val prices = dao.allPrecios().filter { it.productoId == id }
-            PortfolioMarket(listOf(product), prices, closes).dailyEuros(id)
-        }
-        return periodicPlan(request, product, dao.movimientosOf(profile), series, today())
+    private suspend fun periodicMarket(profile: String, id: String): PortfolioMarket {
+        val product = dao.producto(id)?.takeIf { it.perfilId == profile && InvestmentMovementRules.canBuyPeriodically(it) }
+            ?: throw PeriodicError(R.string.periodic_invalid_product)
+        if (!product.market) return PortfolioMarket(listOf(product), emptyList(), emptyList())
+        return PortfolioMarket(listOf(product), dao.allPrecios().filter { it.productoId == id },
+            dao.observeCierres().first().filter { it.productoId == id })
     }
+
+    private suspend fun planFor(profile: String, request: PeriodicRequest, market: PortfolioMarket) =
+        periodicPlan(request, market.products.single(), dao.movimientosOf(profile), market, today())
 
     internal suspend fun createPeriodic(request: PeriodicRequest): PeriodicPlan {
         if (profile() != LOCAL_PROFILE) receiveBeforeEdit()
-        return edit {
-            val plan = planFor(profile, request)
+        return edit(deferStart = true) {
+            val plan = planFor(profile, request, periodicMarket(profile, request.productId))
+            if (plan.newCount == 0) return@edit plan
+            begin()
             val account = request.accountId?.let { id ->
                 val available = db.accountDao().getAllForBackup().any {
                     it.id == id && it.deletedAt == null && !it.archived && it.currency == "EUR"
@@ -348,8 +352,7 @@ class PortfolioEditor internal constructor(
             }
             val at = now()
             for (row in plan.newMovements(profile, at)) addMovement(row.copy(cuentaId = account))
-            val rules = dao.dataFor(profile).optJSONArray("periodicas")
-            saveSetting(dao, at, "periodicas", plan.updatedRules(rules))
+            savePurchase(dao, at, plan.purchaseRule())
             plan
         }
     }

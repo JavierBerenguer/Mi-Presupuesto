@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.SavedStateHandle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.PeriodicError
 import com.mipatrimonio.app.data.sync.PeriodicLine
@@ -38,23 +39,28 @@ import com.mipatrimonio.app.ui.common.FormError
 import com.mipatrimonio.app.ui.common.LoadingBox
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
-import java.time.LocalDate
 
 @Composable
 internal fun PeriodicScreen(
     productId: String?,
     onBack: () -> Unit,
+    handle: SavedStateHandle,
     viewModel: PeriodicViewModel = appViewModel { container ->
         val editor = container.sync.portfolioEditor
         PeriodicViewModel(productId, editor.today(), container.sync.productos, container.ledger.accounts,
-            review = { request -> editor.reviewPeriodic(request) { container.prices.refresh() } },
+            handle = handle,
+            review = { request ->
+                editor.reviewPeriodic(request) { since ->
+                    container.sync.refreshPortfolio(container.prices.withHistory(request.productId, since))
+                }
+            },
             create = editor::createPeriodic)
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val options by viewModel.options.collectAsStateWithLifecycle()
     BackHandler(state.busy || state.plan != null && state.saved == null) {
-        if (!state.busy) viewModel.edit(state.draft)
+        viewModel.backToForm()
     }
     val available = options
     val plan = state.saved ?: state.plan
@@ -87,8 +93,8 @@ private fun PeriodicFields(options: PeriodicOptions, draft: PeriodicRequest, err
     AmountField(stringResource(R.string.periodic_amount), draft.amount, { vm.edit(draft.copy(amount = it)) },
         suffix = stringResource(R.string.port_euro))
     AmountField(stringResource(R.string.periodic_day), draft.day, { vm.edit(draft.copy(day = it)) })
-    DateField(stringResource(R.string.periodic_from), LocalDate.parse(draft.from), { vm.edit(draft.copy(from = it.toString())) })
-    DateField(stringResource(R.string.periodic_until), LocalDate.parse(draft.until), { vm.edit(draft.copy(until = it.toString())) })
+    DateField(stringResource(R.string.periodic_from), draft.from, { vm.edit(draft.copy(from = it)) })
+    DateField(stringResource(R.string.periodic_until), draft.until, { vm.edit(draft.copy(until = it)) })
     DropdownField(stringResource(R.string.periodic_account), options.accounts, account, { it.name },
         { vm.edit(draft.copy(accountId = it?.id)) }, noneLabel = stringResource(R.string.cartera_no_account))
     if (missingAccount) FormError(stringResource(R.string.periodic_missing_account))
@@ -133,10 +139,11 @@ private fun PeriodicReview(
                     ActionButton(R.string.common_close, close)
                 } else {
                     if (!plan.manual) Text(stringResource(R.string.periodic_estimate))
+                    if (plan.limitedHistory) Text(stringResource(R.string.periodic_limited_history))
                     if (missingAccount) FormError(stringResource(R.string.periodic_missing_account))
                     PeriodicFailure(state.error)
                     if (plan.newCount == 0) {
-                        if (state.error == null) Text(stringResource(R.string.periodic_nothing))
+                        Text(stringResource(if (state.rechecked) R.string.periodic_none_new else R.string.periodic_nothing))
                     } else Button(onClick = vm::save, enabled = !missingAccount,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(pluralStringResource(R.plurals.periodic_add, plan.newCount, plan.newCount))

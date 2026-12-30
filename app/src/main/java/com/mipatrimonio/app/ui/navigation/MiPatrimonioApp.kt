@@ -27,7 +27,8 @@ import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.portfolio.ProductFormScreen
 import com.mipatrimonio.app.ui.portfolio.NewOperation
-import com.mipatrimonio.app.ui.portfolio.WealthTargetScreen
+import com.mipatrimonio.app.ui.goals.WealthTargetScreen
+import com.mipatrimonio.app.ui.portfolio.PeriodicScreen
 import com.mipatrimonio.app.ui.portfolio.OperationScreen
 import com.mipatrimonio.app.ui.portfolio.PortfolioAction
 import androidx.navigation.NavBackStackEntry
@@ -346,7 +347,10 @@ private fun AppNavHost(
         )) { entry ->
             val action = entry.operationAction()
             if (PortfolioEditable.current && action != null) {
-                OperationScreen(action, entry.arguments?.getString("producto"), entry.arguments?.getString("operacion")) {
+                val product = entry.arguments?.getString("producto")
+                if (action == PortfolioAction.PERIODIC) {
+                    PeriodicScreen(product, { navController.popBackStack() }, entry.savedStateHandle)
+                } else OperationScreen(action, product, entry.arguments?.getString("operacion")) {
                     navController.popBackStack()
                 }
             }

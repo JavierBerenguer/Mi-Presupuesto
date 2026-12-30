@@ -35,8 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.data.sync.WealthTarget
 import com.mipatrimonio.app.ui.components.ProgressBar
-import com.mipatrimonio.app.ui.portfolio.WealthTargetViewModel
-import com.mipatrimonio.app.ui.portfolio.targetProgress
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.sync.PortfolioMilestone
 import com.mipatrimonio.app.data.sync.PortfolioProjection
@@ -93,7 +91,7 @@ internal fun MilestonesContent(
                 Text(stringResource(R.string.wealth_target_progress,
                     formatDecimal(goal.fraction.movePointRight(2), 1), amounts.money(goal.amountMinor)))
                 ProgressBar(goal.fraction.toFloat())
-                goal.remainingMinor?.let { WealthNote(stringResource(R.string.wealth_milestone_remaining, amounts.money(it))) }
+                WealthNote(stringResource(R.string.wealth_milestone_remaining, amounts.money(goal.remainingMinor)))
             } else Text(amounts.money(goal.amountMinor))
             EditTargetButton(amounts, onEditTarget)
         }

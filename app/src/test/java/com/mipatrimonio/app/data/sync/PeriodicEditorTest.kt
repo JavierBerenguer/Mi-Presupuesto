@@ -7,6 +7,7 @@ import com.mipatrimonio.app.data.db.SyncPrecioEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.domain.model.AccountType
+import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -14,12 +15,14 @@ import org.junit.Test
 
 internal class PeriodicEditorTest : PortfolioSyncTest() {
     private val editor get() = sync.portfolioEditor
-    private fun request(id: String) = PeriodicRequest(id, "100,01", "2", "2025-12-02", day.toString())
+    private fun request(id: String) = PeriodicRequest(id, "100,01", "2", LocalDate.parse("2025-12-02"), day)
 
-    @Test fun buscaPreciosSoloSiFaltaLaSerie() = runBlocking {
+    @Test fun ampliaLaSerieHastaQuinceDiasAntesDeLaPrimeraCompra() = runBlocking {
         val id = editor.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
-        val plan = editor.reviewPeriodic(request(id)) {
-            dao.upsertCierres(listOf(SyncCierreEntity(id, "2025-12-01", "10")))
+        dao.upsertCierres(listOf(SyncCierreEntity(id, "2025-12-01", "10")))
+        val plan = editor.reviewPeriodic(request(id)) { since ->
+            assertEquals(LocalDate.parse("2025-11-17"), since)
+            dao.upsertCierres(listOf(SyncCierreEntity(id, since.toString(), "9")))
         }
         assertEquals(1, plan.newCount)
         assertEquals(plan, editor.reviewPeriodic(request(id)) { fail("Ya hay precios") })
@@ -36,7 +39,7 @@ internal class PeriodicEditorTest : PortfolioSyncTest() {
         val date = day.toString()
         dao.upsertCierres(listOf(SyncCierreEntity(id, date, "9")))
         dao.upsertPrecios(listOf(SyncPrecioEntity(id, date, "4", "Yahoo", "2026-01-02T10:00:00Z")))
-        val plan = editor.reviewPeriodic(request(id).copy(from = date))
+        val plan = editor.reviewPeriodic(request(id).copy(from = day))
         assertEquals("4.000000", plan.lines.single().price?.toPlainString())
         assertEquals("25.002500", plan.lines.single().units?.toPlainString())
     }
@@ -62,8 +65,7 @@ internal class PeriodicEditorTest : PortfolioSyncTest() {
         val input = request(id).copy(accountId = account)
         assertTrue(editor.reviewPeriodic(input) { fail("Producto manual") }.manual)
         assertEquals(2, editor.createPeriodic(input).newCount)
-        val repeat = runCatching { editor.createPeriodic(input) }.exceptionOrNull()
-        assertEquals(R.string.periodic_none_new, (repeat as PeriodicError).resource)
+        assertEquals(0, editor.createPeriodic(input).newCount)
         val rows = sync.movimientos.first()
         assertEquals(2, rows.size)
         assertTrue(rows.all { it.cuentaId == account && it.unidades == "0" && it.nota == "Aportación periódica" })
@@ -133,8 +135,7 @@ internal class PeriodicEditorTest : PortfolioSyncTest() {
             "fecha":"2025-12-02","unidades":0,"importe":100,"origen":"escritorio"}""")
         val plan = editor.createPeriodic(input)
         assertEquals(listOf(PeriodicStatus.DUPLICATE, PeriodicStatus.NEW), plan.lines.map { it.status })
-        val again = runCatching { editor.createPeriodic(input) }.exceptionOrNull()
-        assertEquals(R.string.periodic_none_new, (again as PeriodicError).resource)
+        assertEquals(0, editor.createPeriodic(input).newCount)
         assertEquals(1, dao.outboxFor("movimientos").size)
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
@@ -145,5 +146,24 @@ internal class PeriodicEditorTest : PortfolioSyncTest() {
         assertEquals("Aportación periódica", row.getString("nota"))
         assertEquals("100.01", row.getString("importe"))
         assertEquals(day.toString(), row.getString("fecha"))
+    }
+
+    @Test fun sinComprasNuevasNoSeMarcaLaCarteraYElObjetivoNoDescarga() = runBlocking {
+        profile()
+        cloudProduct()
+        connect()
+        var received = 0
+        var edited = 0
+        val tracked = PortfolioEditor(db, settings.repository, { day }, { "2026-01-02T12:00:00Z" },
+            receiveBeforeEdit = { received++ }, onEdited = { edited++ })
+        val input = request("web")
+        assertEquals(2, tracked.createPeriodic(input).newCount)
+        val queued = dao.outboxFor("ajustes_cartera")
+        assertEquals(0, tracked.createPeriodic(input).newCount)
+        assertEquals(queued, dao.outboxFor("ajustes_cartera"))
+        assertEquals(1, edited)
+        tracked.goals.saveTarget(WealthTarget(true, 10000L, "Viaje"))
+        assertEquals(2, received)
+        assertEquals(2, edited)
     }
 }

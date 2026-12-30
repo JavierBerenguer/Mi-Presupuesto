@@ -167,11 +167,7 @@ class PortfolioGoals internal constructor(
         row?.let { runCatching { GoalRules.readTarget(CloudCipher.parseJson(it.datosJson) as JSONObject) }.getOrNull() }
     }
 
-    suspend fun saveTarget(goal: WealthTarget) {
-        val value = GoalRules.target(goal)
-        if (investments.profile() != LOCAL_PROFILE) investments.receiveBeforeEdit()
-        save("objetivo", value)
-    }
+    suspend fun saveTarget(goal: WealthTarget) = save("objetivo", GoalRules.target(goal))
 
     suspend fun saveFund(goal: FundGoal?) = save("colchon", goal?.let(GoalRules::fund))
     suspend fun saveAllocation(goal: AllocationGoal?) = save("objetivoReparto", goal?.let(GoalRules::allocation))
@@ -184,10 +180,24 @@ class PortfolioGoals internal constructor(
     }
 }
 
-internal suspend fun PortfolioEditor.Edit.saveSetting(dao: SyncDao, at: String, key: String, value: Any?) {
+private suspend fun PortfolioEditor.Edit.saveSetting(dao: SyncDao, at: String, key: String, value: Any?) {
     val data = dao.dataFor(profile)
     data.put(key, value)
     if (data.length() == 0) dao.deleteAjustes(profile)
     else dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), at))
     queue("ajustes_cartera", "$profile:$key", JSONObject().put("datos", JSONObject().put(key, value ?: JSONObject.NULL)))
+}
+
+internal suspend fun PortfolioEditor.Edit.savePurchase(dao: SyncDao, at: String, rule: JSONObject) {
+    val data = dao.dataFor(profile)
+    data.put("periodicas", JSONArray().put(rule).mergedPurchases(data.optJSONArray("periodicas")))
+    dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), at))
+    queuePurchase(rule)
+}
+
+internal suspend fun PortfolioEditor.Edit.queuePurchase(rule: JSONObject) {
+    val product = rule.getString("producto")
+    val day = rule.getInt("dia")
+    val delta = JSONObject().put("periodicas", JSONArray().put(rule))
+    queue("ajustes_cartera", "$profile:periodicas:$product:$day", JSONObject().put("datos", delta))
 }

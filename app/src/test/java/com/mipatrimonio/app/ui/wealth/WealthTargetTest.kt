@@ -1,4 +1,4 @@
-package com.mipatrimonio.app.ui.portfolio
+package com.mipatrimonio.app.ui.wealth
 
 import com.mipatrimonio.app.data.sync.PortfolioMilestone
 import com.mipatrimonio.app.data.sync.WealthTarget
@@ -12,6 +12,10 @@ class WealthTargetTest {
         PortfolioMilestone(100L, LocalDate.of(2026, 1, 2)), PortfolioMilestone(200L, null),
     )
     private val goal = WealthTarget(true, 150L, "Entrada")
+
+    @Test fun noMuestraUnRestanteQueDesborda() {
+        assertNull(targetProgress(goal, Long.MIN_VALUE, milestones))
+    }
 
     @Test fun objetivoHastaAlcanzarloLuegoHitos() {
         val own = requireNotNull(targetProgress(goal, 75L, milestones))
