@@ -20,6 +20,11 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class NeverlessRatesTest {
+    private suspend fun neverlessRates(
+        client: SyncAuthClient, dates: Collection<LocalDate>, market: MarketHttp,
+    ): Map<LocalDate, BigDecimal> =
+        neverlessRates(cloudRates(client, dates), dates, market).values
+
     private val date = LocalDate.of(2026, 12, 14)
 
     @Test fun `sin intereses no consulta la nube ni el mercado`() = runTest {

@@ -4,6 +4,9 @@ import com.mipatrimonio.app.data.backup.BackupRepository
 import com.mipatrimonio.app.data.db.SyncCierreEntity
 import com.mipatrimonio.app.data.db.SyncHistoricoEntity
 import com.mipatrimonio.app.data.db.SyncPrecioEntity
+import com.mipatrimonio.app.data.importer.NeverlessCsvValidation
+import com.mipatrimonio.app.data.importer.NeverlessRepository
+import com.mipatrimonio.app.data.importer.validateNeverlessCsv
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.domain.calc.BalanceCalculator
 import com.mipatrimonio.app.domain.model.Account
@@ -19,6 +22,45 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class LocalPortfolioUploadTest : PortfolioSyncTest() {
+    @Test fun neverlessConservaElIdentificadorYElSaldoAlSubirYReimportar() = runBlocking {
+        profile()
+        LedgerRepository(db) { 1000L }.saveAccount(
+            Account(account, "Neverless", AccountType.OTRA, "EUR", 0, false, 1, useInApp = false),
+        )
+        sync.portfolioEditor.saveProduct(
+            product = LocalProduct("Bitcoin", "cripto", fuente = "yahoo", codigo = "BTC-EUR"),
+        )
+        val csv = """
+            ID,Date,Type,Asset received,Amount received,Asset sent,Amount sent,Asset of the fee,Fee,Description,USD price of asset received,USD price of asset sent
+            cash,2025-12-01,Deposit,EUR,100
+            buy,2025-12-02,Trade,BTC,0.01,EUR,40
+        """.trimIndent()
+        val table = (validateNeverlessCsv(csv.toByteArray()) as NeverlessCsvValidation.Valid).table
+        val importer = NeverlessRepository(db, settings.repository, sync, now = { 1767355200000L })
+        val saved = importer.confirm(importer.preview(table))
+        assertEquals(1, saved.operations.size)
+        assertEquals(6000L, saved.balances.values.single())
+
+        connect()
+        assertTrue(sync.uploadLocalPortfolio())
+        val movement = server.rows("movimientos").values.single()
+        val extra = movement.getJSONObject("extra")
+        assertEquals("neverless", extra.getString("origen"))
+        assertEquals("buy", extra.getString(NEVERLESS_ID))
+        val balance = server.rows("saldos_cuenta").values.single()
+        assertEquals(account, balance.getString("cuenta_id"))
+        assertEquals("2025-12-02", balance.getString("fecha"))
+        assertEquals(6000L, MoneyMath.toMinor(balance.getString("saldo").toBigDecimal(), "EUR"))
+
+        val repeated = importer.confirm(importer.preview(table))
+        assertTrue(repeated.operations.isEmpty())
+        assertTrue(repeated.balances.isEmpty())
+        assertEquals(1, repeated.duplicates)
+        assertEquals(1, repeated.existingBalances)
+        assertEquals(0, repeated.changed)
+        assertEquals(0, repeated.changedBalances)
+    }
+
     @Test fun conservaLaCarteraAlConectar() = isolation()
     @Test fun conservaLaCarteraAlConectarConCifrado() { encrypted(); isolation() }
 

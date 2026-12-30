@@ -47,12 +47,14 @@
     <string name="import_tr_omitted_reasons">Motivos de omisión: %1$s</string>
     <string name="neverless_title">Importar Neverless</string>
     <string name="neverless_intro">Elige el CSV de transacciones de Neverless. Con conexión a internet podrás revisar las operaciones y los saldos antes de guardarlos.</string>
+    <string name="neverless_intro_local">Elige el CSV de transacciones de Neverless para revisar las operaciones y los saldos antes de guardarlos en el móvil.</string>
     <string name="neverless_reviewing">Comprobando el extracto…</string>
     <string name="neverless_saving">Guardando la importación…</string>
     <string name="neverless_no_session">Inicia sesión en Sincronización para importar el extracto.</string>
     <string name="neverless_no_profile">Elige un perfil en Sincronización para importar el extracto.</string>
     <string name="neverless_offline">No se pudo consultar la nube. Comprueba tu conexión y vuelve a elegir el CSV.</string>
     <string name="neverless_no_account">Sincroniza una cuenta activa en euros llamada Neverless o que empiece por Neverless seguido de un espacio.</string>
+    <string name="neverless_no_account_local">Crea en Cuentas una cuenta en euros que se llame Neverless o empiece por Neverless seguido de un espacio.</string>
     <string name="neverless_multiple_accounts">Hay varias cuentas activas de Neverless en euros. Deja solo una con ese nombre o prefijo.</string>
     <string name="neverless_changed">Los datos han cambiado desde la vista previa. Vuelve a elegir el CSV para revisarlos.</string>
     <string name="neverless_error_size">El archivo supera el límite de 2 MB.</string>
@@ -95,6 +97,7 @@
     <string name="neverless_keep">Se conservarán los datos que ya están guardados.</string>
     <string name="neverless_empty">No hay operaciones ni saldos nuevos que guardar.</string>
     <string name="neverless_missing">Faltan productos. Añádelos en la web y vuelve a importar el CSV para incluir sus operaciones.</string>
+    <string name="neverless_missing_editable">Faltan productos. Añádelos en Cartera y vuelve a importar el CSV para incluir sus operaciones.</string>
     <string name="neverless_units">Unidades según el extracto</string>
     <string name="neverless_asset">%1$s %2$s</string>
     <string name="neverless_balance">%1$s · %2$s</string>
@@ -109,6 +112,7 @@
     <string name="neverless_no_asset">sin activo</string>
     <string name="neverless_negative">El saldo del %1$s es negativo (%2$s). Se omite.</string>
     <string name="neverless_rate">No hay cambio de dólares a euros para el %1$s ni en los seis días anteriores. Se omite la operación.</string>
+    <string name="neverless_rate_failed">No se ha podido consultar el cambio de dólares. Vuelve a importar el CSV más tarde para añadir las operaciones que lo necesitan.</string>
     <string name="neverless_invalid_amount">Importe no válido.</string>
     <string name="neverless_invalid_units">Cantidad de unidades no válida.</string>
     <string name="neverless_invalid_fee">Comisión no válida.</string>

@@ -21,10 +21,9 @@ private fun Map<LocalDate, BigDecimal>.hasRequiredRate(date: LocalDate): Boolean
 internal fun Map<LocalDate, BigDecimal>.neverlessRateOn(date: LocalDate): BigDecimal? =
     (0L..LOOKBACK_DAYS).firstNotNullOfOrNull { get(date.minusDays(it)) }
 
-internal suspend fun neverlessRates(
+internal suspend fun cloudRates(
     client: SyncAuthClient,
     dates: Collection<LocalDate>,
-    market: MarketHttp = RestrictedMarketHttp(),
 ): Map<LocalDate, BigDecimal> {
     if (dates.isEmpty()) return emptyMap()
     val first = dates.min().minusDays(LOOKBACK_DAYS)
@@ -36,10 +35,23 @@ internal suspend fun neverlessRates(
         rates[LocalDate.parse(row.getString("fecha"))] = rate
     }
 
+    return rates
+}
+
+internal data class NeverlessRates(val values: Map<LocalDate, BigDecimal>, val failed: Set<LocalDate>)
+
+internal suspend fun neverlessRates(
+    saved: Map<LocalDate, BigDecimal>,
+    dates: Collection<LocalDate>,
+    market: MarketHttp = RestrictedMarketHttp(),
+): NeverlessRates {
+    val rates = saved.toMutableMap()
+    val failed = mutableSetOf<LocalDate>()
     val missing = dates.toSortedSet().filter { !rates.hasRequiredRate(it) }
     val key = fxKey("USD")
     var index = 0
     while (index < missing.size) {
+        val from = index
         val start = missing[index].minusDays(LOOKBACK_DAYS)
         var end = missing[index++]
         while (index < missing.size && missing[index] <= end.plusDays(LOOKBACK_DAYS + 1)) {
@@ -48,15 +60,21 @@ internal suspend fun neverlessRates(
         val until = end.plusDays(1)
         val url = key.source.url(key.code, until.atStartOfDay(ZoneOffset.UTC).toInstant(), until.toEpochDay() - start.toEpochDay())
         val series = try {
-            key.source.read(market.get(url))
+            market.get(url)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            failed.addAll(missing.subList(from, index))
             continue
         }
-        for ((date, rate) in series) {
+        val quotes = try {
+            key.source.read(series)
+        } catch (_: Exception) {
+            continue
+        }
+        for ((date, rate) in quotes) {
             if (date in start..end) rates.putIfAbsent(date, rate)
         }
     }
-    return rates
+    return NeverlessRates(rates, failed)
 }

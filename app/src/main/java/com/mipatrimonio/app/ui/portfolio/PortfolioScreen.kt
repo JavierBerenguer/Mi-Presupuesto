@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
-import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.PortfolioProduct
@@ -424,7 +423,7 @@ private fun PositionsHeader(
             }
             DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.import_tr_nav_title)) }, onClick = { choosing = false; onImportTradeRepublic() })
-                if (!LocalOnly.current) DropdownMenuItem({ Text(stringResource(R.string.neverless_title)) }, onClick = { choosing = false; onImportNeverless() })
+                DropdownMenuItem({ Text(stringResource(R.string.neverless_title)) }, onClick = { choosing = false; onImportNeverless() })
             }
         }
         if (count > 0) RoundHeaderButton(onClick = onExport) {

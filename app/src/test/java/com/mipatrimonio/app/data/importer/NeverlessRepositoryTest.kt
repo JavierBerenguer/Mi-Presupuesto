@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.AccountBalanceEntity
+import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.db.SyncSerieEntity
+import com.mipatrimonio.app.data.prices.fxKey
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.sync.*
@@ -52,6 +56,7 @@ class NeverlessRepositoryTest {
     private val movementQueries = mutableListOf<String>()
     private var interrupted = false
     private var online = true
+    private var forbidCloud = false
     private var scheduled = 0
 
     @Before fun setup() = runBlocking {
@@ -80,6 +85,7 @@ class NeverlessRepositoryTest {
         repository.preview((validateNeverlessCsv(text.toByteArray()) as NeverlessCsvValidation.Valid).table)
 
     private suspend fun respond(request: SyncHttpRequest): SyncHttpResponse {
+        if (forbidCloud) throw AssertionError("Petición a la nube en modo local")
         if (!online) throw SyncConnectionException("offline")
         val path = request.pathAndQuery
         if (path.startsWith("/auth/")) return SyncHttpResponse(200, """{"access_token":"test","refresh_token":"test"}""")
@@ -456,6 +462,132 @@ class NeverlessRepositoryTest {
         movementResponse = SyncHttpResponse(200, "[")
         assertEquals(NeverlessError.INVALID, failure { preview(csv) })
         assertNull(db.syncDao().firstOutbox())
+    }
+
+    private suspend fun local(market: MarketHttp = MarketHttp { throw AssertionError("Consulta de cambio") }) {
+        forbidCloud = true
+        settings.repository.setSyncProfile(null)
+        db.syncDao().upsertProducto(SyncProductoEntity(
+            "btc", LOCAL_PROFILE, "Bitcoin", null, "cripto", "EUR", null, null,
+            "2024-01-01T00:00:00Z", "yahoo", codigo = "BTC-EUR",
+        ))
+        repository = NeverlessRepository(db, settings.repository, sync, market, now)
+    }
+
+    @Test fun localRepiteSinColaYConservaCorrecciones() = runBlocking {
+        local()
+        val first = repository.confirm(preview(csv))
+        assertFalse(first.rateFailed)
+        assertEquals(6000L, first.balances.values.single())
+        val dao = db.syncDao()
+        val buy = dao.movimientosOf(LOCAL_PROFILE).single()
+        assertEquals(java.util.UUID.nameUUIDFromBytes("neverless:local:compra:buy".toByteArray()).toString(), buy.id)
+        assertEquals("importacion", buy.origen)
+        assertEquals("buy", JSONObject(requireNotNull(buy.extra)).getString(NEVERLESS_ID))
+        val repeat = repository.confirm(preview(csv))
+        assertEquals(1, repeat.duplicates)
+        assertEquals(0, repeat.changed)
+        assertEquals(1, repeat.existingBalances)
+        dao.upsertMovimiento(buy.copy(importeMinor = 4100))
+        val edited = repository.confirm(preview(csv))
+        assertEquals(1, edited.changed)
+        assertEquals(4100L, dao.movimientosOf(LOCAL_PROFILE).single().importeMinor)
+        assertNull(dao.firstOutbox())
+        assertEquals(0, scheduled)
+    }
+
+    @Test fun localOrdenaCompraAntesDeVentaYRespetaSaldoManual() = runBlocking {
+        local()
+        val day = LocalDate.parse("2024-01-03").toEpochDay()
+        db.accountBalanceDao().upsert(AccountBalanceEntity("manual", "local", day, 1234L, 1L))
+        val plan = repository.confirm(preview(csv + "\nsell,2024-01-03,Trade,EUR,45,BTC,0.01"))
+        assertEquals(1, plan.changedBalances)
+        assertEquals(1234L, db.accountBalanceDao().getAllForBackup().single().balanceMinor)
+        val rows = db.syncDao().movimientosOf(LOCAL_PROFILE).sortedBy { it.creadoAt }
+        assertEquals(listOf("compra", "venta"), rows.map { it.tipo })
+        assertTrue(requireNotNull(rows.first().creadoAt) < requireNotNull(rows.last().creadoAt))
+    }
+
+    @Test fun localRevierteOperacionesSiFallaSaldo() = runBlocking {
+        local()
+        val approved = preview(csv)
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_balance BEFORE INSERT ON account_balance BEGIN SELECT RAISE(ABORT, 'test'); END",
+        )
+        assertEquals(NeverlessError.SAVE, failure { repository.confirm(approved) })
+        assertTrue(db.syncDao().allMovimientos().isEmpty())
+        assertTrue(db.accountBalanceDao().getAllForBackup().isEmpty())
+    }
+
+    @Test fun localExigeUnaCuentaActiva() = runBlocking {
+        local()
+        val dao = db.accountDao()
+        val row = requireNotNull(dao.getById("local"))
+        dao.upsert(row.copy(archived = true))
+        assertEquals(NeverlessError.NO_ACCOUNT, failure { preview(csv) })
+        dao.upsert(row)
+        dao.upsert(row.copy(id = "otra", name = "Neverless dos"))
+        assertEquals(NeverlessError.MULTIPLE_ACCOUNTS, failure { preview(csv) })
+    }
+
+    @Test fun cambiarDeModoInvalidaLaVistaPreviaEnAmbosSentidos() = runBlocking {
+        val cloudPlan = preview(csv)
+        local()
+        assertEquals(NeverlessError.CHANGED, failure { repository.confirm(cloudPlan) })
+        val localPlan = preview(csv)
+        settings.repository.setSyncProfile("profile")
+        assertEquals(NeverlessError.CHANGED, failure { repository.confirm(localPlan) })
+        assertTrue(db.syncDao().allMovimientos().isEmpty())
+        assertTrue(db.accountBalanceDao().getAllForBackup().isEmpty())
+        assertNull(db.syncDao().firstOutbox())
+    }
+
+    @Test fun sinCambioSeOmiteSoloElInteresEnAmbosModos() = runBlocking {
+        val offline = MarketHttp { throw java.io.IOException() }
+        val text = csv + "\ni,2024-01-12,Deposit,BTC,0.01,,,,,prime interest,1000"
+        repository = NeverlessRepository(db, settings.repository, sync, offline, now)
+        assertTrue(preview(text).plan.rateFailed)
+        local(offline)
+        val plan = repository.confirm(preview(text))
+        assertTrue(plan.rateFailed)
+        assertEquals("buy", plan.operations.single().neverlessId)
+        assertEquals(NeverlessIssue.MISSING_RATE, plan.warnings.single().kind)
+    }
+
+    @Test fun localNoConsultaElProveedorSiTieneElCambio() = runBlocking {
+        local()
+        db.syncDao().upsertSeries(listOf(SyncSerieEntity(fxKey("USD").code, "2024-01-03", "0.95")))
+        val text = csv.lines().first() + "\ni,2024-01-03,Deposit,BTC,0.01,,,,,prime interest,1000"
+        val plan = repository.confirm(preview(text))
+        assertFalse(plan.rateFailed)
+        assertEquals(listOf(950L, 950L), plan.operations.map { it.amountMinor })
+    }
+
+    @Test fun localUsaSerieGuardadaYReproduceCasosWeb() = runBlocking {
+        local(MarketHttp { """{"chart":{"result":[]}}""" })
+        val data = JSONObject(requireNotNull(javaClass.getResourceAsStream("/casos_neverless.json"))
+            .bufferedReader().use { it.readText() })
+        val products = data.getJSONArray("products")
+        val rows = List(products.length()) { products.getJSONObject(it) }
+        rows.forEach {
+            db.syncDao().upsertProducto(SyncProductoEntity(
+                it.getString("id"), LOCAL_PROFILE, it.getString("nombre"), null, it.getString("tipo"), "EUR",
+                it.nullableString("identificador"), null, "2024-01-01T00:00:00Z", it.getString("fuente"),
+                codigo = it.nullableString("codigo"),
+            ))
+        }
+        val rates = data.getJSONObject("rates").let { values ->
+            values.keys().asSequence().associate { LocalDate.parse(it) to values.getString(it).toBigDecimal() }
+        }
+        db.syncDao().upsertSeries(rates.map { SyncSerieEntity(fxKey("USD").code, it.key.toString(), it.value.toString()) })
+        val balance = data.getJSONArray("balances").getJSONObject(0)
+        val day = LocalDate.parse(balance.getString("fecha"))
+        val minor = com.mipatrimonio.app.domain.model.MoneyMath.toMinor(balance.getString("saldo").toBigDecimal(), "EUR")
+        db.accountBalanceDao().upsert(AccountBalanceEntity("manual", "local", day.toEpochDay(), minor, 1L))
+        val table = CsvParser.parse(data.getString("csv"))
+        val expected = NeverlessPlanner.plan(table, account, rows.mapNotNull { it.neverlessProduct() },
+            emptyList(), mapOf(day to minor), rates, LocalDate.of(2024, 3, 1))
+        assertEquals(expected, repository.confirm(repository.preview(table)))
     }
 
     private fun webMovement(id: String) = JSONObject(

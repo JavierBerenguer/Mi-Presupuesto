@@ -22,7 +22,10 @@ data class NeverlessPlan(
     val missingProducts: Set<String>,
     val warnings: List<NeverlessWarning>,
     val units: Map<String, BigDecimal>,
-)
+    val failedRateDates: Set<LocalDate> = emptySet(),
+) {
+    val rateFailed get() = failedRateDates.isNotEmpty()
+}
 
 data class NeverlessOperation(
     val line: Int,

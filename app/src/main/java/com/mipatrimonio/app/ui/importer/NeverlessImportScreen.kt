@@ -58,6 +58,8 @@ import com.mipatrimonio.app.data.importer.NeverlessWarning
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.ui.common.LocalOnly
+import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.components.ButtonShape
@@ -120,6 +122,8 @@ internal fun NeverlessImportContent(
     }
 
     val plan = state.preview?.plan ?: state.result
+    val localOnly = LocalOnly.current
+    val editable = PortfolioEditable.current
     var details by remember(plan) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         LazyColumn(
@@ -128,8 +132,8 @@ internal fun NeverlessImportContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (plan == null || state.error != null) item {
-                if (plan == null) Text(stringResource(R.string.neverless_intro))
-                state.error?.let {
+                if (plan == null) Text(stringResource(if (localOnly) R.string.neverless_intro_local else R.string.neverless_intro))
+                state.errorForMode(localOnly)?.let {
                     Text(
                         stringResource(it), color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -145,16 +149,24 @@ internal fun NeverlessImportContent(
             if (plan.missingProducts.isNotEmpty()) {
                 item {
                     SectionCard {
-                        PlanHeading(stringResource(R.string.neverless_missing))
+                        PlanHeading(stringResource(if (editable) R.string.neverless_missing_editable else R.string.neverless_missing))
                         plan.missingProducts.forEach { Text(it, style = MaterialTheme.typography.titleMedium) }
                     }
                 }
             }
-            if (plan.warnings.isNotEmpty()) {
+            if (plan.rateFailed || plan.warnings.isNotEmpty()) {
                 item {
+                    val warnings = remember(plan) {
+                        if (plan.rateFailed) plan.warnings.filterNot {
+                            it.kind == NeverlessIssue.MISSING_RATE && it.date in plan.failedRateDates
+                        }
+                        else plan.warnings
+                    }
                     SectionCard {
-                        PlanHeading(stringResource(R.string.neverless_warnings, plan.warnings.size))
-                        plan.warnings.forEach { Text(warningText(it, hideAmounts)) }
+                        val count = warnings.size + if (plan.rateFailed) 1 else 0
+                        PlanHeading(stringResource(R.string.neverless_warnings, count))
+                        if (plan.rateFailed) Text(stringResource(R.string.neverless_rate_failed))
+                        warnings.forEach { Text(warningText(it, hideAmounts)) }
                     }
                 }
             }
@@ -196,7 +208,7 @@ internal fun NeverlessImportContent(
                 }
             }
             if (state.canConfirm) {
-                item {
+                if (!localOnly) item {
                     Text(
                         stringResource(R.string.neverless_confirm_sync),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -233,7 +245,7 @@ private fun NeverlessSummary(plan: NeverlessPlan, state: NeverlessImportUiState)
             val preview = state.preview
             if (preview == null) {
                 PlanHeading(stringResource(if (hasNew) R.string.neverless_result else R.string.neverless_up_to_date), summary = true)
-                if (hasNew) Text(stringResource(R.string.neverless_sync))
+                if (hasNew && !LocalOnly.current) Text(stringResource(R.string.neverless_sync))
             } else {
                 PlanHeading(stringResource(R.string.neverless_statement), summary = true)
                 val latestDate = remember(preview) {
