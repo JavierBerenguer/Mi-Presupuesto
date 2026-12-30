@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.backup.BackupService
 import com.mipatrimonio.app.data.export.CsvExportFileStore
 import com.mipatrimonio.app.data.export.CsvExportRepository
 import com.mipatrimonio.app.data.export.CsvExportService
+import com.mipatrimonio.app.data.export.InvestmentExcelExport
 import com.mipatrimonio.app.data.importer.ImportFileStore
 import com.mipatrimonio.app.data.importer.investments.PortfolioImport
 import com.mipatrimonio.app.data.importer.investments.ImportMarket
@@ -163,6 +164,7 @@ class AppContainer(context: Context) {
     )
     val csvExportFiles = CsvExportFileStore(context.applicationContext.contentResolver)
     val csvExport = CsvExportService(CsvExportRepository(database))
+    val investmentExcelExport = InvestmentExcelExport(database, settings)
     val importFiles = ImportFileStore(context.applicationContext.contentResolver)
     val tradeRepublicImport = TradeRepublicImportRepository(
         db = database,

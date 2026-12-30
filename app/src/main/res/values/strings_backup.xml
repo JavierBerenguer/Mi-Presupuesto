@@ -72,4 +72,11 @@
     <string name="backup_csv_continue">Elegir destino</string>
     <string name="backup_csv_success">Exportación CSV completada:</string>
     <string name="backup_csv_count_line">%1$s: %2$d filas</string>
+    <string name="backup_excel_title">Inversiones en Excel</string>
+    <string name="backup_excel_description">Tus operaciones, valores y productos en un archivo .xlsx. Puedes cambiarlo y volver a importarlo con la plantilla.</string>
+    <string name="backup_excel_action">Exportar a Excel</string>
+    <string name="backup_excel_exporting">Exportando a Excel…</string>
+    <string name="backup_excel_warning">El fichero Excel no está cifrado y contiene tus datos financieros. Guárdalo en un lugar seguro.</string>
+    <string name="backup_excel_success">Exportación a Excel completada.</string>
+    <string name="backup_excel_empty">Todavía no hay inversiones que exportar.</string>
 </resources>
