@@ -7,22 +7,33 @@ import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val productExtraFields = setOf(
-    "clase", "entidad", "gestora", "vivo", "respaldo", "respaldoMoneda", "papel", "expoComo",
-    "slot", "ter", "largoPlazo", "liquidez", "riesgo", "expoManual", "rendimientos",
-)
+internal const val EXTRA_CHANGES = "extra_cambios"
 
-private fun JSONObject.mergeProductExtra(remote: JSONObject): JSONObject {
-    val local = getJSONObject("extra")
-    val merged = remote.optJSONObject("extra") ?: JSONObject()
-    if (nullableString("fuente") != remote.nullableString("fuente") ||
-        nullableString("codigo") != remote.nullableString("codigo") ||
-        local.nullableString("expoComo") != merged.nullableString("expoComo")
-    ) merged.remove("exposicion")
-    if (nullableString("moneda") != remote.nullableString("moneda")) merged.remove("__rumbo_ausentes")
-    if (getString("tipo") == "private_equity") merged.remove("tipoDetalle")
-    for (field in productExtraFields) merged.put(field, local.opt(field))
-    return merged
+internal fun JSONObject.recordChanges(old: JSONObject, new: JSONObject, byMonth: Boolean = false) {
+    val keys = old.keys().asSequence().toSet() + new.keys().asSequence()
+    for (key in keys) {
+        if (!byMonth && key == "rendimientos") {
+            val months = optJSONObject(key) ?: JSONObject()
+            months.recordChanges(old.optJSONObject(key) ?: JSONObject(), new.optJSONObject(key) ?: JSONObject(), true)
+            if (months.length() > 0) put(key, months)
+        } else if (old.opt(key)?.let { CloudCipher.json(it) } != new.opt(key)?.let { CloudCipher.json(it) }) {
+            put(key, new.opt(key) ?: JSONObject.NULL)
+        }
+    }
+}
+
+private fun JSONObject.applyChanges(changes: JSONObject) {
+    changes.keys().forEach { key ->
+        when {
+            changes.isNull(key) -> remove(key)
+            key == "rendimientos" -> {
+                val months = optJSONObject(key) ?: JSONObject()
+                months.applyChanges(changes.getJSONObject(key))
+                put(key, months)
+            }
+            else -> put(key, changes.get(key))
+        }
+    }
 }
 
 internal suspend fun SyncDao.failOutbox(row: SyncOutboxEntity, response: SyncHttpResponse): OutboxResult {
@@ -71,50 +82,51 @@ internal class InvestmentOutbox(
         if (row.tabla != "productos" && row.tabla != "movimientos") return null
         val fields = CloudCipher.parseJson(row.json) as JSONObject
         if (!fields.isNull("deleted_at")) return null
-        val purchase = row.tabla == "movimientos"
-        if (purchase) {
-            if (fields.optString("tipo") != "compra" || fields.has("extra") ||
-                fields.optString("origen") !in setOf("movil", "notificacion") ||
-                dao.movimiento(row.filaId)?.creadoAt == null
-            ) return null
-        } else if (fields.optJSONObject("extra") == null) return null
+        return if (row.tabla == "productos") sendProduct(row, client, fields)
+        else sendCorrectedPurchase(row, client, fields)
+    }
 
+    private fun rowFilter(row: SyncOutboxEntity, profile: String) =
+        "id=eq.${encodePathSegment(row.filaId)}&perfil_id=eq.${encodePathSegment(profile)}"
+
+    private suspend fun sendProduct(row: SyncOutboxEntity, client: SyncAuthClient, fields: JSONObject): OutboxResult? {
+        // Los envíos anteriores al registro de cambios conservan el envío normal de la fila completa.
+        val changes = fields.remove(EXTRA_CHANGES) as? JSONObject ?: return null
         val profile = fields.getString("perfil_id")
-        val path = "/rest/v1/${row.tabla}"
-        val filter = "id=eq.${encodePathSegment(row.filaId)}&perfil_id=eq.${encodePathSegment(profile)}"
-        repeat(3) {
-            val read = client.authorized(SyncHttpRequest("GET", "$path?select=*&$filter&limit=1"))
-            if (read.status !in 200..299) return dao.failOutbox(row, read)
-            val remote = (CloudCipher.parseJson(read.body) as JSONArray).optJSONObject(0) ?: return null
-            val extra = if (purchase) {
-                val metadata = remote.optJSONObject("extra") ?: return null
-                if (ESTIMATED_UNITS.none(metadata::has) ||
-                    fields.getString("unidades").toBigDecimal().compareTo(remote.getString("unidades").toBigDecimal()) == 0
-                ) return null
-                ESTIMATED_UNITS.forEach { metadata.remove(it) }
-                metadata
-            } else fields.mergeProductExtra(remote)
-            val body = (CloudCipher.parseJson(row.json) as JSONObject).put("extra", extra)
-            val version = encodePathSegment(remote.getString("updated_at"))
-            val request = SyncHttpRequest("PATCH", "$path?$filter&updated_at=eq.$version",
-                body = CloudCipher.json(body), headers = mapOf("Prefer" to "return=representation"))
-            val response = client.authorizedRequest(request, row.id)
-            if (response.status !in 200..299) return dao.failOutbox(row, response)
-            val saved = (CloudCipher.parseJson(response.body) as JSONArray).optJSONObject(0) ?: return@repeat
-            if (purchase) dao.movementSent(row.id, row.filaId, now())
-            else db.withTransaction {
+        val full = fields.getJSONObject("extra")
+        return sendWithVersion(row, client, rowFilter(row, profile), merge = { remote ->
+            val extra = if (remote == null) full else {
+                (remote.optJSONObject("extra") ?: JSONObject()).apply { applyChanges(changes) }
+            }
+            fields.put("extra", extra)
+        }) { saved ->
+            db.withTransaction {
                 dao.deleteOutbox(row.id)
                 dao.markEdited(profile)
-                if (dao.pendingCount(row.tabla, row.filaId) == 0) {
+                if (saved != null && dao.pendingCount(row.tabla, row.filaId) == 0) {
                     dao.producto(row.filaId)?.let { product ->
                         dao.upsertProducto(product.copy(extra = CloudCipher.json(saved.getJSONObject("extra")),
                             updatedAt = saved.getString("updated_at")))
                     }
                 }
             }
-            return OutboxResult.SENT
         }
-        return OutboxResult.RETRY
+    }
+
+    private suspend fun sendCorrectedPurchase(
+        row: SyncOutboxEntity, client: SyncAuthClient, fields: JSONObject,
+    ): OutboxResult? {
+        if (fields.optString("tipo") != "compra" || fields.has("extra") ||
+            fields.optString("origen") !in setOf("movil", "notificacion") ||
+            dao.movimiento(row.filaId)?.creadoAt == null
+        ) return null
+        return sendWithVersion(row, client, rowFilter(row, fields.getString("perfil_id")), merge = { remote ->
+            val metadata = remote?.optJSONObject("extra") ?: return null
+            if (fields.getString("unidades").toBigDecimal().compareTo(remote.getString("unidades").toBigDecimal()) == 0 ||
+                !metadata.removeEstimatedUnits()
+            ) return null
+            fields.put("extra", metadata)
+        }) { dao.movementSent(row.id, row.filaId, now()) }
     }
 
     suspend fun sendGoal(row: SyncOutboxEntity, client: SyncAuthClient): OutboxResult {
@@ -122,14 +134,8 @@ internal class InvestmentOutbox(
         val profile = change.getString("perfil_id")
         val delta = change.getJSONObject("datos")
         val key = delta.keys().asSequence().single()
-        val path = "/rest/v1/ajustes_cartera"
         val filter = "perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null"
-        var conflict: SyncHttpResponse? = null
-        repeat(3) {
-            val read = client.authorized(SyncHttpRequest("GET", "$path?select=*&$filter&limit=1"))
-            if (read.status !in 200..299) return dao.failOutbox(row, read)
-            val current = (CloudCipher.parseJson(read.body) as JSONArray).optJSONObject(0)
-            if (current == null) conflict?.let { return dao.failOutbox(row, it) }
+        return sendWithVersion(row, client, filter, merge = { current ->
             val data = current?.optJSONObject("datos") ?: JSONObject()
             val unneeded = when (key) {
                 REMOVE_PRODUCT -> !data.removeProductWeights(delta.getString(key))
@@ -148,12 +154,27 @@ internal class InvestmentOutbox(
                 else -> data.put(key, delta.get(key))
             }
             val body = JSONObject().put("datos", data)
+            if (current == null) body.put("titular", JSONObject.NULL).put("moneda", "EUR")
+            if (current == null || client.isEncrypted()) body.put("perfil_id", profile)
+            body
+        }) { saved -> finishGoal(row, profile, saved, sent = true) }
+    }
+
+    private suspend inline fun sendWithVersion(
+        row: SyncOutboxEntity, client: SyncAuthClient, filter: String,
+        merge: (JSONObject?) -> JSONObject, finish: (JSONObject?) -> Unit,
+    ): OutboxResult {
+        val path = "/rest/v1/${row.tabla}"
+        var conflict: SyncHttpResponse? = null
+        repeat(3) {
+            val read = client.authorized(SyncHttpRequest("GET", "$path?select=*&$filter&limit=1"))
+            if (read.status !in 200..299) return dao.failOutbox(row, read)
+            val current = (CloudCipher.parseJson(read.body) as JSONArray).optJSONObject(0)
+            if (current == null) conflict?.let { return dao.failOutbox(row, it) }
+            val body = merge(current)
             val request = if (current == null) {
-                body.put("perfil_id", profile).put("titular", JSONObject.NULL).put("moneda", "EUR")
                 SyncHttpRequest("POST", path, body = CloudCipher.json(body))
             } else {
-                // El cliente usa el perfil como identificador autenticado al cifrar datos.
-                if (client.isEncrypted()) body.put("perfil_id", profile)
                 val version = encodePathSegment(current.getString("updated_at"))
                 SyncHttpRequest("PATCH", "$path?$filter&updated_at=eq.$version", body = CloudCipher.json(body),
                     headers = mapOf("Prefer" to "return=representation"))
@@ -167,7 +188,7 @@ internal class InvestmentOutbox(
             val saved = if (current == null) null else {
                 (CloudCipher.parseJson(result.body) as JSONArray).optJSONObject(0) ?: return@repeat
             }
-            finishGoal(row, profile, saved, sent = true)
+            finish(saved)
             return OutboxResult.SENT
         }
         return OutboxResult.RETRY

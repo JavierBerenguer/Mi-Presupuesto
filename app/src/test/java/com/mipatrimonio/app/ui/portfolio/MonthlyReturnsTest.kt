@@ -42,7 +42,10 @@ class MonthlyReturnsTest {
         assertEquals(december, history.monthInYear(january, 2025))
         assertEquals(listOf(december), history.byYear[2025])
         assertEquals(ReturnDraft(december, "", "1234.56"), history.draft(december))
-        assertEquals(ReturnPreview(123456L, 12346L, 124691L), history.preview(ReturnDraft(january, "1", "1234.56")))
+        val preview = history.preview(ReturnDraft(january, "1", "1234.56"))
+        assertEquals(123456L, preview.total)
+        assertEquals(12346L, preview.unit)
+        assertEquals(124691L, preview.estimate)
     }
 
     @Test fun excluyeMesEnCursoYComprasSinUnidades() {

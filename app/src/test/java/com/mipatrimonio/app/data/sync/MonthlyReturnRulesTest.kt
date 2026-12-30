@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.sync
 
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -23,13 +24,21 @@ internal class MonthlyReturnRulesTest : PortfolioSyncTest() {
         val before = editor.valuations.first()
         assertEquals(mapOf("2025-04-30" to 10000L, "2025-05-31" to 10250L, "2025-06-30" to 20295L),
             before.associate { it.fecha to it.valorMinor })
-        assertEquals(BigDecimal("-1"), requireNotNull(dao.producto(id)).monthlyReturns()["2025-06"])
+        assertEquals(BigDecimal("-1"), requireNotNull(dao.producto(id)).monthlyReturns()[YearMonth.of(2025, 6)])
         editor.saveReturn(id, "2025-06", "1", "210")
         val error = runCatching { editor.saveReturn(id, "2025-07", "1", "") }.exceptionOrNull()
-        assertTrue(error?.message.orEmpty().contains("06/2025 no cuadra"))
+        assertTrue(error?.message.orEmpty().contains("junio de 2025 no cuadra"))
         editor.deleteReturn(id, "2025-06")
         assertEquals(before.filterNot { it.fecha == "2025-06-30" }.toSet(), editor.valuations.first().toSet())
-        assertEquals(setOf("2025-04", "2025-05"), requireNotNull(dao.producto(id)).monthlyReturns().keys)
+        assertEquals(setOf(YearMonth.of(2025, 4), YearMonth.of(2025, 5)), requireNotNull(dao.producto(id)).monthlyReturns().keys)
+    }
+
+    @Test fun noviembreRedondeaElDecimalExactoDeApollo() = runBlocking {
+        val id = editor.saveProduct(product = pe)
+        sync.crearCompra(id, date("05-01"), 10000, BigDecimal.ONE)
+        editor.saveReturn(id, "2025-10", "1.45", "206")
+        editor.saveReturn(id, "2025-11", "1,25", "")
+        assertEquals(20858L, dao.valuationOn(LOCAL_PROFILE, id, "2025-11-30")?.let { dao.valuation(it)?.valorMinor })
     }
 
     @Test fun erroresNoCambianNingunaFila() = runBlocking {

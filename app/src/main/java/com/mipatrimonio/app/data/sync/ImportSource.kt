@@ -11,6 +11,8 @@ internal typealias MovementExtras = Map<String, JSONObject>
 /** Las marcas de `extra` que pone la web cuando calcula las unidades de una compra con el precio de cierre. */
 internal val ESTIMATED_UNITS = setOf("unidadesEstimadas", "precioEstimacion")
 
+internal fun JSONObject.removeEstimatedUnits(): Boolean = ESTIMATED_UNITS.count { remove(it) != null } > 0
+
 private val importedTables = setOf("productos", "movimientos", "valoraciones")
 
 /** Si falta por enviar algo de lo que cambia una importación. */

@@ -1,6 +1,5 @@
 package com.mipatrimonio.app.ui.portfolio
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,19 +50,23 @@ import kotlinx.coroutines.launch
 internal fun MonthlyReturnsScreen(
     productId: String,
     hideAmounts: Boolean,
-    onClose: () -> Unit,
     viewModel: MonthlyReturnsViewModel = appViewModel { MonthlyReturnsViewModel(it.sync.portfolioEditor, productId) },
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val current = state
-    fun close() {
-        if (current?.edit?.busy != true) {
-            viewModel.update(null)
-            onClose()
-        }
-    }
-    BackHandler { close() }
-    if (current == null) { LoadingBox(); return }
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val edit by viewModel.form.collectAsStateWithLifecycle()
+    val data = history
+    if (data == null) { LoadingBox(); return }
+    MonthlyReturnsContent(ReturnState(data, edit), hideAmounts, viewModel::update, viewModel::save, viewModel::delete)
+}
+
+@Composable
+internal fun MonthlyReturnsContent(
+    current: ReturnState,
+    hideAmounts: Boolean,
+    update: (ReturnDraft) -> Unit,
+    save: (ReturnDraft) -> Unit,
+    delete: (YearMonth) -> Unit,
+) {
     val history = current.history
     val enabled = !current.edit.busy
     val list = rememberLazyListState()
@@ -78,10 +81,6 @@ internal fun MonthlyReturnsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            TextButton(onClick = ::close, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.common_close))
-            }
-            Text(stringResource(R.string.pe_returns), style = MaterialTheme.typography.headlineSmall)
             Text(history.product.nombre, style = MaterialTheme.typography.titleMedium)
             val notice = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             current.edit.done?.let {
@@ -95,7 +94,7 @@ internal fun MonthlyReturnsScreen(
             val draft = current.draft
             val missing = history.missing
             when {
-                draft != null -> ReturnForm(history, draft, hideAmounts, enabled, viewModel::update, viewModel::save)
+                draft != null -> ReturnForm(history, draft, hideAmounts, enabled, current.edit.error, update, save)
                 missing != null -> Text(stringResource(
                     R.string.pe_missing, missing.tipo, formatDate(LocalDate.ofEpochDay(missing.fecha)),
                 ))
@@ -118,7 +117,7 @@ internal fun MonthlyReturnsScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (month in history.months) TextButton(
                         onClick = {
-                            viewModel.update(history.draft(month))
+                            update(history.draft(month))
                             scope.launch { list.scrollToItem(0) }
                         },
                         enabled = enabled,
@@ -136,7 +135,7 @@ internal fun MonthlyReturnsScreen(
         ConfirmDialog(
             title = stringResource(R.string.pe_delete_month, period(month)),
             text = stringResource(R.string.pe_confirm, period(month)),
-            onConfirm = { deleting = null; viewModel.delete(month) },
+            onConfirm = { deleting = null; delete(month) },
             onDismiss = { deleting = null },
             confirmLabel = stringResource(R.string.pe_delete),
         )
@@ -144,7 +143,7 @@ internal fun MonthlyReturnsScreen(
 }
 
 @Composable
-private fun period(month: YearMonth) = stringResource(R.string.ops_month_year, monthName(month), month.year)
+private fun period(month: YearMonth) = stringResource(R.string.pe_period, monthName(month).lowercase(), month.year)
 
 @Composable
 private fun ReturnForm(
@@ -152,6 +151,7 @@ private fun ReturnForm(
     draft: ReturnDraft,
     hideAmounts: Boolean,
     enabled: Boolean,
+    savedError: String?,
     update: (ReturnDraft) -> Unit,
     save: (ReturnDraft) -> Unit,
 ) {
@@ -170,7 +170,7 @@ private fun ReturnForm(
             label = { Text(stringResource(R.string.pe_percent)) }, singleLine = true, enabled = enabled,
         )
         Text(stringResource(R.string.pe_total))
-        OutlinedTextField(
+        if (hideAmounts) Text(stringResource(R.string.common_hidden_amount)) else OutlinedTextField(
             draft.total, { update(draft.copy(total = it)) }, Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             label = { Text(stringResource(R.string.pe_optional)) }, singleLine = true, enabled = enabled,
@@ -180,13 +180,14 @@ private fun ReturnForm(
             style = MaterialTheme.typography.bodyMedium,
         )
         val preview = remember(history, draft) { history.preview(draft) }
-        if (!hideAmounts) {
-            preview?.let {
-                Text(stringResource(R.string.pe_preview, MoneyMath.format(it.total, "EUR"), MoneyMath.format(it.unit, "EUR")))
-                it.estimate?.let { amount -> Text(stringResource(R.string.pe_different, MoneyMath.format(amount, "EUR"))) }
-            }
+        if (draft.percentage.isNotBlank() && preview.error != null && preview.error != savedError) {
+            Text(preview.error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
         }
-        history.replaced(month).forEach {
+        if (!hideAmounts && preview.total != null && preview.unit != null) {
+            Text(stringResource(R.string.pe_preview, MoneyMath.format(preview.total, "EUR"), MoneyMath.format(preview.unit, "EUR")))
+            preview.estimate?.let { amount -> Text(stringResource(R.string.pe_different, MoneyMath.format(amount, "EUR"))) }
+        }
+        preview.replaced.forEach {
             Text(stringResource(R.string.pe_replace, formatDate(LocalDate.parse(it.fecha))), color = MaterialTheme.colorScheme.primary)
         }
         Button(onClick = { save(draft) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

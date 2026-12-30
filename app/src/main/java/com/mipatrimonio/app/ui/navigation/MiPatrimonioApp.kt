@@ -29,6 +29,7 @@ import com.mipatrimonio.app.ui.portfolio.ProductFormScreen
 import com.mipatrimonio.app.ui.portfolio.NewOperation
 import com.mipatrimonio.app.ui.goals.WealthTargetScreen
 import com.mipatrimonio.app.ui.portfolio.PeriodicScreen
+import com.mipatrimonio.app.ui.portfolio.MonthlyReturnsScreen
 import com.mipatrimonio.app.ui.portfolio.OperationScreen
 import com.mipatrimonio.app.ui.portfolio.PortfolioAction
 import androidx.navigation.NavBackStackEntry
@@ -179,6 +180,7 @@ fun MiPatrimonioApp(
             ) {
                 AppNavHost(
                     navController = navController,
+                    hideAmounts = config?.hideAmounts ?: true,
                     modifier = Modifier.padding(padding).consumeWindowInsets(padding),
                     automationPermissionRequested = automationPermissionRequested,
                     onAutomationPermissionRequested = { automationPermissionRequested = true },
@@ -257,6 +259,7 @@ private fun titleFor(route: String, entry: NavBackStackEntry?): Int = when {
 @Composable
 private fun AppNavHost(
     navController: NavHostController,
+    hideAmounts: Boolean,
     modifier: Modifier,
     automationPermissionRequested: Boolean,
     onAutomationPermissionRequested: () -> Unit,
@@ -348,7 +351,9 @@ private fun AppNavHost(
             val action = entry.operationAction()
             if (PortfolioEditable.current && action != null) {
                 val product = entry.arguments?.getString("producto")
-                if (action == PortfolioAction.PERIODIC) {
+                if (action == PortfolioAction.RETURNS) {
+                    if (product != null) MonthlyReturnsScreen(product, hideAmounts)
+                } else if (action == PortfolioAction.PERIODIC) {
                     PeriodicScreen(product, { navController.popBackStack() }, entry.savedStateHandle)
                 } else OperationScreen(action, product, entry.arguments?.getString("operacion")) {
                     navController.popBackStack()

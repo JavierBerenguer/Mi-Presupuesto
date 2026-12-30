@@ -13,6 +13,7 @@ import com.mipatrimonio.app.domain.calc.motor.esMonetario
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -171,7 +172,7 @@ class PortfolioEditor internal constructor(
         val extra = value.extra
         if (corrected && extra != null) {
             val fields = CloudCipher.parseJson(extra) as JSONObject
-            ESTIMATED_UNITS.forEach { fields.remove(it) }
+            fields.removeEstimatedUnits()
             dao.upsertMovimiento(value.copy(extra = CloudCipher.json(fields)))
         } else {
             dao.upsertMovimiento(value)
@@ -242,12 +243,22 @@ class PortfolioEditor internal constructor(
             private set
 
         suspend fun storeProduct(row: SyncProductoEntity) {
+            if (profile == LOCAL_PROFILE) return dao.upsertProducto(row)
+            val old = dao.producto(row.id)
+            val extra = CloudCipher.parseJson(row.extra ?: "{}") as JSONObject
+            // Un alta pendiente o una edición de la versión anterior siguen viajando completas.
+            val changes = old?.let {
+                val pending = dao.outboxFor("productos").firstOrNull { it.filaId == row.id }
+                if (pending == null) JSONObject()
+                else (CloudCipher.parseJson(pending.json) as JSONObject).optJSONObject(EXTRA_CHANGES)
+            }
+            changes?.recordChanges(CloudCipher.parseJson(old?.extra ?: "{}") as JSONObject, extra)
             dao.upsertProducto(row)
             queue("productos", row.id, JSONObject().put("nombre", row.nombre).put("tipo", row.tipo)
                 .put("corto", row.corto ?: JSONObject.NULL).put("fuente", row.fuente ?: JSONObject.NULL)
                 .put("codigo", row.codigo ?: JSONObject.NULL).put("moneda", row.moneda)
                 .put("identificador", row.identificador ?: JSONObject.NULL)
-                .put("extra", CloudCipher.parseJson(row.extra ?: "{}")))
+                .put("extra", extra).put(EXTRA_CHANGES, changes))
         }
 
         suspend fun storeValuation(row: SyncValoracionEntity) {
@@ -281,7 +292,7 @@ class PortfolioEditor internal constructor(
             val row = checkNotNull(dao.movimiento(id)).copy(unidades = units, updatedAt = at)
             if (profile == LOCAL_PROFILE) return dao.upsertMovimiento(row)
             dao.replaceMovimiento(row)
-            val estimated = cloudExtra != null && ESTIMATED_UNITS.count { cloudExtra.remove(it) != null } > 0
+            val estimated = cloudExtra?.removeEstimatedUnits() == true
             queue("movimientos", id, row.uploadRow(profile).apply { if (estimated) put("extra", cloudExtra) else remove("extra") })
         }
 
@@ -431,10 +442,10 @@ class PortfolioEditor internal constructor(
 
     suspend fun saveProduct(id: String? = null, product: LocalProduct): String = edit {
         val old = id?.let { this@PortfolioEditor.product(profile, it) }
-        val products = if (old == null && product.slot == null) {
-            dao.productosForBackup(profile).filter { it.deletedAt == null }
-        } else emptyList()
-        val row = LocalInvestmentRules.product(product, old, now(), products).copy(perfilId = profile)
+        val input = if (old == null && product.slot == null) {
+            product.copy(slot = LocalInvestmentRules.leastUsedSlot(dao.productosForBackup(profile)))
+        } else product
+        val row = LocalInvestmentRules.product(input, old, now()).copy(perfilId = profile)
         if (old != null && (old.fuente != row.fuente || old.codigo != row.codigo || old.moneda != row.moneda)) {
             dao.forceDeleteProductPrices(listOf(old.id))
         }
@@ -461,34 +472,36 @@ class PortfolioEditor internal constructor(
 
     internal suspend fun saveReturn(productId: String, month: String, percentage: String, total: String) = edit {
         val row = product(profile, productId)
+        val period = row.returnMonth(month)
         val values = dao.valoracionesForBackup(profile).filter { it.productoId == productId }
-        val (rate, minor) = MonthlyReturnRules.calculate(
-            row, month, percentage, total, dao.movimientosOf(profile), values, today(),
-        )
-        val date = MonthlyReturnRules.close(row, month).toString()
+        val result = MonthlyReturnRules(row, dao.movimientosOf(profile), values, today())
+            .evaluate(period, percentage, total)
+        result.error?.let { throw IllegalArgumentException(it) }
+        val date = period.atEndOfMonth().toString()
         val id = values.firstOrNull { it.fecha == date }?.id ?: UUID.randomUUID().toString()
         val at = now()
-        storeProduct(row.withReturn(month, rate, at))
-        storeValuation(SyncValoracionEntity(id, profile, productId, date, minor))
-        MonthlyReturnRules.replaced(row, month, values).forEach { retireValuation(it.id, at) }
+        storeProduct(row.withReturn(period, requireNotNull(result.rate), at))
+        storeValuation(SyncValoracionEntity(id, profile, productId, date, requireNotNull(result.total)))
+        result.replaced.filterNot { it.id == id }.forEach { retireValuation(it.id, at) }
     }
 
     internal suspend fun deleteReturn(productId: String, month: String) = edit {
         val row = product(profile, productId)
-        val date = MonthlyReturnRules.close(row, month)
+        val period = row.returnMonth(month)
+        val date = period.atEndOfMonth()
         val id = dao.valuationOn(profile, productId, date.toString())
-        require(id != null || month in row.monthlyReturns()) { "Ese rendimiento ya no existe." }
+        require(id != null || period in row.monthlyReturns()) { "Ese rendimiento ya no existe." }
         val at = now()
-        storeProduct(row.withReturn(month, null, at))
+        storeProduct(row.withReturn(period, null, at))
         if (id != null) retireValuation(id, at)
     }
 
-    private fun SyncProductoEntity.withReturn(month: String, rate: BigDecimal?, at: String): SyncProductoEntity {
+    private fun SyncProductoEntity.withReturn(month: YearMonth, rate: BigDecimal?, at: String): SyncProductoEntity {
         val fields = CloudCipher.parseJson(extra ?: "{}") as JSONObject
-        val rates = monthlyReturns().toSortedMap()
-        if (rate == null) rates.remove(month) else rates[month] = rate
+        val rates = fields.optJSONObject("rendimientos") ?: JSONObject()
+        if (rate == null) rates.remove(month.toString()) else rates.put(month.toString(), rate)
         val saved = JSONObject()
-        rates.forEach { (key, value) -> saved.put(key, value) }
+        rates.keys().asSequence().sorted().forEach { key -> saved.put(key, rates.get(key)) }
         fields.put("rendimientos", saved)
         return copy(extra = CloudCipher.json(fields), updatedAt = at)
     }

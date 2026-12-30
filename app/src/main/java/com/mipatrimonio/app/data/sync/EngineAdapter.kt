@@ -54,8 +54,8 @@ private fun Collection<SyncProductoEntity>.productsWithExposure(): List<Producto
         val product = row.product(data)
         val reference = data.nullableString("expoComo")?.trim()?.uppercase()
         val isin = row.identificador?.trim()?.uppercase()
-        if (!reference.isNullOrBlank()) {
-            if (reference != isin && product.expoManual == null) references[row.id] = reference
+        if (!reference.isNullOrBlank() && product.expoManual == null) {
+            if (reference != isin) references[row.id] = reference
         } else if (!isin.isNullOrBlank() && (product.expoManual != null || product.exposicion != null)) {
             byIsin[isin] = product
         }

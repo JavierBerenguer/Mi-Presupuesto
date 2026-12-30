@@ -151,7 +151,7 @@ class PortfolioEditScreensTest {
             compose.onNodeWithText(context.getString(label)).performScrollTo().assertIsDisplayed()
                 .assertHeightIsAtLeast(48.dp).performClick()
         }
-        compose.runOnIdle { assertEquals(PortfolioAction.entries, actions) }
+        compose.runOnIdle { assertEquals(PortfolioAction.entries - PortfolioAction.RETURNS, actions) }
         checkModes(*labels)
     }
 
@@ -193,7 +193,7 @@ class PortfolioEditScreensTest {
                         loading = false, status = PortfolioStatus.READY, products = listOf(row),
                         summary = summary.copy(products = listOf(product.copy(type = type))),
                         localOnly = settings.localOnly, canEditPortfolio = settings.canEditPortfolio,
-                    ), onReturns = { opened = true })
+                    ), onOperation = { action, id -> opened = action == PortfolioAction.RETURNS && id == null })
                 }
             }
         }

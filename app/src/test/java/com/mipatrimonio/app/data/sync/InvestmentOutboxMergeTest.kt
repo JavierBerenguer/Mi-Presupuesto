@@ -1,12 +1,95 @@
 package com.mipatrimonio.app.data.sync
 
 import java.math.BigDecimal
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 internal class InvestmentOutboxMergeTest : PortfolioSyncTest() {
+    @Test fun altaSiFaltaLaFilaYCompatibilidadConLaColaAnterior() = completeRows()
+    @Test fun filasCompletasCifradas() { encrypted(); completeRows() }
+
+    private fun completeRows() = runBlocking {
+        profile()
+        connect()
+        val editor = sync.portfolioEditor
+        val original = fund.copy(gestora = "Gestora")
+        val id = editor.saveProduct(product = original)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        editor.saveProduct(id, original.copy(nombre = "Renombrado"))
+        server.tables.getValue("productos").remove(id)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals("Gestora", read("productos", id).getJSONObject("extra").getString("gestora"))
+
+        editor.saveProduct(id, original.copy(gestora = "Otra"))
+        val legacy = JSONObject(dao.outboxFor("productos").single().json)
+        assertNotNull(legacy.remove(EXTRA_CHANGES))
+        dao.replaceOutbox("productos", id, legacy.toString(), 1L)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals("Otra", read("productos", id).getJSONObject("extra").getString("gestora"))
+        assertEquals("POST", server.writes.last { it.pathAndQuery.startsWith("/rest/v1/productos") }.method)
+        assertTrue(server.writes.none { EXTRA_CHANGES in it.body.orEmpty() })
+    }
+
+    @Test fun cambiosPorMes() = monthlyChanges(rename = false)
+    @Test fun cambiosPorMesCifrados() { encrypted(); monthlyChanges(rename = false) }
+    @Test fun soloNombre() = monthlyChanges(rename = true)
+    @Test fun soloNombreCifrado() { encrypted(); monthlyChanges(rename = true) }
+
+    private fun monthlyChanges(rename: Boolean) = runBlocking {
+        profile()
+        connect()
+        val editor = sync.portfolioEditor
+        val product = LocalProduct("Capital", "private_equity", gestora = "Primera")
+        val id = editor.saveProduct(product = product)
+        val edited = product.copy(nombre = "Capital privado")
+        editor.saveProduct(id, edited)
+        sync.crearCompra(id, LocalDate.of(2025, 3, 1), 10000, BigDecimal.ONE)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        fun remote() = read("productos", id)
+        fun rates() = remote().getJSONObject("extra").getJSONObject("rendimientos")
+        assertEquals(edited.nombre, remote().getString("nombre"))
+        assertEquals("Primera", remote().getJSONObject("extra").getString("gestora"))
+        assertEquals(1, server.writes.count { it.pathAndQuery.startsWith("/rest/v1/productos") && it.method == "POST" })
+
+        fun web(april: Int) = seed("productos", """{
+            "id":"$id","perfil_id":"p","nombre":"Capital privado","tipo":"private_equity","fuente":"manual",
+            "moneda":"EUR","extra":{"gestora":"Nueva","rendimientos":{"2025-04":$april}}
+        }""")
+        web(2)
+        if (rename) {
+            editor.saveProduct(id, edited.copy(nombre = "Capital revisado"))
+            assertEquals(0, JSONObject(dao.outboxFor("productos").single().json).getJSONObject(EXTRA_CHANGES).length())
+            assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+            assertEquals("Capital revisado", remote().getString("nombre"))
+            assertEquals(2, rates().getInt("2025-04"))
+            assertEquals("Nueva", remote().getJSONObject("extra").getString("gestora"))
+            assertTrue(server.writes.none { EXTRA_CHANGES in it.body.orEmpty() })
+            return@runBlocking
+        }
+        editor.saveReturn(id, "2025-05", "3", "103")
+        val delta = JSONObject(dao.outboxFor("productos").single().json).getJSONObject(EXTRA_CHANGES)
+        assertEquals(setOf("2025-05"), delta.getJSONObject("rendimientos").keys().asSequence().toSet())
+        var attempts = 0
+        transport = SyncTransport { request ->
+            if (request.method == "PATCH" && request.pathAndQuery.startsWith("/rest/v1/productos") &&
+                attempts++ == 0) web(4)
+            server.handle(request)
+        }
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(2, attempts)
+        assertEquals(4, rates().getInt("2025-04"))
+        assertEquals(3, rates().getInt("2025-05"))
+
+        editor.deleteReturn(id, "2025-05")
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(4, rates().getInt("2025-04"))
+        assertFalse(rates().has("2025-05"))
+        assertTrue(server.writes.none { EXTRA_CHANGES in it.body.orEmpty() })
+    }
+
     @Test fun corregirLaCompraEstimada() = purchase()
     @Test fun corregirLaCompraEstimadaCifrada() { encrypted(); purchase() }
 

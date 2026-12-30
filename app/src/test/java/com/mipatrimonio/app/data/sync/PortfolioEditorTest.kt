@@ -214,6 +214,18 @@ class PortfolioEditorTest {
         assertEquals(12, manual.slot)
     }
 
+    @Test fun `el color automático usa el primero menos frecuente entre productos activos`() = runBlocking {
+        val first = local.saveProduct(product = fund.copy(slot = 1))
+        local.saveProduct(product = fund.copy(slot = 3))
+        val second = local.saveProduct(product = fund)
+        assertEquals(2, dao.producto(second)?.toLocalProduct()?.slot)
+        local.deleteProduct(first)
+        val next = local.saveProduct(product = fund)
+        assertEquals(1, dao.producto(next)?.toLocalProduct()?.slot)
+        local.saveProduct(second, fund.copy(nombre = "Otro nombre"))
+        assertEquals(2, dao.producto(second)?.toLocalProduct()?.slot)
+    }
+
     @Test fun `el reparto usa un solo salto y respeta los datos manuales`() = runBlocking {
         val first = "IE00BYX5NX33"
         val second = "IE00BYX5NX34"
@@ -233,7 +245,10 @@ class PortfolioEditorTest {
         assertNull(exposure(a))
         local.saveProduct(a, fund.copy(identificador = first, expoComo = second, paises = listOf(ExposureRow("Francia", "100"))))
         assertNotEquals(exposure(b), exposure(a))
+        assertNotNull(exposure(a))
+        assertEquals(exposure(a), exposure(c))
         local.saveProduct(a, fund.copy(identificador = first, expoComo = second))
+        assertNull(exposure(c))
         local.deleteProduct(b)
         assertNull(exposure(a))
     }
