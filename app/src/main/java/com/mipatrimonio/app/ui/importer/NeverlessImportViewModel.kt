@@ -28,17 +28,6 @@ data class NeverlessImportUiState(
     val canConfirm: Boolean
         get() = !busy && preview != null &&
             (preview.plan.operations.isNotEmpty() || preview.plan.balances.isNotEmpty())
-
-    @StringRes
-    internal fun errorForMode(localOnly: Boolean): Int? {
-        if (!localOnly) return error
-        return when (error) {
-            R.string.neverless_no_account -> R.string.neverless_no_account_local
-            R.string.neverless_error_cloud_data, R.string.neverless_offline,
-            R.string.neverless_no_session, R.string.neverless_no_profile -> R.string.neverless_error_import
-            else -> error
-        }
-    }
 }
 
 class NeverlessImportViewModel(

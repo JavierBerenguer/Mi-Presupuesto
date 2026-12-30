@@ -3,7 +3,9 @@ package com.mipatrimonio.app.data.importer
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AccountBalanceEntity
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncOutboxEntity
+import com.mipatrimonio.app.data.importer.investments.createdAt
 import com.mipatrimonio.app.data.prices.MarketHttp
 import com.mipatrimonio.app.data.prices.RestrictedMarketHttp
 import com.mipatrimonio.app.data.prices.fxKey
@@ -26,7 +28,6 @@ import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatterBuilder
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,6 @@ private fun matchesName(name: String): Boolean {
 }
 
 private fun stableId(key: String) = UUID.nameUUIDFromBytes(key.toByteArray()).toString()
-private val createdAt = DateTimeFormatterBuilder().appendInstant(9).toFormatter()
 
 internal fun JSONObject.neverlessProduct(): NeverlessProduct? {
     if (!isNull("deleted_at")) return null
@@ -191,7 +191,8 @@ class NeverlessRepository(
             if (plan.operations.any { it !in operations } ||
                 plan.balances.any { approved.plan.balances[it.key] != it.value }
             ) changed()
-            save(source, plan, edit)
+            if (edit == null) save(source, plan, sync::enqueueImportedMovement, sync::enqueueImportedBalance)
+            else saveLocal(source, plan, edit)
         }
         return NeverlessPreview(plan, source.name, table, source.profile, source.account)
     }
@@ -246,24 +247,36 @@ class NeverlessRepository(
             .associate { LocalDate.ofEpochDay(it.epochDay) to it.balanceMinor } +
             source.balances.associate { it.date to it.minor }
         val plan = NeverlessPlanner.plan(table, source.remoteId, source.products, existing, balances, source.rates.values, source.today)
-        if (source.rates.failed.isEmpty()) return plan
-        val missing = plan.warnings.filter { it.kind == NeverlessIssue.MISSING_RATE }.mapNotNull { it.date }
-        return plan.copy(failedRateDates = missing.intersect(source.rates.failed))
+        val (failed, warnings) = plan.warnings.partition {
+            it.kind == NeverlessIssue.MISSING_RATE && it.date in source.rates.failed
+        }
+        return if (failed.isEmpty()) plan else {
+            plan.copy(warnings = warnings + NeverlessWarning(NeverlessIssue.RATE_FAILED, 0, null))
+        }
     }
 
-    private suspend fun save(source: Source, plan: NeverlessPlan, edit: PortfolioEditor.Edit?) {
-        check((edit != null) == (source.client == null))
+    private suspend fun saveLocal(source: Source, plan: NeverlessPlan, edit: PortfolioEditor.Edit) {
+        var at = Instant.ofEpochMilli(now())
+        save(source, plan, { row, extra ->
+            edit.addMovement(row.copy(extra = extra.toString(), creadoAt = createdAt.format(at)))
+            at = at.plusNanos(1)
+        }, db.accountBalanceDao()::upsert)
+    }
+
+    private suspend fun save(
+        source: Source,
+        plan: NeverlessPlan,
+        addMovement: suspend (SyncMovimientoEntity, JSONObject) -> Unit,
+        addBalance: suspend (AccountBalanceEntity) -> Unit,
+    ) {
         val timestamp = now()
-        val instant = Instant.ofEpochMilli(timestamp)
         val used = plan.operations.mapTo(mutableSetOf()) { it.productId }
         source.productRows.filter { it.getString("id") in used }.forEach { sync.cacheProduct(it) }
-        plan.operations.forEachIndexed { index, op ->
+        plan.operations.forEach { op ->
             val id = stableId("neverless:${source.profile}:${op.type}:${op.neverlessId}")
-            val at = if (edit == null) instant.toString() else createdAt.format(instant.plusNanos(index.toLong()))
-            val row = op.toMovement(id, source.profile, at)
+            val row = op.toMovement(id, source.profile, Instant.ofEpochMilli(timestamp).toString())
             val extra = JSONObject().put("origen", "neverless").put(NEVERLESS_ID, op.neverlessId)
-            if (edit == null) sync.enqueueImportedMovement(row, extra)
-            else edit.addMovement(row.copy(extra = extra.toString(), creadoAt = at))
+            addMovement(row, extra)
         }
         val occupied = source.balances.mapTo(mutableSetOf()) { it.id }
         plan.balances.forEach { (date, minor) ->
@@ -273,8 +286,7 @@ class NeverlessRepository(
             val id = if (derived in occupied || (local != null && local.deletedAt == null)) {
                 UUID.randomUUID().toString()
             } else derived
-            val balance = AccountBalanceEntity(id, source.account, date.toEpochDay(), minor, timestamp)
-            if (edit == null) sync.enqueueImportedBalance(balance) else db.accountBalanceDao().upsert(balance)
+            addBalance(AccountBalanceEntity(id, source.account, date.toEpochDay(), minor, timestamp))
         }
     }
 

@@ -49,8 +49,7 @@ class NeverlessImportScreenTest {
     private val date = LocalDate.of(2026, 1, 21)
     private val plan = NeverlessPlan(
         emptyList(), 0, 0, mapOf(date to 5400L), 0, 0, setOf("BTC"),
-        listOf(2, 3).map { NeverlessWarning(NeverlessIssue.MISSING_RATE, it, date) },
-        emptyMap(), failedRateDates = setOf(date),
+        listOf(NeverlessWarning(NeverlessIssue.RATE_FAILED, 0, null)), emptyMap(),
     )
 
     private fun show(content: @Composable () -> Unit) {
@@ -104,14 +103,11 @@ class NeverlessImportScreenTest {
     }
 
     @Test fun instruccionesYErroresSegunLaCuenta() {
-        var error by mutableStateOf(R.string.neverless_no_account)
-        show { NeverlessImportContent(NeverlessImportUiState(error = error)) }
+        show { NeverlessImportContent(NeverlessImportUiState(error = R.string.neverless_no_account)) }
         text(R.string.neverless_intro_local).assertExists()
         text(R.string.neverless_no_account_local).assertExists()
-        compose.runOnIdle { error = R.string.neverless_error_cloud_data }
-        text(R.string.neverless_error_import).assertExists()
         compose.runOnIdle { mode = connected }
-        text(R.string.neverless_error_cloud_data).assertExists()
+        text(R.string.neverless_no_account).assertExists()
         text(R.string.neverless_intro).assertExists()
     }
 
@@ -134,8 +130,8 @@ class NeverlessImportScreenTest {
             val result = text(R.string.neverless_sync)
             if (settings.localOnly) result.assertDoesNotExist() else result.assertExists()
         }
-        compose.runOnIdle { state = NeverlessImportUiState(result = plan.copy(failedRateDates = emptySet())) }
+        compose.runOnIdle { state = NeverlessImportUiState(result = plan.copy(warnings = listOf(NeverlessWarning(NeverlessIssue.MISSING_RATE, 2, date)))) }
         text(R.string.neverless_rate_failed).assertDoesNotExist()
-        compose.onNodeWithText(compose.activity.getString(R.string.neverless_warnings, 2)).assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.neverless_warnings, 1)).assertExists()
     }
 }

@@ -133,9 +133,10 @@ internal fun NeverlessImportContent(
         ) {
             if (plan == null || state.error != null) item {
                 if (plan == null) Text(stringResource(if (localOnly) R.string.neverless_intro_local else R.string.neverless_intro))
-                state.errorForMode(localOnly)?.let {
+                state.error?.let { error ->
+                    val message = if (localOnly && error == R.string.neverless_no_account) R.string.neverless_no_account_local else error
                     Text(
-                        stringResource(it), color = MaterialTheme.colorScheme.error,
+                        stringResource(message), color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
@@ -154,19 +155,11 @@ internal fun NeverlessImportContent(
                     }
                 }
             }
-            if (plan.rateFailed || plan.warnings.isNotEmpty()) {
+            if (plan.warnings.isNotEmpty()) {
                 item {
-                    val warnings = remember(plan) {
-                        if (plan.rateFailed) plan.warnings.filterNot {
-                            it.kind == NeverlessIssue.MISSING_RATE && it.date in plan.failedRateDates
-                        }
-                        else plan.warnings
-                    }
                     SectionCard {
-                        val count = warnings.size + if (plan.rateFailed) 1 else 0
-                        PlanHeading(stringResource(R.string.neverless_warnings, count))
-                        if (plan.rateFailed) Text(stringResource(R.string.neverless_rate_failed))
-                        warnings.forEach { Text(warningText(it, hideAmounts)) }
+                        PlanHeading(stringResource(R.string.neverless_warnings, plan.warnings.size))
+                        plan.warnings.forEach { Text(warningText(it, hideAmounts)) }
                     }
                 }
             }
@@ -347,6 +340,7 @@ private fun warningText(warning: NeverlessWarning, hideAmounts: Boolean): String
         NeverlessIssue.NEGATIVE_BALANCE -> stringResource(
             R.string.neverless_negative, date, importAmount(MoneyMath.toMinor(warning.amount, Currencies.EUR), Currencies.EUR, hideAmounts),
         )
+        NeverlessIssue.RATE_FAILED -> stringResource(R.string.neverless_rate_failed)
         NeverlessIssue.MISSING_RATE -> stringResource(R.string.neverless_rate, date)
         NeverlessIssue.INVALID_AMOUNT -> stringResource(R.string.neverless_invalid_amount)
         NeverlessIssue.INVALID_UNITS -> stringResource(R.string.neverless_invalid_units)

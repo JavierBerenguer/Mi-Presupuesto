@@ -477,7 +477,7 @@ class NeverlessRepositoryTest {
     @Test fun localRepiteSinColaYConservaCorrecciones() = runBlocking {
         local()
         val first = repository.confirm(preview(csv))
-        assertFalse(first.rateFailed)
+        assertFalse(first.warnings.any { it.kind == NeverlessIssue.RATE_FAILED })
         assertEquals(6000L, first.balances.values.single())
         val dao = db.syncDao()
         val buy = dao.movimientosOf(LOCAL_PROFILE).single()
@@ -546,12 +546,12 @@ class NeverlessRepositoryTest {
         val offline = MarketHttp { throw java.io.IOException() }
         val text = csv + "\ni,2024-01-12,Deposit,BTC,0.01,,,,,prime interest,1000"
         repository = NeverlessRepository(db, settings.repository, sync, offline, now)
-        assertTrue(preview(text).plan.rateFailed)
+        assertTrue(preview(text).plan.warnings.any { it.kind == NeverlessIssue.RATE_FAILED })
         local(offline)
         val plan = repository.confirm(preview(text))
-        assertTrue(plan.rateFailed)
+        assertTrue(plan.warnings.any { it.kind == NeverlessIssue.RATE_FAILED })
         assertEquals("buy", plan.operations.single().neverlessId)
-        assertEquals(NeverlessIssue.MISSING_RATE, plan.warnings.single().kind)
+        assertEquals(NeverlessIssue.RATE_FAILED, plan.warnings.single().kind)
     }
 
     @Test fun localNoConsultaElProveedorSiTieneElCambio() = runBlocking {
@@ -559,7 +559,7 @@ class NeverlessRepositoryTest {
         db.syncDao().upsertSeries(listOf(SyncSerieEntity(fxKey("USD").code, "2024-01-03", "0.95")))
         val text = csv.lines().first() + "\ni,2024-01-03,Deposit,BTC,0.01,,,,,prime interest,1000"
         val plan = repository.confirm(preview(text))
-        assertFalse(plan.rateFailed)
+        assertFalse(plan.warnings.any { it.kind == NeverlessIssue.RATE_FAILED })
         assertEquals(listOf(950L, 950L), plan.operations.map { it.amountMinor })
     }
 

@@ -22,10 +22,7 @@ data class NeverlessPlan(
     val missingProducts: Set<String>,
     val warnings: List<NeverlessWarning>,
     val units: Map<String, BigDecimal>,
-    val failedRateDates: Set<LocalDate> = emptySet(),
-) {
-    val rateFailed get() = failedRateDates.isNotEmpty()
-}
+)
 
 data class NeverlessOperation(
     val line: Int,
@@ -44,6 +41,7 @@ data class NeverlessOperation(
 enum class NeverlessIssue {
     INVALID_ROW, INVALID_NUMBER, NETWORK, UNKNOWN, NEGATIVE_BALANCE, MISSING_RATE, INVALID_AMOUNT,
     INVALID_UNITS, INVALID_FEE, INSUFFICIENT_UNITS, INVALID_PRODUCT, REPEATED_ROW, INVALID_DATE,
+    RATE_FAILED,
 }
 
 data class NeverlessWarning(

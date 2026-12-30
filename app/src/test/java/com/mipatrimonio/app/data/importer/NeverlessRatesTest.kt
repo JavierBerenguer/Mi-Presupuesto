@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class NeverlessRatesTest {
-    private suspend fun neverlessRates(
+    private suspend fun ratesFromCloud(
         client: SyncAuthClient, dates: Collection<LocalDate>, market: MarketHttp,
     ): Map<LocalDate, BigDecimal> =
         neverlessRates(cloudRates(client, dates), dates, market).values
@@ -29,7 +29,7 @@ class NeverlessRatesTest {
 
     @Test fun `sin intereses no consulta la nube ni el mercado`() = runTest {
         val auth = client { throw AssertionError() }
-        assertTrue(neverlessRates(auth, emptyList(), MarketHttp { throw AssertionError() }).isEmpty())
+        assertTrue(ratesFromCloud(auth, emptyList(), MarketHttp { throw AssertionError() }).isEmpty())
     }
 
     @Test fun `usa el ultimo cambio de la nube hasta el sexto dia sin adelantar el siguiente`() = runTest {
@@ -39,7 +39,7 @@ class NeverlessRatesTest {
             """[{"fecha":"2026-12-14","tipo":"0.918765432109876543"},{"fecha":"2026-12-21","tipo":"0.93"}]"""
         }
         val dates = listOf(date, date.plusDays(6), date.plusDays(7))
-        val rates = neverlessRates(auth, dates, MarketHttp { throw IOException() })
+        val rates = ratesFromCloud(auth, dates, MarketHttp { throw IOException() })
         assertEquals(BigDecimal("0.918765432109876543"), rates.neverlessRateOn(date.plusDays(6)))
         assertEquals(BigDecimal("0.93"), rates.neverlessRateOn(date.plusDays(7)))
     }
@@ -49,7 +49,7 @@ class NeverlessRatesTest {
         val friday = date.plusDays(4)
         val time = friday.atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond()
         for (day in listOf(friday.plusDays(1), friday.plusDays(2))) {
-            val rates = neverlessRates(auth, listOf(day), MarketHttp {
+            val rates = ratesFromCloud(auth, listOf(day), MarketHttp {
                 """{"chart":{"result":[{"timestamp":[$time],"indicators":{"quote":[{"close":[0.95]}]}}]}}"""
             })
             assertEquals(BigDecimal("0.95"), rates.neverlessRateOn(day))
@@ -61,14 +61,14 @@ class NeverlessRatesTest {
         val sunday = date.plusDays(6)
         val noDownload = MarketHttp { throw AssertionError() }
         val friday = client { """[{"fecha":"2026-12-18","tipo":"0.93"}]""" }
-        val rates = neverlessRates(friday, listOf(saturday, sunday), noDownload)
+        val rates = ratesFromCloud(friday, listOf(saturday, sunday), noDownload)
         assertEquals(BigDecimal("0.93"), rates.neverlessRateOn(saturday))
         assertEquals(BigDecimal("0.93"), rates.neverlessRateOn(sunday))
         val withSaturday = rates + (saturday to BigDecimal("0.96"))
         assertEquals(BigDecimal("0.96"), withSaturday.neverlessRateOn(saturday))
         assertEquals(BigDecimal("0.96"), withSaturday.neverlessRateOn(sunday))
         val exact = client { """[{"fecha":"2026-12-20","tipo":"0.94"}]""" }
-        assertEquals(BigDecimal("0.94"), neverlessRates(exact, listOf(sunday), noDownload).neverlessRateOn(sunday))
+        assertEquals(BigDecimal("0.94"), ratesFromCloud(exact, listOf(sunday), noDownload).neverlessRateOn(sunday))
     }
 
     @Test fun `agrupa huecos contiguos y limita la descarga al periodo necesario`() = runTest {
@@ -80,7 +80,7 @@ class NeverlessRatesTest {
             val time = missing.atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond()
             """{"chart":{"result":[{"timestamp":[$time],"indicators":{"quote":[{"close":[0.95]}]}}]}}"""
         }
-        val rates = neverlessRates(auth, listOf(date, missing, missing, missing.plusDays(1)), market)
+        val rates = ratesFromCloud(auth, listOf(date, missing, missing, missing.plusDays(1)), market)
         val url = urls.single()
         assertTrue(url.contains("USDEUR%3DX", ignoreCase = true))
         assertTrue(url.contains("period1=${date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toEpochSecond()}"))
@@ -92,7 +92,7 @@ class NeverlessRatesTest {
     @Test fun `sin fuente no sustituye un cambio ausente por uno futuro o antiguo`() = runTest {
         val auth = client { """[{"fecha":"2026-12-14","tipo":"1"},{"fecha":"2026-12-22","tipo":"2"}]""" }
         val missing = date.plusDays(7)
-        val rates = neverlessRates(auth, listOf(date, missing, date.plusDays(8)), MarketHttp { throw IOException() })
+        val rates = ratesFromCloud(auth, listOf(date, missing, date.plusDays(8)), MarketHttp { throw IOException() })
         assertNull(rates.neverlessRateOn(missing))
         assertEquals(BigDecimal.ONE, rates.neverlessRateOn(date))
     }
@@ -101,7 +101,7 @@ class NeverlessRatesTest {
         val auth = client { """[{"fecha":"2026-12-14","tipo":"0.92"}]""" }
         var requests = 0
         val holiday = date.plusDays(1)
-        val rates = neverlessRates(auth, listOf(holiday), MarketHttp {
+        val rates = ratesFromCloud(auth, listOf(holiday), MarketHttp {
             requests++
             throw IOException()
         })

@@ -54,7 +54,7 @@
     <string name="neverless_no_profile">Elige un perfil en Sincronización para importar el extracto.</string>
     <string name="neverless_offline">No se pudo consultar la nube. Comprueba tu conexión y vuelve a elegir el CSV.</string>
     <string name="neverless_no_account">Sincroniza una cuenta activa en euros llamada Neverless o que empiece por Neverless seguido de un espacio.</string>
-    <string name="neverless_no_account_local">Crea en Cuentas una cuenta en euros que se llame Neverless o empiece por Neverless seguido de un espacio.</string>
+    <string name="neverless_no_account_local">Crea en Cuentas una cuenta en euros que se llame Neverless o empiece por Neverless seguido de un espacio. Desactiva «Uso en app» para que use los saldos del extracto.</string>
     <string name="neverless_multiple_accounts">Hay varias cuentas activas de Neverless en euros. Deja solo una con ese nombre o prefijo.</string>
     <string name="neverless_changed">Los datos han cambiado desde la vista previa. Vuelve a elegir el CSV para revisarlos.</string>
     <string name="neverless_error_size">El archivo supera el límite de 2 MB.</string>

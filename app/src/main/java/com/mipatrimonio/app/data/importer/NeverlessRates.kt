@@ -1,7 +1,6 @@
 package com.mipatrimonio.app.data.importer
 
 import com.mipatrimonio.app.data.prices.MarketHttp
-import com.mipatrimonio.app.data.prices.RestrictedMarketHttp
 import com.mipatrimonio.app.data.prices.fxKey
 import com.mipatrimonio.app.data.prices.positiveDecimal
 import com.mipatrimonio.app.data.sync.SyncAuthClient
@@ -43,7 +42,7 @@ internal data class NeverlessRates(val values: Map<LocalDate, BigDecimal>, val f
 internal suspend fun neverlessRates(
     saved: Map<LocalDate, BigDecimal>,
     dates: Collection<LocalDate>,
-    market: MarketHttp = RestrictedMarketHttp(),
+    market: MarketHttp,
 ): NeverlessRates {
     val rates = saved.toMutableMap()
     val failed = mutableSetOf<LocalDate>()

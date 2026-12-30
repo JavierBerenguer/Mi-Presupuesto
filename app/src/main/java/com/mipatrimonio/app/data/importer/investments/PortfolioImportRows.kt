@@ -86,7 +86,7 @@ private fun Registro.movement(profile: String, at: String) = SyncMovimientoEntit
 )
 
 /** Siempre con los mismos decimales: se ordena como texto. */
-private val createdAt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSS'Z'").withZone(ZoneOffset.UTC)
+internal val createdAt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSS'Z'").withZone(ZoneOffset.UTC)
 
 internal suspend fun PortfolioEditor.Edit.persistImport(before: CarteraImportacion, after: CarteraImportacion, extras: MovementExtras) {
     val now = Instant.now()
