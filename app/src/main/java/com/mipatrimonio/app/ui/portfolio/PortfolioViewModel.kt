@@ -216,10 +216,10 @@ class PortfolioViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PortfolioUiState())
 
-    // La pantalla sigue viva al conectar o cerrar sesión: no basta con mirarlo al abrirla.
+    // La pantalla sigue viva al conectar, cerrar sesión o volver a entrar con el mismo correo.
     init {
         viewModelScope.launch {
-            settings.settings.map { it.syncEmail to it.syncProfileId }.distinctUntilChanged().collect {
+            settings.settings.map { Triple(it.syncEmail, it.syncProfileId, it.syncLastSuccessAt) }.distinctUntilChanged().collect {
                 session.value = runCatching { gateway.hasSession() }.getOrDefault(false)
             }
         }
