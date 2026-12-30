@@ -237,7 +237,18 @@ class PortfolioViewModelTest {
         assertTrue(reopened.settings.first { !it.localOnly }.pricesNoticeSeen)
     }
 
-    private class FakeGateway(private val session: Boolean) : PortfolioGateway {
+    @Test fun `al conectar deja de pedir la conexión sin reabrir la app`() = runTest {
+        val gateway = FakeGateway(false)
+        val model = PortfolioViewModel(gateway, ledger, settingsRule.repository)
+        model.uiState.first { !it.loading && it.localOnly }
+        gateway.summary.value = PortfolioSummaryParser.parse(VALID_JSON)
+        gateway.session = true
+        settingsRule.repository.setSyncEmail("test@example.org")
+        settingsRule.repository.setSyncProfile("profile")
+        assertEquals(PortfolioStatus.READY, model.uiState.first { !it.localOnly && it.status != PortfolioStatus.NO_SESSION }.status)
+    }
+
+    private class FakeGateway(var session: Boolean) : PortfolioGateway {
         override val products = MutableStateFlow<List<SyncProductoEntity>>(emptyList())
         override val movements = MutableStateFlow<List<SyncMovimientoEntity>>(emptyList())
         override val summary = MutableStateFlow<PortfolioSummaryResult?>(null)

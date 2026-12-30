@@ -72,6 +72,9 @@ internal enum class PortfolioAction(val title: Int) {
     TRANSFER(R.string.port_transfer), ADJUST(R.string.port_adjust), MOVE(R.string.port_move)
 }
 
+/** Lo que llega de la web puede traer ceros a la derecha («2.0»). */
+private fun String.input() = MoneyMath.toInput(toBigDecimal())
+
 internal fun SyncMovimientoEntity.action() = when {
     tipo !in listOf("traspaso", "ajuste") || !canDeleteFromPortfolio() -> null
     tipo == "traspaso" -> PortfolioAction.TRANSFER
@@ -176,7 +179,7 @@ internal fun OperationScreen(
 ) {
     val saved by vm.saved.collectAsStateWithLifecycle()
     LaunchedEffect(saved) { if (saved) close() }
-    // Salir mientras guarda cancelaría la operación sin avisar.
+    // El gesto de volver, mientras guarda, cancelaría la operación sin avisar.
     BackHandler(vm.saving) {}
     val data by vm.data.collectAsStateWithLifecycle()
     val (market, rows) = data ?: run {
@@ -213,8 +216,8 @@ internal fun TransferFields(
     var source by rememberSaveable { mutableStateOf(original?.productoId ?: productId ?: products.first().id) }
     var target by rememberSaveable { mutableStateOf(original?.destinoId ?: products.first { it.id != source }.id) }
     var date by rememberSaveable { mutableStateOf(original?.let { LocalDate.ofEpochDay(it.fecha) } ?: vm.today()) }
-    var units by rememberSaveable { mutableStateOf(original?.unidades.orEmpty()) }
-    var incoming by rememberSaveable { mutableStateOf(original?.unidadesDestino) }
+    var units by rememberSaveable { mutableStateOf(original?.unidades?.input().orEmpty()) }
+    var incoming by rememberSaveable { mutableStateOf(original?.unidadesDestino?.input()) }
     var amount by rememberSaveable { mutableStateOf(original?.let { MoneyMath.toInput(it.importeMinor, "EUR") }) }
     var total by rememberSaveable { mutableStateOf(original?.total.toBoolean()) }
     var note by rememberSaveable { mutableStateOf(original?.nota.orEmpty()) }
@@ -271,7 +274,7 @@ internal fun AdjustFields(
     }
     var source by rememberSaveable { mutableStateOf(original?.productoId ?: productId ?: products.first().id) }
     var date by rememberSaveable { mutableStateOf(original?.let { LocalDate.ofEpochDay(it.fecha) } ?: vm.today()) }
-    var units by rememberSaveable { mutableStateOf(original?.unidades.orEmpty()) }
+    var units by rememberSaveable { mutableStateOf(original?.unidades?.input().orEmpty()) }
     var note by rememberSaveable { mutableStateOf(Rules.adjustmentNote(original?.nota)) }
     val product = products.find { it.id == source }
     DropdownField(stringResource(R.string.cartera_product), products, product,
