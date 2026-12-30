@@ -108,6 +108,10 @@ internal object GoalRules {
         WealthTarget(goal.optBoolean("activo") && !legacy, amount, goal.optString("etiqueta", ""))
     }
 
+    /** La web guarda un objetivo vacío aunque nadie lo haya puesto: ese no cuenta. */
+    fun hasOwnTarget(data: JSONObject) =
+        data.optJSONObject("objetivo")?.optBoolean("elegido") == true || readTarget(data)?.active == true
+
     fun read(json: String?): Goals {
         val data = json?.let { CloudCipher.parseJson(it) as JSONObject } ?: return Goals()
         return Goals(

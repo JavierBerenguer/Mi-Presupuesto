@@ -136,7 +136,7 @@ internal suspend fun PortfolioEditor.Edit.queueUploadedSettings(dao: SyncDao, no
     val target = local.remove("objetivo") as? JSONObject
     val rules = local.optJSONArray("periodicas")?.mergedPurchases(null)
     val data = dao.dataFor(profile, fallback = local)
-    val uploadTarget = target != null && !data.has("objetivo")
+    val uploadTarget = target != null && !GoalRules.hasOwnTarget(data)
     if (rows.isEmpty() && !uploadTarget && (rules == null || rules.length() == 0)) return
     if (uploadTarget) {
         val delta = JSONObject().put("objetivo", target)

@@ -118,7 +118,7 @@ internal class LocalPortfolioUploadTest : PortfolioSyncTest() {
     @Test fun subeObjetivoYComprasSinPerderElAlquilerCifrado() = runBlocking {
         encrypted()
         profile()
-        seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200],"periodicas":[
+        seed("ajustes_cartera", """{"perfil_id":"p","datos":{"objetivo":{"activo":false,"importe":null,"etiqueta":"Mi objetivo"},"hitos":[200],"periodicas":[
             {"tipo":"alquiler","producto":"piso","dia":2},{"producto":"otro","dia":1,"importe":5,"ultima":"2025-02-01"}
         ]}}""")
         val editor = sync.portfolioEditor

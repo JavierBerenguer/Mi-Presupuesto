@@ -65,7 +65,7 @@ internal class InvestmentOutbox(
             if (delta.isNull(key)) data.remove(key)
             else if (key == MOVES) data.put(key, delta.getJSONObject(key).mergedInto(data.moveRows()))
             else if (key == "periodicas") data.put(key, delta.getJSONArray(key).mergedPurchases(data.optJSONArray(key)))
-            else if (key == "objetivo" && change.optBoolean("soloSiFalta") && data.has(key)) {
+            else if (key == "objetivo" && change.optBoolean("soloSiFalta") && GoalRules.hasOwnTarget(data)) {
                 db.withTransaction {
                     if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction
                     dao.deleteOutbox(row.id)
