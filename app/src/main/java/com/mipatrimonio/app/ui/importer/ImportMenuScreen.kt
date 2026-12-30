@@ -24,7 +24,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.mipatrimonio.app.R
-import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.components.SectionCard
 
@@ -44,10 +43,8 @@ internal fun ImportMenuScreen(
                 HorizontalDivider()
                 ImportRow(R.string.inv_template, R.string.inv_template_description, onTemplate)
             }
-            if (!LocalOnly.current) {
-                HorizontalDivider()
-                ImportRow(R.string.import_menu_neverless, R.string.import_menu_neverless_description, onNeverless)
-            }
+            HorizontalDivider()
+            ImportRow(R.string.import_menu_neverless, R.string.import_menu_neverless_description, onNeverless)
         }
     }
 }

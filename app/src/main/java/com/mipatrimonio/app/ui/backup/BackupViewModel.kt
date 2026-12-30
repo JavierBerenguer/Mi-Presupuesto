@@ -11,7 +11,6 @@ import com.mipatrimonio.app.data.backup.BackupSummary
 import com.mipatrimonio.app.data.backup.CloudBackupContainer
 import com.mipatrimonio.app.data.sync.CloudAccessException
 import com.mipatrimonio.app.data.sync.CloudBackupInfo
-import com.mipatrimonio.app.data.export.CsvExportArchive
 import com.mipatrimonio.app.data.export.CsvExportFileAccess
 import com.mipatrimonio.app.data.export.CsvExportService
 import com.mipatrimonio.app.data.sync.CloudBackupDamagedException
@@ -25,17 +24,19 @@ import com.mipatrimonio.app.data.sync.SyncConnectionException
 import com.mipatrimonio.app.data.sync.SyncSessionExpiredException
 import java.time.LocalDate
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class BackupPasswordError { TOO_SHORT, DOES_NOT_MATCH }
-enum class BackupNotice { CREATED, RESTORED, CSV_EXPORTED }
+enum class BackupNotice { CREATED, RESTORED, CSV_EXPORTED, EXCEL_EXPORTED, NO_INVESTMENTS }
 enum class CloudBackupAvailability { LOADING, NO_SESSION, OFFLINE, MISSING, PRESENT, ERROR, LOCKED }
 enum class CloudBackupMessage { SESSION_EXPIRED, STORAGE_ERROR, MISSING, DAMAGED, TOO_LARGE, SENT_UNVERIFIED }
 enum class CloudBackupOperation { CHECKING, UPLOADING, DOWNLOADING }
-enum class BackupOperation { CREATING, RESTORING, EXPORTING_CSV }
+enum class BackupOperation { CREATING, RESTORING, EXPORTING }
+enum class BackupExportFormat { CSV, EXCEL }
 
 data class CloudBackupUiState(
     val encrypted: Boolean = false,
@@ -71,8 +72,9 @@ data class BackupUiState(
     val notice: BackupNotice? = null,
     val createdRecordCount: Int = 0,
     val error: String? = null,
-    val showCsvWarning: Boolean = false,
-    val pendingCsvExport: Boolean = false,
+    val exportWarning: BackupExportFormat? = null,
+    val pendingExport: BackupExportFormat? = null,
+    val activeExport: BackupExportFormat? = null,
     val csvRowCounts: Map<String, Int> = emptyMap(),
 )
 
@@ -84,6 +86,7 @@ class BackupViewModel(
     private val cloudRepository: CloudBackupRepository? = null,
     private val createCloudBackup: suspend (CharArray) -> Pair<ByteArray, BackupSummary> = service::create,
     private val verifyCloudBackup: suspend (ByteArray, CharArray, BackupSummary) -> BackupSummary = service::verify,
+    private val createExcel: suspend () -> ByteArray? = { error("Exportación a Excel sin configurar") },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = mutableState.asStateFlow()
@@ -92,7 +95,11 @@ class BackupViewModel(
     private var createdBytes: ByteArray? = null
     private var createdSummary: BackupSummary? = null
     private var restoreData: BackupData? = null
-    private var csvArchive: CsvExportArchive? = null
+    private data class PreparedExport(
+        val format: BackupExportFormat, val bytes: ByteArray, val csvRowCounts: Map<String, Int> = emptyMap(),
+    )
+
+    private var preparedExport: PreparedExport? = null
     private var cloudRestoreBytes: ByteArray? = null
     private var cloudUserId: String? = null
 
@@ -434,55 +441,76 @@ class BackupViewModel(
         )
     }
 
-    fun openCsvWarning() {
-        mutableState.value = mutableState.value.copy(showCsvWarning = true, error = null)
+    fun openExportWarning(format: BackupExportFormat) {
+        if (mutableState.value.busy) return
+        mutableState.value = mutableState.value.copy(exportWarning = format, error = null)
     }
 
-    fun dismissCsvWarning() {
-        mutableState.value = mutableState.value.copy(showCsvWarning = false)
+    fun dismissExportWarning() {
+        mutableState.value = mutableState.value.copy(exportWarning = null)
     }
 
-    fun prepareCsvExport() {
+    fun prepareExport() {
+        val format = mutableState.value.exportWarning ?: return
+        mutableState.value = BackupUiState(busy = true, operation = BackupOperation.EXPORTING, activeExport = format)
         viewModelScope.launch {
-            mutableState.value = BackupUiState(busy = true, operation = BackupOperation.EXPORTING_CSV)
-            runCatching { csvService.create() }
-                .onSuccess { archive ->
-                    csvArchive = archive
-                    mutableState.value = BackupUiState(pendingCsvExport = true)
+            try {
+                preparedExport = when (format) {
+                    BackupExportFormat.CSV -> csvService.create().let { PreparedExport(format, it.bytes, it.rowCounts) }
+                    BackupExportFormat.EXCEL -> createExcel()?.let { PreparedExport(format, it) }
                 }
-                .onFailure(::showError)
+                mutableState.value = if (preparedExport == null) {
+                    BackupUiState(notice = BackupNotice.NO_INVESTMENTS)
+                } else {
+                    BackupUiState(busy = true, pendingExport = format, activeExport = format)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showError(error)
+            }
         }
     }
 
-    fun csvPickerOpened() {
-        mutableState.value = mutableState.value.copy(pendingCsvExport = false)
+    fun exportPickerOpened() {
+        mutableState.value = mutableState.value.copy(pendingExport = null)
     }
 
-    fun cancelCsvExport() {
-        csvArchive?.bytes?.fill(0)
-        csvArchive = null
+    fun cancelExport() {
+        val archive = preparedExport ?: return
+        preparedExport = null
+        archive.bytes.fill(0)
         mutableState.value = BackupUiState()
     }
 
-    fun writeCsv(uri: Uri) {
-        val archive = csvArchive ?: return
+    fun writeExport(uri: Uri) {
+        val archive = preparedExport ?: return
+        val format = archive.format
+        preparedExport = null
+        mutableState.value = BackupUiState(busy = true, operation = BackupOperation.EXPORTING, activeExport = format)
         viewModelScope.launch {
-            mutableState.value = BackupUiState(busy = true, operation = BackupOperation.EXPORTING_CSV)
-            runCatching { csvFiles.write(uri, archive.bytes) }
-                .onSuccess {
-                    archive.bytes.fill(0)
-                    csvArchive = null
-                    mutableState.value = BackupUiState(
-                        notice = BackupNotice.CSV_EXPORTED,
-                        csvRowCounts = archive.rowCounts,
-                    )
-                }
-                .onFailure { error ->
-                    archive.bytes.fill(0)
-                    csvArchive = null
-                    showError(error)
-                }
+            try {
+                csvFiles.write(uri, archive.bytes)
+                mutableState.value = BackupUiState(
+                    notice = when (format) {
+                        BackupExportFormat.CSV -> BackupNotice.CSV_EXPORTED
+                        BackupExportFormat.EXCEL -> BackupNotice.EXCEL_EXPORTED
+                    },
+                    csvRowCounts = archive.csvRowCounts,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showError(error)
+            } finally {
+                archive.bytes.fill(0)
+            }
         }
+    }
+
+    override fun onCleared() {
+        preparedExport?.bytes?.fill(0)
+        super.onCleared()
     }
 
     private fun showError(error: Throwable) {
@@ -537,6 +565,7 @@ class BackupViewModel(
         const val MIN_PASSWORD_LENGTH = 8
         fun suggestedFileName(today: LocalDate = LocalDate.now()) = "mi-patrimonio-$today.mipatrimonio"
         fun suggestedCsvFileName(today: LocalDate = LocalDate.now()) = "mi-patrimonio-csv-$today.zip"
+        fun suggestedExcelFileName(today: LocalDate = LocalDate.now()) = "mi_patrimonio_datos_$today.xlsx"
         fun validatePassword(password: String, confirmation: String): BackupPasswordError? = when {
             password.length < MIN_PASSWORD_LENGTH -> BackupPasswordError.TOO_SHORT
             password != confirmation -> BackupPasswordError.DOES_NOT_MATCH

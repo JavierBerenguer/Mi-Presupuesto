@@ -58,6 +58,8 @@ import com.mipatrimonio.app.data.importer.NeverlessWarning
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
+import com.mipatrimonio.app.ui.common.LocalOnly
+import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.common.formatDate
 import com.mipatrimonio.app.ui.components.ButtonShape
@@ -120,6 +122,8 @@ internal fun NeverlessImportContent(
     }
 
     val plan = state.preview?.plan ?: state.result
+    val localOnly = LocalOnly.current
+    val editable = PortfolioEditable.current
     var details by remember(plan) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         LazyColumn(
@@ -128,10 +132,11 @@ internal fun NeverlessImportContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (plan == null || state.error != null) item {
-                if (plan == null) Text(stringResource(R.string.neverless_intro))
-                state.error?.let {
+                if (plan == null) Text(stringResource(if (localOnly) R.string.neverless_intro_local else R.string.neverless_intro))
+                state.error?.let { error ->
+                    val message = if (localOnly && error == R.string.neverless_no_account) R.string.neverless_no_account_local else error
                     Text(
-                        stringResource(it), color = MaterialTheme.colorScheme.error,
+                        stringResource(message), color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
@@ -145,7 +150,7 @@ internal fun NeverlessImportContent(
             if (plan.missingProducts.isNotEmpty()) {
                 item {
                     SectionCard {
-                        PlanHeading(stringResource(R.string.neverless_missing))
+                        PlanHeading(stringResource(if (editable) R.string.neverless_missing_editable else R.string.neverless_missing))
                         plan.missingProducts.forEach { Text(it, style = MaterialTheme.typography.titleMedium) }
                     }
                 }
@@ -196,7 +201,7 @@ internal fun NeverlessImportContent(
                 }
             }
             if (state.canConfirm) {
-                item {
+                if (!localOnly) item {
                     Text(
                         stringResource(R.string.neverless_confirm_sync),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -233,7 +238,7 @@ private fun NeverlessSummary(plan: NeverlessPlan, state: NeverlessImportUiState)
             val preview = state.preview
             if (preview == null) {
                 PlanHeading(stringResource(if (hasNew) R.string.neverless_result else R.string.neverless_up_to_date), summary = true)
-                if (hasNew) Text(stringResource(R.string.neverless_sync))
+                if (hasNew && !LocalOnly.current) Text(stringResource(R.string.neverless_sync))
             } else {
                 PlanHeading(stringResource(R.string.neverless_statement), summary = true)
                 val latestDate = remember(preview) {
@@ -335,6 +340,7 @@ private fun warningText(warning: NeverlessWarning, hideAmounts: Boolean): String
         NeverlessIssue.NEGATIVE_BALANCE -> stringResource(
             R.string.neverless_negative, date, importAmount(MoneyMath.toMinor(warning.amount, Currencies.EUR), Currencies.EUR, hideAmounts),
         )
+        NeverlessIssue.RATE_FAILED -> stringResource(R.string.neverless_rate_failed)
         NeverlessIssue.MISSING_RATE -> stringResource(R.string.neverless_rate, date)
         NeverlessIssue.INVALID_AMOUNT -> stringResource(R.string.neverless_invalid_amount)
         NeverlessIssue.INVALID_UNITS -> stringResource(R.string.neverless_invalid_units)

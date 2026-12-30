@@ -3,13 +3,18 @@ package com.mipatrimonio.app.data.importer
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.db.AccountBalanceEntity
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncMovimientoEntity
+import com.mipatrimonio.app.data.db.SyncOutboxEntity
+import com.mipatrimonio.app.data.importer.investments.createdAt
 import com.mipatrimonio.app.data.prices.MarketHttp
 import com.mipatrimonio.app.data.prices.RestrictedMarketHttp
-import com.mipatrimonio.app.data.db.SyncOutboxEntity
+import com.mipatrimonio.app.data.prices.fxKey
 import com.mipatrimonio.app.data.repository.SettingsRepository
 import com.mipatrimonio.app.data.sync.CloudAccessException
 import com.mipatrimonio.app.data.sync.CloudCipher
+import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
 import com.mipatrimonio.app.data.sync.NEVERLESS_ID
+import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.data.sync.SyncAuthClient
 import com.mipatrimonio.app.data.sync.SyncHttpRequest
 import com.mipatrimonio.app.data.sync.SyncRepository
@@ -19,7 +24,6 @@ import com.mipatrimonio.app.data.sync.nullableString
 import com.mipatrimonio.app.data.sync.toSyncMovement
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.io.IOException
-import java.math.BigDecimal
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -120,37 +124,77 @@ class NeverlessRepository(
     private val mutex = Mutex()
     private val dao = db.syncDao()
 
-    suspend fun preview(table: CsvTable): NeverlessPreview = withContext(Dispatchers.IO) {
-        val source = query(table)
-        safely(NeverlessError.SAVE) {
-            db.withTransaction {
-                val plan = prepare(source, table)
-                NeverlessPreview(plan, source.name, table, source.profile, source.account)
-            }
-        }
-    }
+    suspend fun preview(table: CsvTable): NeverlessPreview = process(table, null)
 
     suspend fun confirm(preview: NeverlessPreview): NeverlessPlan = mutex.withLock {
-        val source = query(preview.table)
-        if (preview.profileId != source.profile || preview.accountId != source.account) {
-            throw NeverlessException(NeverlessError.CHANGED)
-        }
-        val plan = safely(NeverlessError.SAVE) {
-            db.withTransaction {
-                val plan = prepare(source, preview.table)
-                val approved = preview.plan.operations.toSet()
-                if (plan.operations.any { it !in approved } ||
-                    plan.balances.any { preview.plan.balances[it.key] != it.value }
-                ) throw NeverlessException(NeverlessError.CHANGED)
-                save(source, plan)
-                plan
-            }
-        }
-        if (plan.operations.isNotEmpty() || plan.balances.isNotEmpty()) {
+        val plan = process(preview.table, preview).plan
+        if (preview.profileId != LOCAL_PROFILE && (plan.operations.isNotEmpty() || plan.balances.isNotEmpty())) {
             sync.publishAccounts()
             sync.scheduleSync()
         }
         plan
+    }
+
+    private suspend fun process(table: CsvTable, approved: NeverlessPreview?) = withContext(Dispatchers.IO) {
+        val local = settings.settings.first().localOnly
+        if (approved != null && local != (approved.profileId == LOCAL_PROFILE)) changed()
+        val today = Instant.ofEpochMilli(now()).atZone(ZoneId.systemDefault()).toLocalDate()
+        val dates = NeverlessPlanner.interestDates(table, today)
+        if (!local) {
+            val source = queryCloud(dates, today)
+            safely(NeverlessError.SAVE) {
+                db.withTransaction { applyPlan(source, table, approved, null) }
+            }
+        } else safely(NeverlessError.SAVE) {
+            val editor = sync.portfolioEditor
+            val saved = if (dates.isEmpty()) emptyMap() else editor.read { profile ->
+                if (profile != LOCAL_PROFILE) changed()
+                localAccount()
+                val code = fxKey("USD").code
+                dao.observeSeries().first().filter { it.clave == code }
+                    .associate { LocalDate.parse(it.fecha) to it.valor.toBigDecimal() }
+                    .filterValues { it.signum() > 0 }
+            }
+            val rates = neverlessRates(saved, dates, market)
+            if (!editor.isLocal()) changed()
+            if (approved == null) editor.read { profile ->
+                applyPlan(queryLocal(profile, rates, today), table, null, null)
+            } else editor.edit {
+                applyPlan(queryLocal(profile, rates, today), table, approved, this)
+            }
+        }
+    }
+
+    private fun changed(): Nothing = throw NeverlessException(NeverlessError.CHANGED)
+
+    private suspend fun queryLocal(profile: String, rates: NeverlessRates, today: LocalDate): Source {
+        if (profile != LOCAL_PROFILE) changed()
+        val account = localAccount()
+        val products = dao.productosForBackup(profile).filter { it.deletedAt == null }.map {
+            NeverlessProduct(it.id, it.codigo.orEmpty(), it.identificador.orEmpty(), it.tipo, it.fuente != "manual")
+        }
+        val movements = dao.movimientosOf(profile).filter { it.deletedAt == null }.map { row ->
+            val id = row.extra?.let { JSONObject(it).nullableString(NEVERLESS_ID) }
+            NeverlessMovement(row, id?.takeIf(String::isNotBlank))
+        }
+        return Source(null, profile, account.id, account.name, SyncRepository.accountIdToRemoteId(account.id),
+            emptyList(), emptyList(), products, movements, emptyList(), rates, today)
+    }
+
+    private suspend fun applyPlan(
+        source: Source, table: CsvTable, approved: NeverlessPreview?, edit: PortfolioEditor.Edit?,
+    ): NeverlessPreview {
+        if (approved != null && (approved.profileId != source.profile || approved.accountId != source.account)) changed()
+        val plan = prepare(source, table)
+        if (approved != null) {
+            val operations = approved.plan.operations.toSet()
+            if (plan.operations.any { it !in operations } ||
+                plan.balances.any { approved.plan.balances[it.key] != it.value }
+            ) changed()
+            if (edit == null) save(source, plan, sync::enqueueImportedMovement, sync::enqueueImportedBalance)
+            else saveLocal(source, plan, edit)
+        }
+        return NeverlessPreview(plan, source.name, table, source.profile, source.account)
     }
 
     private suspend fun localAccount() = db.accountDao().getAllForBackup().filter {
@@ -160,7 +204,7 @@ class NeverlessRepository(
         it.singleOrNull() ?: throw NeverlessException(NeverlessError.NO_ACCOUNT)
     }
 
-    private suspend fun query(table: CsvTable) = withContext(Dispatchers.IO) {
+    private suspend fun queryCloud(dates: Set<LocalDate>, today: LocalDate): Source {
         val client = sync.authenticatedClient() ?: throw NeverlessException(NeverlessError.SESSION)
         val profile = settings.settings.first().syncProfileId ?: throw NeverlessException(NeverlessError.PROFILE)
         val account = localAccount()
@@ -168,8 +212,7 @@ class NeverlessRepository(
         val filter = "perfil_id=eq.${encodePathSegment(profile)}&deleted_at=is.null&order=id.asc"
         // Una fila puede salir de la cola mientras se leen las páginas.
         val before = dao.outboxFor("movimientos")
-        val today = Instant.ofEpochMilli(now()).atZone(ZoneId.systemDefault()).toLocalDate()
-        safely(NeverlessError.INVALID) {
+        return safely(NeverlessError.INVALID) {
             val encrypted = client.isEncrypted()
             val fields = if (encrypted) "id,nombre,moneda" else "id,nombre&moneda=eq.EUR"
             val accounts = neverlessPages(client, "/rest/v1/cuentas_app?select=$fields&archivada=eq.false&$filter")
@@ -187,24 +230,45 @@ class NeverlessRepository(
             }
             Source(client, profile, account.id, account.name, remoteId, before, products,
                 products.mapNotNull { it.neverlessProduct() }, movements.mapNotNull { it.neverlessMovement() },
-                balances, neverlessRates(client, NeverlessPlanner.interestDates(table, today), market), today)
+                balances, neverlessRates(cloudRates(client, dates), dates, market), today)
         }
     }
 
     private suspend fun prepare(source: Source, table: CsvTable): NeverlessPlan {
-        if (settings.settings.first().syncProfileId != source.profile ||
-            sync.authenticatedClient() !== source.client || localAccount().id != source.account
-        ) throw NeverlessException(NeverlessError.CHANGED)
-        val pending = (source.before + dao.outboxFor("movimientos")).distinctBy { it.id }
-        val existing = mergedMovements(source.profile, source.movements, pending)
+        val existing = if (source.client == null) source.movements else {
+            if (settings.settings.first().syncProfileId != source.profile ||
+                sync.authenticatedClient() !== source.client || localAccount().id != source.account
+            ) changed()
+            val pending = (source.before + dao.outboxFor("movimientos")).distinctBy { it.id }
+            mergedMovements(source.profile, source.movements, pending)
+        }
         val balances = db.accountBalanceDao().getAllForBackup()
             .filter { it.accountId == source.account && it.deletedAt == null }
             .associate { LocalDate.ofEpochDay(it.epochDay) to it.balanceMinor } +
             source.balances.associate { it.date to it.minor }
-        return NeverlessPlanner.plan(table, source.remoteId, source.products, existing, balances, source.rates, source.today)
+        val plan = NeverlessPlanner.plan(table, source.remoteId, source.products, existing, balances, source.rates.values, source.today)
+        val (failed, warnings) = plan.warnings.partition {
+            it.kind == NeverlessIssue.MISSING_RATE && it.date in source.rates.failed
+        }
+        return if (failed.isEmpty()) plan else {
+            plan.copy(warnings = warnings + NeverlessWarning(NeverlessIssue.RATE_FAILED, 0, null))
+        }
     }
 
-    private suspend fun save(source: Source, plan: NeverlessPlan) {
+    private suspend fun saveLocal(source: Source, plan: NeverlessPlan, edit: PortfolioEditor.Edit) {
+        var at = Instant.ofEpochMilli(now())
+        save(source, plan, { row, extra ->
+            edit.addMovement(row.copy(extra = extra.toString(), creadoAt = createdAt.format(at)))
+            at = at.plusNanos(1)
+        }, db.accountBalanceDao()::upsert)
+    }
+
+    private suspend fun save(
+        source: Source,
+        plan: NeverlessPlan,
+        addMovement: suspend (SyncMovimientoEntity, JSONObject) -> Unit,
+        addBalance: suspend (AccountBalanceEntity) -> Unit,
+    ) {
         val timestamp = now()
         val used = plan.operations.mapTo(mutableSetOf()) { it.productId }
         source.productRows.filter { it.getString("id") in used }.forEach { sync.cacheProduct(it) }
@@ -212,7 +276,7 @@ class NeverlessRepository(
             val id = stableId("neverless:${source.profile}:${op.type}:${op.neverlessId}")
             val row = op.toMovement(id, source.profile, Instant.ofEpochMilli(timestamp).toString())
             val extra = JSONObject().put("origen", "neverless").put(NEVERLESS_ID, op.neverlessId)
-            sync.enqueueImportedMovement(row, extra)
+            addMovement(row, extra)
         }
         val occupied = source.balances.mapTo(mutableSetOf()) { it.id }
         plan.balances.forEach { (date, minor) ->
@@ -222,14 +286,14 @@ class NeverlessRepository(
             val id = if (derived in occupied || (local != null && local.deletedAt == null)) {
                 UUID.randomUUID().toString()
             } else derived
-            sync.enqueueImportedBalance(AccountBalanceEntity(id, source.account, date.toEpochDay(), minor, timestamp))
+            addBalance(AccountBalanceEntity(id, source.account, date.toEpochDay(), minor, timestamp))
         }
     }
 
     private class Balance(val id: String, val date: LocalDate, val minor: Long)
 
     private class Source(
-        val client: SyncAuthClient,
+        val client: SyncAuthClient?,
         val profile: String,
         val account: String,
         val name: String,
@@ -239,7 +303,7 @@ class NeverlessRepository(
         val products: List<NeverlessProduct>,
         val movements: List<NeverlessMovement>,
         val balances: List<Balance>,
-        val rates: Map<LocalDate, BigDecimal>,
+        val rates: NeverlessRates,
         val today: LocalDate,
     )
 

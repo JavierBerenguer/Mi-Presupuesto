@@ -1,0 +1,291 @@
+{
+  "cartera": {
+    "productos": [
+      {
+        "id": "a",
+        "nombre": "Fondo & <Europa> 🚀",
+        "tipo": "fondo",
+        "identificador": "FONDO-A",
+        "codigo": "A",
+        "fuente": "morningstar",
+        "moneda": "USD",
+        "entidad": "Gestora",
+        "ter": 0.0015,
+        "riesgo": 4
+      },
+      {
+        "id": "b",
+        "nombre": "Fondo B",
+        "tipo": "fondo",
+        "codigo": "FONDO-B",
+        "fuente": "yahoo"
+      },
+      {
+        "id": "c",
+        "nombre": "=Valor manual",
+        "tipo": "inmueble",
+        "fuente": "manual"
+      }
+    ],
+    "movimientos": [
+      {
+        "fecha": "2025-01-01",
+        "tipo": "compra",
+        "producto": "a",
+        "importe": 100.25,
+        "unidades": 10.1234567891,
+        "comision": 0.25,
+        "cuenta_id": "bank",
+        "nota": "Uno & <dos> 🚀\nTres"
+      },
+      {
+        "fecha": "2025-01-02",
+        "tipo": "comision",
+        "producto": "a",
+        "importe": 1.1,
+        "comision": 0
+      },
+      {
+        "fecha": "2025-01-02",
+        "tipo": "dividendo",
+        "producto": "a",
+        "importe": 2.3,
+        "retencion": 0,
+        "nota": "=1+1"
+      },
+      {
+        "fecha": "2025-01-03",
+        "tipo": "dividendo",
+        "producto": "a",
+        "importe": 3.4
+      },
+      {
+        "fecha": "2025-01-04",
+        "tipo": "venta",
+        "producto": "a",
+        "importe": 20,
+        "unidades": 1,
+        "retencion": 0.3
+      },
+      {
+        "fecha": "2025-01-05",
+        "tipo": "traspaso",
+        "producto": "a",
+        "importe": 30,
+        "destino": "b",
+        "unidades": 2,
+        "unidadesDestino": 4
+      },
+      {
+        "fecha": "2025-01-06",
+        "tipo": "ajuste",
+        "producto": "a",
+        "importe": 0,
+        "unidades": 7.1
+      }
+    ],
+    "valoraciones": [
+      {
+        "producto": "c",
+        "fecha": "2025-01-02",
+        "valor": 900
+      }
+    ]
+  },
+  "cuenta": {
+    "id": "bank-product",
+    "cuentaAppId": "bank",
+    "nombre": "Bróker & ahorro",
+    "tipo": "efectivo"
+  },
+  "hojas": {
+    "Movimientos": [
+      [
+        "fecha",
+        "identificador",
+        "nombre",
+        "tipo_producto",
+        "tipo_movimiento",
+        "unidades",
+        "importe",
+        "moneda",
+        "comision",
+        "retencion",
+        "nota",
+        "cuenta"
+      ],
+      [
+        "2025-01-01",
+        "FONDO-A",
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "compra",
+        10.1234567891,
+        100.25,
+        "EUR",
+        0.25,
+        null,
+        "Uno & <dos> 🚀\nTres",
+        "Bróker & ahorro"
+      ],
+      [
+        "2025-01-02",
+        "FONDO-A",
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "comision",
+        null,
+        1.1,
+        "EUR",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "2025-01-02",
+        "FONDO-A",
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "dividendo",
+        null,
+        2.3,
+        "EUR",
+        null,
+        0,
+        "=1+1",
+        null
+      ],
+      [
+        "2025-01-02",
+        null,
+        "=Valor manual",
+        "inmueble",
+        "saldo",
+        null,
+        900,
+        "EUR",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "2025-01-03",
+        "FONDO-A",
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "dividendo",
+        null,
+        3.4,
+        "EUR",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "2025-01-04",
+        "FONDO-A",
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "venta",
+        1,
+        20,
+        "EUR",
+        null,
+        0.3,
+        null,
+        null
+      ],
+      [
+        "2025-01-05",
+        "FONDO-A",
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "traspaso_salida",
+        2,
+        30,
+        "EUR",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "2025-01-05",
+        "FONDO-B",
+        "Fondo B",
+        "fondo",
+        "traspaso_entrada",
+        4,
+        30,
+        "EUR",
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "2025-01-06",
+        "FONDO-A",
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "ajuste",
+        7.1,
+        0,
+        "EUR",
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "Productos": [
+      [
+        "Nombre",
+        "Tipo",
+        "Identificador",
+        "Precio de",
+        "Código",
+        "Moneda",
+        "Entidad",
+        "Comisión anual",
+        "Riesgo (1-7)"
+      ],
+      [
+        "Fondo & <Europa> 🚀",
+        "fondo",
+        "FONDO-A",
+        "Morningstar",
+        "A",
+        "USD",
+        "Gestora",
+        0.0015,
+        4
+      ],
+      [
+        "Fondo B",
+        "fondo",
+        null,
+        "Yahoo Finance",
+        "FONDO-B",
+        "EUR",
+        null,
+        null,
+        null
+      ],
+      [
+        "=Valor manual",
+        "inmueble",
+        null,
+        "A mano",
+        null,
+        "EUR",
+        null,
+        null,
+        null
+      ]
+    ]
+  }
+}
