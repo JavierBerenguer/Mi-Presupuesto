@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
 /** Los datos adicionales de cada operación, por su id. */
+/** Las marcas de `extra` que pone la web cuando calcula las unidades de una compra con el precio de cierre. */
+internal val ESTIMATED_UNITS = setOf("unidadesEstimadas", "precioEstimacion")
+
 internal typealias MovementExtras = Map<String, JSONObject>
 
 private val importedTables = setOf("productos", "movimientos", "valoraciones")

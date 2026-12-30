@@ -205,3 +205,27 @@ internal suspend fun PortfolioEditor.Edit.queuePurchase(rule: JSONObject) {
     val delta = JSONObject().put("periodicas", JSONArray().put(rule))
     queue("ajustes_cartera", "$profile:periodicas:$product:$day", JSONObject().put("datos", delta))
 }
+
+/** En `datos` viaja como un ajuste, pero es una orden: quitar ese producto del comparador que haya en la nube. */
+internal const val REMOVE_PRODUCT = "quitarProducto"
+
+internal suspend fun PortfolioEditor.Edit.removeFromComparison(dao: SyncDao, at: String, product: String) {
+    val data = dao.dataFor(profile)
+    if (!data.removeProductWeights(product)) return
+    dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), at))
+    queue("ajustes_cartera", "$profile:$REMOVE_PRODUCT:$product", JSONObject().put("datos", JSONObject().put(REMOVE_PRODUCT, product)))
+}
+
+/** Como `borra_producto` de la web: también quita las carteras comparadas que se quedan vacías. El reparto no se toca. */
+internal fun JSONObject.removeProductWeights(product: String): Boolean {
+    val rows = optJSONArray("comparador") ?: return false
+    var changed = false
+    for (index in rows.length() - 1 downTo 0) {
+        val row = rows.optJSONObject(index) ?: continue
+        val weights = row.optJSONObject("pesos") ?: continue
+        if (weights.remove(product) == null) continue
+        changed = true
+        if (weights.length() == 0 && !row.optBoolean("real")) rows.remove(index)
+    }
+    return changed
+}

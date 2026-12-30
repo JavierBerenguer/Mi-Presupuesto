@@ -5,6 +5,7 @@ import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.data.sync.LocalInvestmentRules
+import com.mipatrimonio.app.data.sync.ESTIMATED_UNITS
 import com.mipatrimonio.app.data.sync.MovementExtras
 import com.mipatrimonio.app.data.sync.PortfolioEditor
 import com.mipatrimonio.app.data.sync.SyncRepository
@@ -16,7 +17,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import org.json.JSONObject
 
-private val IMPORT_EXTRA = setOf("paraTraspaso", "fechaEstimada", "unidadesEstimadas", "precioEstimacion")
+/** Lo que hace falta al volver a importar: el traspaso con que se reconstruyó una compra y si su fecha o sus unidades son estimadas. */
+private val IMPORT_EXTRA = setOf("paraTraspaso", "fechaEstimada") + ESTIMATED_UNITS
 
 internal data class ImportRows(val profile: String, val portfolio: CarteraImportacion, val accounts: List<Registro>)
 

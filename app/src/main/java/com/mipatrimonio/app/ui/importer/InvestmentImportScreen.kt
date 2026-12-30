@@ -119,7 +119,7 @@ internal fun InvestmentImportContent(
         if (!state.saved) {
             items(report.rows("traspasosMyInvestor")) { transfer ->
                 val ref = transfer["ref"].toString()
-                TransferFields(report, transfer, state.choices[ref], state.dirty, hide) { onChoice(ref, it) }
+                TransferFields(transfer, state.choices[ref], state.dirty, hide) { onChoice(ref, it) }
             }
         }
         if (state.dirty) {
@@ -174,12 +174,12 @@ private fun amount(value: Any?, hide: Boolean): String {
 
 @Composable
 private fun TransferFields(
-    report: Registro, transfer: Registro, choice: TransferChoice?, dirty: Boolean, hide: Boolean,
+    transfer: Registro, choice: TransferChoice?, dirty: Boolean, hide: Boolean,
     update: (TransferChoice) -> Unit,
 ) {
     val lots = transfer["detalle"] as? List<*> ?: emptyList<Any>()
     val options = transfer.rows("origenes").associate {
-        report.sourceRef(it["id"].toString()) to it["nombre"].toString()
+        it["id"].toString() to it["nombre"].toString()
     }
     val previous = transfer["sugerencia"] as? Map<*, *>
     SectionCard(title = stringResource(R.string.inv_transfer, transfer["nombre"].toString())) {

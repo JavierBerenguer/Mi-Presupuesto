@@ -12,6 +12,8 @@ import java.time.format.DateTimeFormatter
 enum class InvestmentMovementType(val wireName: String) {
     PURCHASE("compra"), SALE("venta"), DIVIDEND("dividendo"), FEE("comision");
 
+    val usesUnits get() = this == PURCHASE || this == SALE
+
     companion object {
         fun fromWireName(value: String): InvestmentMovementType = entries.firstOrNull { it.wireName == value }
             ?: throw IllegalArgumentException("El tipo de operación no se puede modificar en el móvil")
@@ -173,7 +175,7 @@ object InvestmentMovementRules {
         require(!date.isAfter(today)) { "La fecha no puede ser futura" }
         require(date.year >= 1950) { "La fecha parece un error: revisa el año" }
         require(amountMinor > 0) { "El importe debe ser mayor que cero" }
-        if (type == InvestmentMovementType.PURCHASE || type == InvestmentMovementType.SALE) {
+        if (type.usesUnits) {
             require(commissionMinor == null || commissionMinor >= 0) { "La comisión no puede ser negativa" }
             require(commissionMinor == null || commissionMinor < amountMinor) { "La comisión debe ser menor que el importe" }
             validateUnits(type, product, units, allowMissingPurchaseUnits)

@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.importer.investments
 
+import com.mipatrimonio.app.data.sync.ESTIMATED_UNITS
 import java.math.BigDecimal
 import java.time.LocalDate
 import com.mipatrimonio.app.domain.calc.motor.orden
@@ -71,8 +72,8 @@ private val anotadasAMano = setOf("movil", "notificacion")
 private val margenUnidades = BigDecimal("0.02")
 
 /**
- * Una compra que ya estaba anotada es la misma aunque sus unidades no coincidan: si no las tenía (un aviso del banco),
- * recibe las del archivo. Cada una de [anotadas] se empareja una sola vez, y la que coincide exactamente con otra fila
+ * Una compra que ya estaba anotada es la misma aunque sus unidades no coincidan: si no las tenía (un aviso del banco)
+ * o se estimaron con el cierre, recibe las del archivo. Cada una de [anotadas] se empareja una sola vez, y la que coincide exactamente con otra fila
  * [delArchivo] se deja para ella.
  */
 private fun PlanImportacion.emparejar(m: Registro, anotadas: MutableSet<Any?>, delArchivo: Set<Any?>): String? {
@@ -92,7 +93,7 @@ private fun PlanImportacion.emparejar(m: Registro, anotadas: MutableSet<Any?>, d
     anotadas -= movimientos[i]["id"]
     val previa = movimientos[i]
     if (unidades.signum() <= 0 || previa.num("unidades").signum() != 0 && previa["unidadesEstimadas"] != true) return "repetido"
-    movimientos[i] = previa - "unidadesEstimadas" - "precioEstimacion" + ("unidades" to unidades.red(8))
+    movimientos[i] = previa - ESTIMATED_UNITS + ("unidades" to unidades.red(8))
     return "completado"
 }
 

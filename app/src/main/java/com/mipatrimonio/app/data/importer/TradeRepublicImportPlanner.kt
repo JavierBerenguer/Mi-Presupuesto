@@ -2,7 +2,6 @@ package com.mipatrimonio.app.data.importer
 
 import com.mipatrimonio.app.data.repository.DefaultCategories
 import com.mipatrimonio.app.data.db.SyncProductoEntity
-import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
@@ -274,16 +273,7 @@ object TradeRepublicImportPlanner {
         val exchange = if (row.originalAmountCents == null && row.fxRate == null) base else {
             val original = row.originalAmountCents?.let { cents ->
                 val code = row.originalCurrency ?: row.currency.orEmpty()
-                val digits = Currencies.decimals(code)
-                val amount = MoneyMath.formatNumber(BigDecimal.valueOf(cents, 2), digits, digits)
-                val symbol = when (code) {
-                    "EUR" -> "€"
-                    "USD" -> "US$"
-                    "THB" -> "฿"
-                    "VND" -> "₫"
-                    else -> code
-                }
-                "$amount $symbol ($code)"
+                "${MoneyMath.format(MoneyMath.toMinor(BigDecimal.valueOf(cents, 2), code), code)} ($code)"
             } ?: "?"
             "$base · Original: $original · Cambio: ${row.fxRate ?: "?"}"
         }

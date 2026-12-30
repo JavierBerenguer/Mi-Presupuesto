@@ -20,28 +20,6 @@ internal fun JSONObject.mergedInto(list: List<JSONObject>): JSONArray {
     return merged
 }
 
-internal fun JSONObject.removeProductWeights(removal: JSONObject): Boolean {
-    val id = removal.getString("id")
-    var changed = false
-    optJSONArray("comparador")?.let { rows ->
-        for (index in rows.length() - 1 downTo 0) {
-            val row = rows.optJSONObject(index) ?: continue
-            val weights = row.optJSONObject("pesos") ?: continue
-            if (weights.remove(id) == null) continue
-            changed = true
-            if (weights.length() == 0 && !row.optBoolean("real")) rows.remove(index)
-        }
-    }
-    val allocation = optJSONObject("objetivoReparto") ?: return changed
-    if (allocation.optJSONObject("cuenta")?.remove(id) != null) changed = true
-    if (allocation.optString("por") == "producto") {
-        val weights = allocation.optJSONObject("pesos") ?: return changed
-        if (weights.remove(id) != null) changed = true
-        if (removal.has("nombre") && weights.remove(removal.getString("nombre")) != null) changed = true
-    }
-    return changed
-}
-
 /** Los envíos de la cartera que no son una fila entera: borrados, ajustes y valores que chocan con los de la web. */
 internal class InvestmentOutbox(
     private val db: AppDatabase, private val investments: PortfolioEditor, private val now: () -> String,
@@ -84,22 +62,22 @@ internal class InvestmentOutbox(
             val current = (CloudCipher.parseJson(read.body) as JSONArray).optJSONObject(0)
             if (current == null) conflict?.let { return dao.failOutbox(row, it) }
             val data = current?.optJSONObject("datos") ?: JSONObject()
-            if (key == "quitarProducto") {
-                if (!data.removeProductWeights(delta.getJSONObject(key))) {
-                    finishGoal(row, profile, current)
-                    return OutboxResult.SENT
-                }
-            } else if (delta.isNull(key)) data.remove(key)
-            else if (key == MOVES) data.put(key, delta.getJSONObject(key).mergedInto(data.moveRows()))
-            else if (key == "periodicas") data.put(key, delta.getJSONArray(key).mergedPurchases(data.optJSONArray(key)))
-            else if (key == "objetivo" && change.optBoolean("soloSiFalta") && GoalRules.hasOwnTarget(data)) {
-                db.withTransaction {
-                    if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction
-                    dao.deleteOutbox(row.id)
-                    if (!hasPendingGoals(profile)) dao.receiveGoals(requireNotNull(current))
-                }
+            val unneeded = when (key) {
+                REMOVE_PRODUCT -> !data.removeProductWeights(delta.getString(key))
+                "objetivo" -> change.optBoolean("soloSiFalta") && GoalRules.hasOwnTarget(data)
+                else -> false
+            }
+            if (unneeded) {
+                finishGoal(row, profile, current, sent = false)
                 return OutboxResult.SENT
-            } else data.put(key, delta.get(key))
+            }
+            when {
+                key == REMOVE_PRODUCT -> Unit
+                delta.isNull(key) -> data.remove(key)
+                key == MOVES -> data.put(key, delta.getJSONObject(key).mergedInto(data.moveRows()))
+                key == "periodicas" -> data.put(key, delta.getJSONArray(key).mergedPurchases(data.optJSONArray(key)))
+                else -> data.put(key, delta.get(key))
+            }
             val body = JSONObject().put("datos", data)
             val request = if (current == null) {
                 body.put("perfil_id", profile).put("titular", JSONObject.NULL).put("moneda", "EUR")
@@ -120,16 +98,16 @@ internal class InvestmentOutbox(
             val saved = if (current == null) null else {
                 (CloudCipher.parseJson(result.body) as JSONArray).optJSONObject(0) ?: return@repeat
             }
-            finishGoal(row, profile, saved)
+            finishGoal(row, profile, saved, sent = true)
             return OutboxResult.SENT
         }
         return OutboxResult.RETRY
     }
 
-    private suspend fun finishGoal(row: SyncOutboxEntity, profile: String, saved: JSONObject?) = db.withTransaction {
+    private suspend fun finishGoal(row: SyncOutboxEntity, profile: String, saved: JSONObject?, sent: Boolean) = db.withTransaction {
         if (dao.outboxFor(row.tabla).none { it.id == row.id }) return@withTransaction
         dao.deleteOutbox(row.id)
-        dao.markEdited(profile)
+        if (sent) dao.markEdited(profile)
         if (saved != null && !hasPendingGoals(profile)) dao.receiveGoals(saved)
     }
 

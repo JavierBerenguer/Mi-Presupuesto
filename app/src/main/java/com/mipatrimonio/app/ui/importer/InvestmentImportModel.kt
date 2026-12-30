@@ -32,11 +32,6 @@ internal data class TransferChoice(val source: String, val dates: List<LocalDate
     )
 }
 
-internal fun Registro.sourceRef(id: String): String {
-    val index = rows("productosNuevos").indexOfFirst { it["id"] == id }
-    return if (index < 0) id else "nuevo:${index + 1}"
-}
-
 private fun Registro.newProducts() = rows("productosNuevos").map { it["fuente"] to it["codigo"] }
 
 internal data class InvestmentReview(

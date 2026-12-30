@@ -79,11 +79,11 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
             val weights = rows.getJSONObject(1).getJSONObject("pesos")
             assertFalse(weights.has("web"))
             assertEquals(other, weights.getInt("otro"))
+            // Como la web: el reparto no se toca, y así sigue sumando 100.
             val allocation = data.getJSONObject("objetivoReparto")
-            assertFalse(allocation.getJSONObject("pesos").has("Web"))
+            assertEquals(30, allocation.getJSONObject("pesos").getInt("Web"))
             assertEquals(other, allocation.getJSONObject("pesos").getInt("Otro"))
-            assertFalse(allocation.getJSONObject("cuenta").has("web"))
-            assertFalse(allocation.getJSONObject("cuenta").getBoolean("otro"))
+            assertTrue(allocation.getJSONObject("cuenta").getBoolean("web"))
         }
         seedGoals(70)
         connect()
