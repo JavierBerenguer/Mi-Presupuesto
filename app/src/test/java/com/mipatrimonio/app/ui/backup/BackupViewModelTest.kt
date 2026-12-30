@@ -126,17 +126,83 @@ class BackupViewModelTest {
         )
         val uri = Uri.parse("content://test/exportacion")
 
-        viewModel.openCsvWarning()
-        assertTrue(viewModel.uiState.first { it.showCsvWarning }.showCsvWarning)
-        viewModel.prepareCsvExport()
-        viewModel.uiState.first { it.pendingCsvExport }
-        viewModel.csvPickerOpened()
-        viewModel.writeCsv(uri)
+        viewModel.openExportWarning(BackupExportFormat.CSV)
+        viewModel.uiState.first { it.exportWarning == BackupExportFormat.CSV }
+        viewModel.prepareExport()
+        viewModel.uiState.first { it.pendingExport == BackupExportFormat.CSV }
+        viewModel.exportPickerOpened()
+        viewModel.writeExport(uri)
         val final = viewModel.uiState.first { it.notice == BackupNotice.CSV_EXPORTED }
 
         assertEquals(1, final.csvRowCounts["cuentas.csv"])
         assertEquals(0, final.csvRowCounts["movimientos.csv"])
         assertTrue(files.read(uri).copyOfRange(0, 2).contentEquals(byteArrayOf('P'.code.toByte(), 'K'.code.toByte())))
+    }
+
+    @Test
+    fun excelVacioNoAbreSelector() = runTest {
+        val viewModel = excelViewModel(MemoryFiles()) { null }
+        viewModel.openExportWarning(BackupExportFormat.EXCEL)
+        viewModel.prepareExport()
+        val state = viewModel.uiState.first { it.notice == BackupNotice.NO_INVESTMENTS }
+        assertNull(state.pendingExport)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun cancelarSelectorDeExcelDescartaElArchivo() = runTest {
+        val files = MemoryFiles()
+        val bytes = byteArrayOf(1, 2, 3)
+        val viewModel = excelViewModel(files) { bytes }
+        viewModel.openExportWarning(BackupExportFormat.EXCEL)
+        viewModel.prepareExport()
+        viewModel.uiState.first { it.pendingExport == BackupExportFormat.EXCEL }
+        viewModel.exportPickerOpened()
+        viewModel.cancelExport()
+        val uri = Uri.parse("content://test/cancelado.xlsx")
+        viewModel.writeExport(uri)
+        assertFalse(files.contains(uri))
+        assertTrue(bytes.all { it == 0.toByte() })
+        assertFalse(viewModel.uiState.first().busy)
+    }
+
+    @Test
+    fun falloDeEscrituraDeExcelPermiteReintentar() = runTest {
+        val files = MemoryFiles()
+        var fail = true
+        val viewModel = excelViewModel(files, CsvExportFileAccessForTest { uri, bytes ->
+            if (fail) throw java.io.IOException()
+            files.write(uri, bytes)
+        }) { byteArrayOf(1, 2, 3) }
+        val uri = Uri.parse("content://test/exportacion.xlsx")
+        suspend fun export() {
+            viewModel.openExportWarning(BackupExportFormat.EXCEL)
+            viewModel.prepareExport()
+            viewModel.uiState.first { it.pendingExport == BackupExportFormat.EXCEL }
+            viewModel.exportPickerOpened()
+            viewModel.writeExport(uri)
+        }
+        export()
+        assertFalse(viewModel.uiState.first { it.error != null }.busy)
+        assertFalse(files.contains(uri))
+        fail = false
+        export()
+        assertFalse(viewModel.uiState.first { it.notice == BackupNotice.EXCEL_EXPORTED }.busy)
+        assertTrue(files.read(uri).contentEquals(byteArrayOf(1, 2, 3)))
+        assertEquals("mi_patrimonio_datos_2025-01-02.xlsx", BackupViewModel.suggestedExcelFileName(java.time.LocalDate.of(2025, 1, 2)))
+    }
+
+    private fun excelViewModel(
+        files: MemoryFiles,
+        output: CsvExportFileAccess = files,
+        create: suspend () -> ByteArray?,
+    ) = BackupViewModel(
+        BackupService(BackupRepository(db, settingsRule.repository, "test", { 1 })),
+        files, CsvExportService(CsvExportRepository(db)), output, createExcel = create,
+    )
+
+    private class CsvExportFileAccessForTest(private val save: suspend (Uri, ByteArray) -> Unit) : CsvExportFileAccess {
+        override suspend fun write(uri: Uri, bytes: ByteArray) = save(uri, bytes)
     }
 
     @Test
@@ -522,6 +588,7 @@ class BackupViewModelTest {
 
     private class MemoryFiles : BackupFileAccess, CsvExportFileAccess {
         private val values = mutableMapOf<Uri, ByteArray>()
+        fun contains(uri: Uri) = uri in values
         override suspend fun write(uri: Uri, bytes: ByteArray) { values[uri] = bytes.copyOf() }
         override suspend fun read(uri: Uri): ByteArray = requireNotNull(values[uri]).copyOf()
     }

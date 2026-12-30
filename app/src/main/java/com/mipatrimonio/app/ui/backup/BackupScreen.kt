@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.ui.backup
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.backup.BackupSummary
+import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.common.appViewModel
 import com.mipatrimonio.app.ui.components.SectionCard
 import java.time.Instant
@@ -47,7 +49,8 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun BackupScreen(
     viewModel: BackupViewModel = appViewModel { c ->
-        BackupViewModel(c.backup, c.backupFiles, c.csvExport, c.csvExportFiles, c.cloudBackup)
+        BackupViewModel(c.backup, c.backupFiles, c.csvExport, c.csvExportFiles, c.cloudBackup,
+            createExcel = c.investmentExcelExport::create)
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -69,21 +72,30 @@ fun BackupScreen(
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::chooseRestore)
     }
+    val onExportResult: (Uri?) -> Unit = { uri ->
+        if (uri == null) viewModel.cancelExport() else viewModel.writeExport(uri)
+    }
     val csvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
-    ) { uri ->
-        if (uri == null) viewModel.cancelCsvExport() else viewModel.writeCsv(uri)
-    }
+        onResult = onExportResult,
+    )
+    val excelLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        onResult = onExportResult,
+    )
     LaunchedEffect(state.pendingCreate) {
         if (state.pendingCreate) {
             viewModel.createPickerOpened()
             createLauncher.launch(BackupViewModel.suggestedFileName())
         }
     }
-    LaunchedEffect(state.pendingCsvExport) {
-        if (state.pendingCsvExport) {
-            viewModel.csvPickerOpened()
-            csvLauncher.launch(BackupViewModel.suggestedCsvFileName())
+    LaunchedEffect(state.pendingExport) {
+        state.pendingExport?.let { format ->
+            viewModel.exportPickerOpened()
+            when (format) {
+                BackupExportFormat.CSV -> csvLauncher.launch(BackupViewModel.suggestedCsvFileName())
+                BackupExportFormat.EXCEL -> excelLauncher.launch(BackupViewModel.suggestedExcelFileName())
+            }
         }
     }
 
@@ -145,34 +157,35 @@ fun BackupScreen(
                 }
             }
         }
-        SectionCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FileUpload, contentDescription = null)
-                    Text(stringResource(R.string.backup_csv_title), style = MaterialTheme.typography.titleLarge)
-                }
-                Text(stringResource(R.string.backup_csv_description))
-                OutlinedButton(onClick = viewModel::openCsvWarning, enabled = !state.busy) {
-                    Text(stringResource(R.string.backup_csv_action))
-                }
-                if (state.operation == BackupOperation.EXPORTING_CSV) {
-                    OperationProgress(R.string.backup_csv_exporting)
-                }
-            }
+        ExportCard(
+            state, BackupExportFormat.CSV, R.string.backup_csv_title, R.string.backup_csv_description,
+            R.string.backup_csv_action, R.string.backup_csv_exporting, viewModel::openExportWarning,
+        )
+        if (PortfolioEditable.current) {
+            ExportCard(
+                state, BackupExportFormat.EXCEL, R.string.backup_excel_title, R.string.backup_excel_description,
+                R.string.backup_excel_action, R.string.backup_excel_exporting, viewModel::openExportWarning,
+            )
         }
     }
 
-    if (state.showCsvWarning) AlertDialog(
-        onDismissRequest = viewModel::dismissCsvWarning,
-        title = { Text(stringResource(R.string.backup_csv_warning_title)) },
-        text = { Text(stringResource(R.string.backup_csv_warning)) },
-        confirmButton = {
-            TextButton(onClick = viewModel::prepareCsvExport) { Text(stringResource(R.string.backup_csv_continue)) }
-        },
-        dismissButton = {
-            TextButton(onClick = viewModel::dismissCsvWarning) { Text(stringResource(R.string.common_cancel)) }
-        },
-    )
+    state.exportWarning?.let { format ->
+        val warning = when (format) {
+            BackupExportFormat.CSV -> R.string.backup_csv_warning
+            BackupExportFormat.EXCEL -> R.string.backup_excel_warning
+        }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissExportWarning,
+            title = { Text(stringResource(R.string.backup_csv_warning_title)) },
+            text = { Text(stringResource(warning)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::prepareExport) { Text(stringResource(R.string.backup_csv_continue)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissExportWarning) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+    }
 
     if (state.showCreatePassword) PasswordDialog(
         title = stringResource(R.string.backup_password_create_title),
@@ -267,13 +280,19 @@ fun BackupScreen(
     state.notice?.let { notice ->
         AlertDialog(
             onDismissRequest = viewModel::clearMessage,
-            title = { Text(stringResource(R.string.backup_success_title)) },
+            title = {
+                Text(stringResource(if (notice == BackupNotice.NO_INVESTMENTS) {
+                    R.string.backup_excel_title
+                } else R.string.backup_success_title))
+            },
             text = {
                 Text(
                     when (notice) {
                         BackupNotice.CREATED -> stringResource(R.string.backup_created_success, state.createdRecordCount)
                         BackupNotice.RESTORED -> stringResource(R.string.backup_restored_success)
                         BackupNotice.CSV_EXPORTED -> csvExportSummary(state.csvRowCounts)
+                        BackupNotice.EXCEL_EXPORTED -> stringResource(R.string.backup_excel_success)
+                        BackupNotice.NO_INVESTMENTS -> stringResource(R.string.backup_excel_empty)
                     },
                 )
             },
@@ -322,6 +341,33 @@ fun BackupScreen(
                 TextButton(onClick = viewModel::clearCloudMessage) { Text(stringResource(R.string.common_accept)) }
             },
         )
+    }
+}
+
+@Composable
+private fun ExportCard(
+    state: BackupUiState,
+    format: BackupExportFormat,
+    title: Int,
+    description: Int,
+    action: Int,
+    progress: Int,
+    onExport: (BackupExportFormat) -> Unit,
+) {
+    SectionCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.FileUpload, contentDescription = null)
+                Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
+            }
+            Text(stringResource(description))
+            OutlinedButton(onClick = { onExport(format) }, enabled = !state.busy) {
+                Text(stringResource(action))
+            }
+            if (state.operation == BackupOperation.EXPORTING && state.activeExport == format) {
+                OperationProgress(progress)
+            }
+        }
     }
 }
 
