@@ -1,4 +1,17 @@
 <resources>
+    <string name="product_form_more">Más datos</string>
+    <string name="product_form_expanded">Desplegado</string>
+    <string name="product_form_collapsed">Plegado</string>
+    <string name="product_form_color">Color en la web</string>
+    <string name="product_form_auto_color">Color en la web (automático)</string>
+    <string name="product_form_color_number">Color %1$d</string>
+    <string name="product_form_manager">Gestora</string>
+    <string name="product_form_backup">Línea de respaldo</string>
+    <string name="product_form_backup_currency">Divisa de respaldo</string>
+    <string name="product_form_backup_note">Escribe el código de Yahoo Finance del mismo producto en otro mercado. La app y la web lo usan para contrastar el precio.</string>
+    <string name="product_form_reference">Reparto como el de</string>
+    <string name="product_form_reference_note">Escribe el ISIN de un fondo parecido. Si está en tu cartera, la app usa su reparto por países y sectores. Si no está, la web lo busca. El reparto manual tiene prioridad.</string>
+    <string name="product_form_description">Descripción</string>
     <string name="product_form_add">Añadir producto</string>
     <string name="product_form_edit">Editar producto</string>
     <string name="product_form_query">ISIN, ticker o nombre</string>

@@ -19,42 +19,75 @@ private val sources = mapOf(
     "morningstar" to "Morningstar", "coingecko" to "CoinGecko",
 )
 
+private fun String.productText(limit: Int = 200): String {
+    val clean = replace("<", "").replace(">", "").trim()
+    return if (clean.codePointCount(0, clean.length) <= limit) clean
+    else clean.substring(0, clean.offsetByCodePoints(0, limit))
+}
+
 internal object LocalInvestmentRules {
-    fun product(input: LocalProduct, old: SyncProductoEntity?, now: String): SyncProductoEntity {
+    fun leastUsedSlot(products: List<SyncProductoEntity>): Int {
+        val counts = IntArray(13)
+        for (product in products) {
+            if (product.deletedAt != null) continue
+            val slot = product.extra?.let(::JSONObject)?.optInt("slot") ?: continue
+            if (slot in 1..12) counts[slot]++
+        }
+        return (1..12).minBy { counts[it] }
+    }
+
+    fun product(
+        input: LocalProduct, old: SyncProductoEntity?, now: String,
+    ): SyncProductoEntity {
         require(input.tipo in types || input.tipo == old?.tipo) { "Elige de qué tipo es el producto." }
-        val name = input.nombre.trim().take(200)
+        val name = input.nombre.productText()
         val privateEquity = input.tipo == "private_equity"
         val source = if (privateEquity) "manual" else input.fuente.ifBlank { "manual" }
-        val currency = input.moneda.trim().ifBlank { "EUR" }.let { if (it == "GBp") it else it.uppercase() }
-        val code = input.codigo.trim().take(200).takeUnless { source == "manual" }
+        val currency = input.moneda.productText().ifBlank { "EUR" }.let { if (it == "GBp") it else it.uppercase() }
+        val code = input.codigo.productText().takeUnless { source == "manual" }
         val extra = old?.extra?.let { CloudCipher.parseJson(it) as JSONObject } ?: JSONObject()
-        fun field(key: String, value: String?) {
-            extra.put(key, value?.trim()?.ifBlank { null })
+        fun field(key: String, value: String?, limit: Int = 200) {
+            extra.put(key, value?.productText(limit)?.ifBlank { null })
         }
-        field("clase", input.clase?.takeIf { it.isNotBlank() } ?: if (privateEquity) "Private equity" else null)
+        field("clase", input.clase?.productText()?.ifBlank { null } ?: if (privateEquity) old?.clase ?: "Private equity" else null)
         field("entidad", input.entidad)
         field("gestora", input.gestora)
         field("vivo", input.vivo.takeUnless { privateEquity })
         field("respaldo", input.respaldo.takeUnless { source == "manual" })
-        field("respaldoMoneda", input.respaldoMoneda.takeUnless { source == "manual" })
+        field("respaldoMoneda", input.respaldoMoneda.takeUnless { source == "manual" }, 3)
+        field("papel", input.papel, 400)
+        val reference = input.expoComo.orEmpty().productText().replace(" ", "").uppercase()
+        require(reference.isEmpty() || reference.matches(Regex("[A-Z]{2}[A-Z0-9]{9}[0-9]"))) {
+            "«$reference» no parece un ISIN (12 caracteres, como IE00BYX5NX33)."
+        }
+        if (extra.nullableString("expoComo").orEmpty() != reference) extra.remove("exposicion")
+        field("expoComo", reference)
+        if (input.slot != null) {
+            require(input.slot in 1..12) { "Elige un color del 1 al 12." }
+            extra.put("slot", input.slot)
+        }
         extra.put("ter", input.comision.takeIf { it.isNotBlank() }?.let { text ->
             requireNotNull(MoneyMath.parse(text)) { "La comisión anual no es un porcentaje válido." }.movePointLeft(2)
         })
-        extra.put("largoPlazo", input.largoPlazo)
+        // Lo que no se toca se deja como llegó: reescribirlo con otro formato contaría como un cambio.
+        val before = old?.toLocalProduct()
+        if (before?.largoPlazo != input.largoPlazo) extra.put("largoPlazo", input.largoPlazo)
         extra.put("liquidez", input.liquidez)
         extra.put("riesgo", input.riesgo)
         if (privateEquity) extra.remove("tipoDetalle")
         if (old != null && (old.fuente != source || old.codigo != code)) extra.remove("exposicion")
         // La marca de la web para los productos sin divisa anotada.
         if (old != null && old.moneda != currency) extra.remove("__rumbo_ausentes")
-        val countries = input.paises.filled()
-        val sectors = input.sectores.filled()
-        extra.put("expoManual", if (countries.isEmpty() && sectors.isEmpty()) null else {
-            JSONObject().put("paises", exposure(countries, "países")).put("sectores", exposure(sectors, "sectores"))
-        })
+        if (before?.paises != input.paises || before.sectores != input.sectores) {
+            val countries = input.paises.filled()
+            val sectors = input.sectores.filled()
+            extra.put("expoManual", if (countries.isEmpty() && sectors.isEmpty()) null else {
+                JSONObject().put("paises", exposure(countries, "países")).put("sectores", exposure(sectors, "sectores"))
+            })
+        }
         return SyncProductoEntity(
-            old?.id ?: UUID.randomUUID().toString(), LOCAL_PROFILE, name, input.corto.trim().ifEmpty { name.take(24).trim() },
-            input.tipo, currency, input.identificador?.trim()?.ifEmpty { null }, null, now, source,
+            old?.id ?: UUID.randomUUID().toString(), LOCAL_PROFILE, name, input.corto.productText().ifEmpty { name.productText(24).trim() },
+            input.tipo, currency, input.identificador?.productText()?.ifEmpty { null }, null, now, source,
             extra.nullableString("clase"), extra.nullableString("entidad"), code, CloudCipher.json(extra),
         ).also(::validateProduct)
     }

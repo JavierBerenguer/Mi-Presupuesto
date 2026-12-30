@@ -767,6 +767,7 @@ class SyncRepository(
         val response = try {
             if (row.tabla == "movimientos") resolveImportedMovement(row, client, imported)?.let { return it }
             if (row.tabla == "ajustes_cartera") return investmentOutbox.sendGoal(row, client)
+            investmentOutbox.sendMerged(row, client)?.let { return it }
             val retirement = if (row.tabla in INVESTMENT_TABLES) investmentOutbox.retirement(row) else null
             val request = retirement ?: SyncHttpRequest("POST", "/rest/v1/${row.tabla}?on_conflict=id", body = row.json,
                 headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"))
@@ -904,17 +905,7 @@ class SyncRepository(
         val updated = row.getString("updated_at")
         when (table) {
             "perfiles" -> dao.upsertPerfil(SyncPerfilEntity(row.getString("id"), row.getString("nombre"), row.optInt("orden"), deleted, updated))
-            "productos" -> dao.receiveProduct(
-                SyncProductoEntity(
-                    row.getString("id"), row.getString("perfil_id"), row.getString("nombre"),
-                    row.nullableString("corto"), row.getString("tipo"), row.optString("moneda", "EUR"),
-                    row.nullableString("identificador"), deleted, updated, row.nullableString("fuente"),
-                    clase = row.optJSONObject("extra")?.presentText("clase"),
-                    entidad = row.optJSONObject("extra")?.presentText("entidad"),
-                    codigo = row.nullableString("codigo"),
-                    extra = row.optJSONObject("extra")?.toString(),
-                ),
-            )
+            "productos" -> dao.receiveProduct(row.toProduct())
             "movimientos" -> applyRemoteMovement(row.toSyncMovement(updated))
             "valoraciones" -> if (deleted != null) dao.deleteValoracion(row.getString("id")) else dao.upsertValoracion(row.toValuation())
             "ajustes_cartera" -> dao.receiveGoals(row)
@@ -1086,6 +1077,16 @@ class SyncRepository(
 
 internal fun encodePathSegment(value: String): String =
     URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+
+internal fun JSONObject.toProduct() = SyncProductoEntity(
+    getString("id"), getString("perfil_id"), getString("nombre"),
+    nullableString("corto"), getString("tipo"), optString("moneda", "EUR"),
+    nullableString("identificador"), nullableString("deleted_at"), getString("updated_at"), nullableString("fuente"),
+    clase = optJSONObject("extra")?.presentText("clase"),
+    entidad = optJSONObject("extra")?.presentText("entidad"),
+    codigo = nullableString("codigo"),
+    extra = optJSONObject("extra")?.toString(),
+)
 
 internal fun JSONObject.toSyncMovement(updatedAt: String = getString("updated_at")) = SyncMovimientoEntity(
     getString("id"), getString("perfil_id"), getString("producto_id"),

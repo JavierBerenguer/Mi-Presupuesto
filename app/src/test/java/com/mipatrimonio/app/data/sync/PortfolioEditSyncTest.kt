@@ -127,7 +127,7 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         transport = SyncTransport { server.handle(it) }
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertSent("productos", """{"id":"$id","perfil_id":"p","nombre":"Editado","corto":"Editado","tipo":"fondo",
-            "fuente":"manual","codigo":null,"identificador":null,"moneda":"EUR","extra":{"largoPlazo":true}}""")
+            "fuente":"manual","codigo":null,"identificador":null,"moneda":"EUR","extra":{"slot":1,"largoPlazo":true}}""")
         assertSent("movimientos", """{"id":"$buy","perfil_id":"p","producto_id":"$id","fecha":"$day","tipo":"compra",
             "unidades":1,"importe":100,"comision":null,"cuenta_id":null,"origen":"movil","nota":null,"deleted_at":null}""")
         assertSent("valoraciones", """{"id":"$valuation","perfil_id":"p","producto_id":"$id","fecha":"$day",
@@ -390,7 +390,10 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
             runCatching { sync.portfolioEditor.clearEffect() }.exceptionOrNull()?.message)
     }
 
-    @Test fun cambiarLaDivisaQuitaLaMarcaDeLaWeb() = runBlocking {
+    @Test fun cambiarLaDivisaQuitaLaMarcaDeLaWeb() = changeCurrency()
+    @Test fun cambiarLaDivisaQuitaLaMarcaDeLaWebCifrada() { encrypted(); changeCurrency() }
+
+    private fun changeCurrency() = runBlocking {
         profile()
         seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","moneda":"EUR",
             "extra":{"__rumbo_ausentes":["moneda"]}}""")
@@ -401,11 +404,15 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         val portfolio = sync.portfolioEditor
         fun extra() = read("productos", "web").getJSONObject("extra")
         portfolio.saveProduct("web", fund)
-        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
-        assertTrue(extra().has("__rumbo_ausentes"))
-        portfolio.saveProduct("web", fund.copy(moneda = "USD"))
         assertTrue("0.1234567890123456789" in requireNotNull(dao.producto("web")?.extra))
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertTrue(extra().has("__rumbo_ausentes"))
+        assertFalse(extra().has("raro"))
+        portfolio.saveProduct("web", fund.copy(moneda = "USD"))
+        portfolio.saveProduct("web", fund.copy(moneda = "USD", nombre = "Otra edición"))
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertFalse(extra().has("__rumbo_ausentes"))
+        assertEquals("Otra edición", read("productos", "web").getString("nombre"))
+        assertTrue(server.writes.none { PRODUCT_CHANGES in it.body.orEmpty() })
     }
 }

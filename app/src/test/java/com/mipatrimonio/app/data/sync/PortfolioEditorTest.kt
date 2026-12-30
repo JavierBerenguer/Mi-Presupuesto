@@ -169,7 +169,7 @@ class PortfolioEditorTest {
         assertEquals(fund.copy(identificador = "ISIN", vivo = "V"), candidate.toLocalProduct())
         val id = local.saveProduct(product = typed)
         val original = requireNotNull(dao.producto(id))
-        assertEquals(typed, original.toLocalProduct())
+        assertEquals(typed.copy(slot = 1), original.toLocalProduct())
         dao.upsertProducto(original.copy(extra = JSONObject(requireNotNull(original.extra)).put("otra", 42).toString()))
         dao.upsertPrecios(listOf(SyncPrecioEntity(id, day.toString(), "1", "Fondos", "now")))
         dao.upsertCierres(listOf(SyncCierreEntity(id, day.toString(), "1")))
@@ -187,6 +187,70 @@ class PortfolioEditorTest {
         assertFalse(extra.has("respaldoMoneda"))
         assertFalse(extra.has("vivo"))
         assertFalse(extra.has("respaldo"))
+    }
+
+    @Test fun `ficha aplica los limites de la web y conserva el color elegido`() = runBlocking {
+        val draft = fund.copy(
+            nombre = " <Fondo> ", gestora = "<>" + "g".repeat(220), papel = " <a> " + "b".repeat(420),
+            respaldo = " <AB.SW> ", respaldoMoneda = "GBp", expoComo = " ie00 byx5nx33 ", slot = 12,
+        )
+        val id = local.saveProduct(product = draft)
+        val reopened = requireNotNull(dao.producto(id)).toLocalProduct()
+        assertEquals("Fondo", reopened.nombre)
+        assertEquals("g".repeat(200), reopened.gestora)
+        assertEquals("a " + "b".repeat(398), reopened.papel)
+        assertEquals("AB.SW", reopened.respaldo)
+        assertEquals("GBp", reopened.respaldoMoneda)
+        assertEquals("IE00BYX5NX33", reopened.expoComo)
+        assertEquals(12, reopened.slot)
+        val invalid = runCatching { local.saveProduct(id, reopened.copy(expoComo = "invalido")) }
+        assertEquals("«INVALIDO» no parece un ISIN (12 caracteres, como IE00BYX5NX33).", invalid.exceptionOrNull()?.message)
+        local.saveProduct(id, reopened.copy(fuente = "manual", papel = "", expoComo = ""))
+        val manual = requireNotNull(dao.producto(id)).toLocalProduct()
+        assertNull(manual.respaldo)
+        assertNull(manual.respaldoMoneda)
+        assertNull(manual.papel)
+        assertNull(manual.expoComo)
+        assertEquals(12, manual.slot)
+    }
+
+    @Test fun `el color automático usa el primero menos frecuente entre productos activos`() = runBlocking {
+        val first = local.saveProduct(product = fund.copy(slot = 1))
+        local.saveProduct(product = fund.copy(slot = 3))
+        val second = local.saveProduct(product = fund)
+        assertEquals(2, dao.producto(second)?.toLocalProduct()?.slot)
+        local.deleteProduct(first)
+        val next = local.saveProduct(product = fund)
+        assertEquals(1, dao.producto(next)?.toLocalProduct()?.slot)
+        local.saveProduct(second, fund.copy(nombre = "Otro nombre"))
+        assertEquals(2, dao.producto(second)?.toLocalProduct()?.slot)
+    }
+
+    @Test fun `el reparto usa un solo salto y respeta los datos manuales`() = runBlocking {
+        val first = "IE00BYX5NX33"
+        val second = "IE00BYX5NX34"
+        val third = "IE00BYX5NX35"
+        val a = local.saveProduct(product = fund.copy(identificador = first, expoComo = second))
+        val b = local.saveProduct(product = fund.copy(identificador = second, paises = listOf(ExposureRow("España", "100"))))
+        val c = local.saveProduct(product = fund.copy(identificador = third, expoComo = first))
+        suspend fun exposure(id: String) = local.engineInput(emptyMap()).first()
+            .input(day, EngineAccounts()) { _, _ -> }.productos.single { it.id == id }.expoManual
+        assertNotNull(exposure(b))
+        assertEquals(exposure(b), exposure(a))
+        assertNull(exposure(c))
+        local.saveProduct(a, fund.copy(identificador = first, expoComo = first))
+        assertNull(exposure(a))
+        local.saveProduct(a, fund.copy(identificador = first, expoComo = third))
+        assertNull(exposure(c))
+        assertNull(exposure(a))
+        local.saveProduct(a, fund.copy(identificador = first, expoComo = second, paises = listOf(ExposureRow("Francia", "100"))))
+        assertNotEquals(exposure(b), exposure(a))
+        assertNotNull(exposure(a))
+        assertEquals(exposure(a), exposure(c))
+        local.saveProduct(a, fund.copy(identificador = first, expoComo = second))
+        assertNull(exposure(c))
+        local.deleteProduct(b)
+        assertNull(exposure(a))
     }
 
     @Test fun `un valor diario por producto sin negativos ni fechas futuras`() = runBlocking {

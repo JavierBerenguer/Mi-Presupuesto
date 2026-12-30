@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pe_period">%1$s de %2$d</string>
+    <string name="pe_returns">Rendimientos mensuales</string>
+    <string name="pe_deleted">Se borró el rendimiento de %1$s.</string>
+    <string name="pe_saved">Se guardó el rendimiento de %1$s.</string>
+    <string name="pe_failed">No se pudo guardar el cambio. Vuelve a intentarlo.</string>
+    <string name="pe_missing">Completa las unidades de la %1$s del %2$s.</string>
+    <string name="pe_purchase">Anota las compras con sus unidades antes de añadir rendimientos.</string>
+    <string name="pe_wait">Podrás anotar el primer rendimiento cuando termine el mes de la primera compra.</string>
+    <string name="pe_edit_month">Editar %1$s</string>
+    <string name="pe_delete_month">Borrar %1$s</string>
+    <string name="pe_percent_value">%1$s %%</string>
+    <string name="pe_delete">Borrar</string>
+    <string name="pe_confirm">¿Borrar el rendimiento de %1$s y su valor?</string>
+    <string name="pe_percent">Porcentaje (%)</string>
+    <string name="pe_total">Total que enseña tu bróker</string>
+    <string name="pe_optional">Total opcional (€)</string>
+    <string name="pe_first">Empieza por el último mes publicado, con su total. Los anteriores se calculan solo con el porcentaje.</string>
+    <string name="pe_hint">Si dejas el total vacío, se calcula con el mes de al lado.</string>
+    <string name="pe_preview">%1$s al cierre del mes · %2$s por participación</string>
+    <string name="pe_different">Con ese porcentaje saldrían %1$s. Se guardará tu total.</string>
+    <string name="pe_replace">Se sustituirá el valor anotado el %1$s.</string>
+    <string name="pe_save">Guardar rendimiento</string>
+    <string name="pe_different_hidden">El total no coincide con ese porcentaje. Se guardará tu total.</string>
+</resources>

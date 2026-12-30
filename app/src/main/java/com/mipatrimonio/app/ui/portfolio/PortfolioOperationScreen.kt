@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 
 internal enum class PortfolioAction(val title: Int) {
     TRANSFER(R.string.port_transfer), ADJUST(R.string.port_adjust), MOVE(R.string.port_move),
-    PERIODIC(R.string.periodic_title)
+    PERIODIC(R.string.periodic_title), RETURNS(R.string.pe_returns)
 }
 
 /** Lo que llega de la web puede traer ceros a la derecha («2.0»). */

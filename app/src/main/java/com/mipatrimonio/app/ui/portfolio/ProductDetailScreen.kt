@@ -195,6 +195,14 @@ internal fun ProductDetailContent(
                         Text(stringResource(R.string.common_delete))
                     }
                 }
+                if (productType == "private_equity") {
+                    Button(
+                        onClick = { onOperation(PortfolioAction.RETURNS, null) },
+                        enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.pe_returns))
+                    }
+                }
                 if (manual) {
                     Button(onClick = { onEditValuation(null) }, enabled = !saving) {
                         Text(stringResource(R.string.valuation_add))
