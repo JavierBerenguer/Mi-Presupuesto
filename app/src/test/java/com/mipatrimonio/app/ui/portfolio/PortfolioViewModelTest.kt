@@ -248,6 +248,17 @@ class PortfolioViewModelTest {
         assertEquals(PortfolioStatus.READY, model.uiState.first { !it.localOnly && it.status != PortfolioStatus.NO_SESSION }.status)
     }
 
+    @Test fun `tras caducar la sesión vuelve al entrar con el mismo correo`() = runTest {
+        settingsRule.repository.setSyncEmail("test@example.org")
+        settingsRule.repository.setSyncProfile("profile")
+        val gateway = FakeGateway(false).apply { summary.value = PortfolioSummaryParser.parse(VALID_JSON) }
+        val model = PortfolioViewModel(gateway, ledger, settingsRule.repository)
+        model.uiState.first { !it.loading && it.status == PortfolioStatus.NO_SESSION }
+        gateway.session = true
+        settingsRule.repository.setSyncLastSuccessAt(2000L)
+        assertEquals(PortfolioStatus.READY, model.uiState.first { it.status != PortfolioStatus.NO_SESSION }.status)
+    }
+
     private class FakeGateway(var session: Boolean) : PortfolioGateway {
         override val products = MutableStateFlow<List<SyncProductoEntity>>(emptyList())
         override val movements = MutableStateFlow<List<SyncMovimientoEntity>>(emptyList())
