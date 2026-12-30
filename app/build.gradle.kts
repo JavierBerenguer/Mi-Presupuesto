@@ -24,8 +24,8 @@ android {
         applicationId = "com.mipatrimonio.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 73
-        versionName = "1.49.0"
+        versionCode = 74
+        versionName = "1.50.0"
     }
 
     signingConfigs {

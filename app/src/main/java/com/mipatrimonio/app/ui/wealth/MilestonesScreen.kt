@@ -122,9 +122,7 @@ internal fun MilestonesContent(
 
 @Composable
 private fun EditTargetButton(amounts: WealthAmounts, onEdit: () -> Unit) {
-    if (amounts.canEditPortfolio) TextButton(onEdit, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(stringResource(R.string.wealth_target_edit))
-    }
+    if (amounts.canEditPortfolio) TextButton(onEdit) { Text(stringResource(R.string.wealth_target_edit)) }
 }
 
 @Composable
