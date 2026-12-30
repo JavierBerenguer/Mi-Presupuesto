@@ -1,7 +1,8 @@
 package com.mipatrimonio.app.domain.calc.motor
 
-private fun Producto.broker() = entidad.trim().split(Regex("[\\s\\p{Z}]+")).joinToString(" ")
-private fun String.clave() = uppercase().lowercase()
+internal fun nombreBroker(entidad: String) = entidad.trim().split(Regex("[\\s\\p{Z}]+")).joinToString(" ")
+private fun Producto.broker() = nombreBroker(entidad)
+internal fun String.clave() = uppercase().lowercase()
 private fun Movimiento.conUnidades() = tipo != "dividendo" && tipo != "comision"
 
 private class Division(val p: Posicion, val ops: MutableList<Movimiento>, cuentas: Map<String, String>) {
@@ -92,6 +93,23 @@ private class Division(val p: Posicion, val ops: MutableList<Movimiento>, cuenta
     }
 }
 
+private fun MotorEntrada.enviosDe(id: String, corte: Int, cuentas: Map<String, String>) =
+    traspasosCartera.mapNotNull { t ->
+        if (t.producto != id || t.fecha > corte) return@mapNotNull null
+        val a = cuentas[t.desde] ?: return@mapNotNull null
+        val b = cuentas[t.hasta] ?: return@mapNotNull null
+        if (a.clave() == b.clave()) null else t.copy(desde = a, hasta = b)
+    }
+
+internal fun MotorEntrada.unidadesPorCartera(producto: Producto, cuentas: Map<String, String>): Map<String, Double> {
+    // Los ajustes del día se aplican después de los envíos.
+    val ops = movimientos.filter { it.producto == producto.id && (it.fecha < hoy || it.fecha == hoy && it.tipo != "ajuste") }
+    if (ops.isEmpty()) return cuentas.mapValues { 0.0 }
+    val division = Division(Posicion(producto, ops, emptyList()), ops.toMutableList(), cuentas)
+    division.distribuir(enviosDe(producto.id, hoy, cuentas))
+    return cuentas.mapValues { (_, nombre) -> maxOf(0.0, division.saldos[nombre.clave()] ?: 0.0) }
+}
+
 private class Carteras(val c: Calculo) {
     val e = c.entrada
     val cuentas = e.productos.filter { it.id.startsWith("cuenta_app:") && !it.archivada && it.broker().isNotEmpty() }
@@ -127,12 +145,7 @@ private class Carteras(val c: Calculo) {
             !p.cotiza -> "su valor está anotado a mano"
             else -> null
         }
-        val envios = if (motivo != null) emptyList() else e.traspasosCartera.mapNotNull { t ->
-            if (t.producto != p.id || t.fecha > c.eje.last) return@mapNotNull null
-            val a = cuentas[t.desde] ?: return@mapNotNull null
-            val b = cuentas[t.hasta] ?: return@mapNotNull null
-            if (a.clave() == b.clave()) null else t.copy(desde = a, hasta = b)
-        }
+        val envios = if (motivo != null) emptyList() else e.enviosDe(p.id, c.eje.last, cuentas)
         val d = Division(p, operaciones.toMutableList(), cuentas)
         if (d.tienen.size > 1 || envios.isNotEmpty()) {
             d.distribuir(envios)

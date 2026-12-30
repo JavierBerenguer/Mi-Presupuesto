@@ -59,12 +59,16 @@ import java.time.YearMonth
 internal fun OperationsScreen(
     onConnect: () -> Unit,
     onOpenInvestment: (String) -> Unit,
+    onNew: () -> Unit,
+    onEdit: (PortfolioAction, String, String) -> Unit,
     viewModel: WealthViewModel = appViewModel { c -> WealthViewModel(c.sync, c.settings, c.prices) },
     operationsViewModel: OperationsViewModel = appViewModel { c -> OperationsViewModel(c.sync, c.ledger) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val operations by operationsViewModel.operations.collectAsStateWithLifecycle()
-    OperationsContent(state, operations, onConnect, viewModel::refresh, onOpenInvestment)
+    OperationsContent(state, operations, onConnect, viewModel::refresh, onOpenInvestment,
+        onNew = onNew, onEdit = onEdit,
+    )
 }
 
 @Composable
@@ -74,6 +78,8 @@ internal fun OperationsContent(
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
     onOpenInvestment: (String) -> Unit,
+    onNew: (() -> Unit)? = null,
+    onEdit: ((PortfolioAction, String, String) -> Unit)? = null,
 ) {
     if (state == null || operations == null) { LoadingBox(); return }
     var showContributions by rememberSaveable { mutableStateOf(false) }
@@ -88,6 +94,9 @@ internal fun OperationsContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { DesktopDataHeader(R.string.ops_title, summary.takeIf { showContributions }) }
+            if (state.canEditPortfolio && onNew != null && !showContributions) item {
+                ActionButton(R.string.port_new, onNew)
+            }
             if (state.failed) item {
                 WealthNote(stringResource(state.failureText))
             }
@@ -102,7 +111,7 @@ internal fun OperationsContent(
                     onSelected = { showContributions = it == 1 },
                 )
             }
-            if (!showContributions) register(register, amounts, onOpenInvestment)
+            if (!showContributions) register(register, amounts, onOpenInvestment, if (state.canEditPortfolio) onEdit else null)
             else if (summary?.detail == null) item { MissingWealthBlock(amounts) }
             else contributions(contributions, summary.detail.names, amounts)
         }
@@ -141,7 +150,7 @@ private fun rememberRegister(operations: List<InvestmentOperation>): RegisterFil
     )
 }
 
-private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmounts, onOpenInvestment: (String) -> Unit) {
+private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmounts, onOpenInvestment: (String) -> Unit, onEdit: ((PortfolioAction, String, String) -> Unit)?) {
     if (register.operations.isEmpty()) {
         item { SectionCard { Text(stringResource(R.string.ops_empty)) } }
         return
@@ -161,7 +170,12 @@ private fun LazyListScope.register(register: RegisterFilters, amounts: WealthAmo
             WealthRows {
                 operations.forEachIndexed { index, operation ->
                     if (index > 0) RowDivider()
-                    OperationRow(operation, amounts) { onOpenInvestment(operation.target) }
+                    OperationRow(operation, amounts) {
+                        val row = operation.movement
+                        val action = row.action()
+                        if (onEdit != null && action != null) onEdit(action, row.productoId, row.id)
+                        else onOpenInvestment(operation.target)
+                    }
                 }
             }
         }

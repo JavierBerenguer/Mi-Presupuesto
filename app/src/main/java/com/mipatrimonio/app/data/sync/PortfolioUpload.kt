@@ -1,6 +1,8 @@
 package com.mipatrimonio.app.data.sync
 
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncAjustesEntity
+import com.mipatrimonio.app.data.db.SyncDao
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
 import com.mipatrimonio.app.domain.model.MoneyMath
@@ -105,10 +107,30 @@ internal class PortfolioUpload(
                 .put("fecha", it.fecha).put("valor", MoneyMath.toDecimal(it.valorMinor ?: 0L, "EUR"))
                 .put("aportado", it.aportadoMinor.amount())
         }
-        if (dao.goalsFor(profile) == null) client.postRows("ajustes_cartera", listOfNotNull(dao.goalsFor(LOCAL_PROFILE))) {
-            JSONObject().put("perfil_id", profile).put("datos", CloudCipher.parseJson(it.datosJson))
+        if (dao.goalsFor(profile) == null) {
+            val preferences = dao.dataFor(LOCAL_PROFILE).apply { remove(MOVES) }
+            if (preferences.length() > 0) client.postRows("ajustes_cartera", listOf(preferences)) {
+                JSONObject().put("perfil_id", profile).put("datos", it)
+            }
         }
     }
+}
+
+/** La subida ya tiene el bloqueo de modo y la transacción que vacía la cartera local. */
+internal suspend fun PortfolioEditor.Edit.queueUploadedMoves(dao: SyncDao, now: String) {
+    val local = dao.dataFor(LOCAL_PROFILE)
+    val rows = local.moveRows()
+    if (rows.isEmpty()) return
+    check(profile != LOCAL_PROFILE)
+    val data = dao.dataFor(profile, fallback = local)
+    val changes = JSONObject()
+    for (row in rows) {
+        val id = row.getString("id")
+        changes.put(id, row)
+        queueMove(id, JSONObject().put(id, row))
+    }
+    data.put(MOVES, changes.mergedInto(data.moveRows()))
+    dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), now))
 }
 
 internal fun Long?.amount() = this?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL

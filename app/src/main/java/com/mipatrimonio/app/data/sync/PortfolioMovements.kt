@@ -27,8 +27,21 @@ internal data class PortfolioMarket(
     val valuedOn: Map<String, LocalDate> = emptyMap(),
 )
 
+internal fun PortfolioMarket.priceAt(productId: String, date: LocalDate): BigDecimal? {
+    val start = date.minusDays(7).toString()
+    val end = date.toString()
+    val latest = prices.firstOrNull { it.productoId == productId && it.fecha in start..end }
+    val close = closes.asSequence().filter { it.productoId == productId && it.fecha in start..end }
+        .maxByOrNull { it.fecha }
+    val value = if (latest != null && (close == null || latest.fecha >= close.fecha)) {
+        latest.precioEur
+    } else close?.precioEur
+    return value?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
+}
+
+internal val SyncProductoEntity.label get() = corto.orEmpty().ifBlank { nombre }
 internal val SyncProductoEntity.market get() = !fuente.isNullOrBlank() && !fuente.equals("manual", true)
-private val SyncProductoEntity.cash get() = tipo.lowercase() in listOf("efectivo", "deuda")
+internal val SyncProductoEntity.cash get() = tipo.lowercase() in listOf("efectivo", "deuda")
 internal val SyncProductoEntity.assetClass get() = clase?.trim()?.takeIf { it.isNotEmpty() }
     ?: claseDeTipo(tipo.lowercase())
 
@@ -75,7 +88,7 @@ internal fun applyMovements(
         if (row.deletedAt != null || item.cash && row.tipo != "dividendo") return@mapNotNull null
         val op = row.operation()
         val completed = if (!estimate) op else op.completeUnits(item.market, closes[item.id].orEmpty())
-        if (completed == null) warnings += missingClose(op.fecha, item.corto?.takeIf { it.isNotBlank() } ?: item.nombre)
+        if (completed == null) warnings += missingClose(op.fecha, item.label)
         val actual = completed ?: op
         Entry(actual.copy(unidades = actual.unidades.stripTrailingZeros()), row.cuentaId)
     }.associateBy { it.op.id }

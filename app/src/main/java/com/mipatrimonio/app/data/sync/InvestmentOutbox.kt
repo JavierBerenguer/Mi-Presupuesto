@@ -12,6 +12,14 @@ internal suspend fun SyncDao.failOutbox(row: SyncOutboxEntity, response: SyncHtt
     return if (response.status in 400..499) OutboxResult.BLOCKED else OutboxResult.RETRY
 }
 
+/** Los envíos entre carteras viajan sueltos, `{id: fila}` o `{id: null}` si se borra: los demás de la lista no se tocan. */
+internal fun JSONObject.mergedInto(list: List<JSONObject>): JSONArray {
+    val merged = JSONArray()
+    list.forEach { if (!has(it.getString("id"))) merged.put(it) }
+    keys().forEach { id -> if (!isNull(id)) merged.put(getJSONObject(id)) }
+    return merged
+}
+
 /** Los envíos de la cartera que no son una fila entera: borrados, ajustes y valores que chocan con los de la web. */
 internal class InvestmentOutbox(
     private val db: AppDatabase, private val investments: PortfolioEditor, private val now: () -> String,
@@ -54,7 +62,9 @@ internal class InvestmentOutbox(
             val current = (CloudCipher.parseJson(read.body) as JSONArray).optJSONObject(0)
             if (current == null) conflict?.let { return dao.failOutbox(row, it) }
             val data = current?.optJSONObject("datos") ?: JSONObject()
-            if (delta.isNull(key)) data.remove(key) else data.put(key, delta.get(key))
+            if (delta.isNull(key)) data.remove(key)
+            else if (key == MOVES) data.put(key, delta.getJSONObject(key).mergedInto(data.moveRows()))
+            else data.put(key, delta.get(key))
             val body = JSONObject().put("datos", data)
             val request = if (current == null) {
                 body.put("perfil_id", profile).put("titular", JSONObject.NULL).put("moneda", "EUR")

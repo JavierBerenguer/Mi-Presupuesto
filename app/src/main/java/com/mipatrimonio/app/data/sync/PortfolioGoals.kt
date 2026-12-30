@@ -137,7 +137,7 @@ class PortfolioGoals internal constructor(
     suspend fun saveMilestones(amounts: List<Long>?) = save("hitos", amounts?.let(GoalRules::milestones))
 
     private suspend fun save(key: String, value: Any?) = investments.edit {
-        val data = dao.goalsFor(profile)?.datosJson?.let { CloudCipher.parseJson(it) as JSONObject } ?: JSONObject()
+        val data = dao.dataFor(profile)
         data.put(key, value)
         if (data.length() == 0) dao.deleteAjustes(profile)
         else {

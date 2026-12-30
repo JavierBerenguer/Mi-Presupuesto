@@ -120,7 +120,7 @@ class SyncRepository(
     /** El móvil sincroniza solo con el perfil principal de Rumbo: el llamado «Principal» o, si no existe, el primero por orden. */
     fun principalProfile(profiles: List<SyncPerfilEntity>): SyncPerfilEntity? =
         profiles.firstOrNull { it.nombre.trim().equals("Principal", ignoreCase = true) } ?: profiles.firstOrNull()
-    val portfolioEditor = PortfolioEditor(db, settings, today, ::nowIso, clock) { accountTouched ->
+    val portfolioEditor = PortfolioEditor(db, settings, today, ::nowIso, clock, ::receiveBeforeEdit) { accountTouched ->
         onOutboxEnqueued()
         if (accountTouched) publishAccounts()
     }
@@ -523,17 +523,21 @@ class SyncRepository(
         retencionMinor: Long?,
     ) = editInvestmentMovement(id, fecha, importeMinor, unidades, comisionMinor, cuentaId, nota, retencionMinor, true)
 
-    private suspend fun editInvestmentMovement(
-        id: String, fecha: LocalDate, importeMinor: Long, unidades: BigDecimal?, comisionMinor: Long?, cuentaId: String?, nota: String?,
-        retencionMinor: Long?, updateWithholding: Boolean,
-    ) {
-        if (dao.movimiento(id)?.perfilId != LOCAL_PROFILE) configuredAuth()?.let { client ->
+    private suspend fun receiveBeforeEdit() {
+        configuredAuth()?.let { client ->
             try {
                 if (client.hasSession()) pullTable("movimientos", client)
             } catch (_: SyncConnectionException) {
                 // La edición sigue siendo local y se enviará desde outbox al recuperar la red.
             }
         }
+    }
+
+    private suspend fun editInvestmentMovement(
+        id: String, fecha: LocalDate, importeMinor: Long, unidades: BigDecimal?, comisionMinor: Long?, cuentaId: String?, nota: String?,
+        retencionMinor: Long?, updateWithholding: Boolean,
+    ) {
+        if (dao.movimiento(id)?.perfilId != LOCAL_PROFILE) receiveBeforeEdit()
         val old = editableMovement(id)
         require(old.deletedAt == null) { "Esta operación ya no existe" }
         require(importeMinor > 0 && (comisionMinor == null || comisionMinor >= 0)) { "Los importes deben ser válidos" }

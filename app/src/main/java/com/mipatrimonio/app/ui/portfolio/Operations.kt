@@ -9,6 +9,7 @@ import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.PortfolioContribution
 import com.mipatrimonio.app.data.sync.PortfolioContributions
 import com.mipatrimonio.app.data.sync.SyncRepository
+import com.mipatrimonio.app.data.sync.label
 import com.mipatrimonio.app.domain.model.Account
 import com.mipatrimonio.app.ui.movements.isPropertyRent
 import java.math.BigDecimal
@@ -60,7 +61,7 @@ internal fun investmentOperations(
 ): List<InvestmentOperation> {
     val productsById = products.associateBy(SyncProductoEntity::id)
     val accountsByRemoteId = accounts.associateBy { SyncRepository.accountIdToRemoteId(it.id) }
-    fun name(id: String?) = productsById[id]?.let { it.corto?.ifBlank { null } ?: it.nombre }
+    fun name(id: String?) = productsById[id]?.label
     return movements.mapNotNull { movement ->
         OperationKind.of(movement.tipo, productsById[movement.productoId]?.tipo)?.let { kind ->
             InvestmentOperation(

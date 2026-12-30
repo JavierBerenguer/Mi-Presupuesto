@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -214,7 +216,14 @@ class PortfolioViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PortfolioUiState())
 
-    init { viewModelScope.launch { session.value = runCatching { gateway.hasSession() }.getOrDefault(false) } }
+    // La pantalla sigue viva al conectar, cerrar sesión o volver a entrar con el mismo correo.
+    init {
+        viewModelScope.launch {
+            settings.settings.map { Triple(it.syncEmail, it.syncProfileId, it.syncLastSuccessAt) }.distinctUntilChanged().collect {
+                session.value = runCatching { gateway.hasSession() }.getOrDefault(false)
+            }
+        }
+    }
 
     fun selectPeriod(selected: PortfolioPeriod) { period.value = selected }
 

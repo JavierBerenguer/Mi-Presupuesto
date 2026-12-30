@@ -63,12 +63,13 @@ import java.time.LocalDate
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun ProductDetailScreen(
+internal fun ProductDetailScreen(
     productId: String,
     onEditProduct: () -> Unit = {},
     onDeleted: () -> Unit = {},
     openValuation: Boolean = false,
     openMovement: Boolean = false,
+    onOperation: (PortfolioAction, String?) -> Unit,
     viewModel: PortfolioViewModel = appViewModel { c ->
         PortfolioViewModel(SyncPortfolioGateway(c.sync, c.prices), c.ledger, c.settings, notifications = c.notifications)
     },
@@ -99,7 +100,7 @@ fun ProductDetailScreen(
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = state.syncing, onRefresh = viewModel::refresh) {
         ProductDetailContent(
             productId, state, valuations, onEditProduct, vm::deleteProduct, vm::edit, vm::delete,
-            { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving,
+            { viewModel.deleteMovement(it) }, viewModel::clearError, openMovement, editor.saving, onOperation,
         )
     }
     val error = editor.error ?: editor.errorRes?.let { stringResource(it) }
@@ -129,6 +130,7 @@ internal fun ProductDetailContent(
     clearError: () -> Unit = {},
     openMovement: Boolean = false,
     saving: Boolean = false,
+    onOperation: (PortfolioAction, String?) -> Unit = { _, _ -> },
 ) {
     var buying by rememberSaveable(productId) { mutableStateOf(openMovement) }
     var deletingProduct by rememberSaveable(productId) { mutableStateOf(false) }
@@ -183,6 +185,9 @@ internal fun ProductDetailContent(
                     DetailRow(stringResource(state.summary.irrLabel()), product.irr?.let(::variationPercent) ?: stringResource(R.string.cartera_not_available))
                 }
             }
+            if (canEditProduct && row != null) item {
+                PortfolioActions(row, state.movements) { onOperation(it, null) }
+            }
             if (canEditProduct) item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onEditProduct, enabled = !saving) { Text(stringResource(R.string.common_edit)) }
@@ -224,7 +229,10 @@ internal fun ProductDetailContent(
                 MovementRow(
                     movement, productType, state.accounts, hiddenAmount, incoming = movement.destinoId == productId,
                     canEditPortfolio = state.canEditPortfolio,
-                    onEdit = { editing = movement }, onDelete = { deleting = movement },
+                    onEdit = {
+                        val action = movement.action()
+                        if (action == null) editing = movement else onOperation(action, movement.id)
+                    }, onDelete = { deleting = movement },
                 )
             }
         }
@@ -345,7 +353,7 @@ private fun MovementRow(
         )
         if (account != null && account.currency != "EUR") Text(stringResource(R.string.cartera_foreign_account_warning), color = MaterialTheme.colorScheme.error)
         if (own || (canEditPortfolio && movement.canDeleteFromPortfolio())) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (own) TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
+            if (own || canEditPortfolio && movement.action() != null) TextButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
         } else if (!canEditPortfolio) Text(stringResource(R.string.cartera_edit_in_rumbo), style = MaterialTheme.typography.bodySmall)
     }

@@ -2,25 +2,45 @@ package com.mipatrimonio.app.ui.portfolio
 
 import android.content.Context
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.Settings
 import com.mipatrimonio.app.data.sync.PortfolioProduct
 import com.mipatrimonio.app.data.sync.PortfolioSource
 import com.mipatrimonio.app.data.sync.PortfolioSummary
+import com.mipatrimonio.app.data.sync.PortfolioSyncTest
 import com.mipatrimonio.app.data.sync.PortfolioTotal
 import com.mipatrimonio.app.testutil.SettingsStoreRule
 import com.mipatrimonio.app.ui.components.WealthAmounts
 import com.mipatrimonio.app.ui.components.WealthState
+import com.mipatrimonio.app.ui.movements.InvestmentMovementDialog
+import com.mipatrimonio.app.ui.movements.InvestmentMovementFormViewModel
+import com.mipatrimonio.app.ui.navigation.Destino
+import com.mipatrimonio.app.ui.navigation.Rutas
 import com.mipatrimonio.app.ui.settings.SettingsScreen
 import com.mipatrimonio.app.ui.settings.SettingsViewModel
 import com.mipatrimonio.app.ui.theme.MiPatrimonioTheme
@@ -29,6 +49,7 @@ import com.mipatrimonio.app.ui.wealth.MilestonesContent
 import java.math.BigDecimal.ONE
 import java.math.BigDecimal.ZERO
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,6 +122,56 @@ class PortfolioEditScreensTest {
         expectActions(true, R.string.cartera_no_summary)
     }
 
+    @Test
+    @Config(qualifiers = "w320dp-h1000dp-mdpi")
+    fun `detalle en 320 dp ofrece las tres acciones salvo en lite`() {
+        val actions = mutableListOf<PortfolioAction>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                MiPatrimonioTheme {
+                    val row = SyncProductoEntity(
+                        product.id, requireNotNull(settings.investmentProfile), product.name, null, product.type,
+                        "EUR", null, null, summary.generated, fuente = "yahoo",
+                    )
+                    ProductDetailContent(product.id, PortfolioUiState(
+                        loading = false, status = PortfolioStatus.READY, products = listOf(row),
+                        summary = summary, localOnly = settings.localOnly, canEditPortfolio = settings.canEditPortfolio,
+                    ), onOperation = { action, _ -> actions.add(action) })
+                }
+            }
+        }
+        val labels = intArrayOf(R.string.ops_transfer, R.string.port_adjust, R.string.port_move)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        labels.forEach { label ->
+            compose.onNodeWithText(context.getString(label)).performScrollTo().assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp).performClick()
+        }
+        compose.runOnIdle { assertEquals(PortfolioAction.entries, actions) }
+        checkModes(*labels)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun `operaciones en 320 dp abre el selector salvo en lite`() {
+        var opened = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                MiPatrimonioTheme {
+                    val state = WealthState(
+                        summary, hidden = false, refreshing = false, failed = false,
+                        localOnly = settings.localOnly, canEditPortfolio = settings.canEditPortfolio,
+                    )
+                    OperationsContent(state, emptyList(), {}, {}, {}, onNew = { opened = true })
+                }
+            }
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(R.string.port_new)).assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
+        checkModes(R.string.port_new)
+    }
+
     @Test fun `editar producto y valor manual salvo en lite o cuenta presentada como producto`() {
         var id by mutableStateOf(product.id)
         compose.setContent {
@@ -138,5 +209,51 @@ class PortfolioEditScreensTest {
             }
         }
         checkModes(R.string.goal_fund_set, R.string.goal_milestones_edit)
+    }
+}
+
+internal class NewOperationDialogTest : PortfolioSyncTest() {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun `volver a abrir compra desde operaciones descarta el importe anterior`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        lateinit var form: InvestmentMovementFormViewModel
+        compose.setContent {
+            MiPatrimonioTheme {
+                val nav = rememberNavController()
+                NavHost(nav, startDestination = Destino.Operaciones.ruta) {
+                    composable(Destino.Operaciones.ruta) {
+                        OperationsContent(
+                            WealthState(null, false, false, false, localOnly = true, canEditPortfolio = true),
+                            emptyList(), {}, {}, {}, onNew = { nav.navigate(Rutas.NUEVA_OPERACION) },
+                        )
+                    }
+                    composable(Rutas.NUEVA_OPERACION) {
+                        NewOperation(
+                            onDismiss = { nav.popBackStack() },
+                            ordinaryDialog = { dismiss ->
+                                form = viewModel<InvestmentMovementFormViewModel> {
+                                    InvestmentMovementFormViewModel(sync, LedgerRepository(db), requireAccount = false, today = { day })
+                                }
+                                InvestmentMovementDialog(requireAccount = false, onDismiss = dismiss, viewModel = form)
+                            },
+                            onAction = {},
+                        )
+                    }
+                }
+            }
+        }
+        fun openPurchase() {
+            compose.onNodeWithText(context.getString(R.string.port_new)).performClick()
+            compose.onNodeWithText(context.getString(R.string.port_ordinary)).performClick()
+            compose.onNode(isDialog()).assertExists()
+            compose.waitUntil(5_000) { !form.uiState.value.loading }
+        }
+        openPurchase()
+        compose.runOnIdle { form.setAmount("123") }
+        compose.waitUntil(5_000) { form.uiState.value.values.amount == "123" }
+        compose.onNode(hasText(context.getString(R.string.common_cancel)) and hasAnyAncestor(isDialog())).performClick()
+        openPurchase()
+        compose.runOnIdle { assertEquals("", form.uiState.value.values.amount) }
     }
 }

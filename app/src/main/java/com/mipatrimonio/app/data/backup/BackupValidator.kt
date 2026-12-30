@@ -4,9 +4,23 @@ import com.mipatrimonio.app.data.sync.GoalRules
 import com.mipatrimonio.app.data.sync.InvestmentMovementRules
 import com.mipatrimonio.app.data.sync.LocalInvestmentRules
 import com.mipatrimonio.app.data.sync.LOCAL_PROFILE
+import com.mipatrimonio.app.data.sync.moveRows
 import java.time.LocalDate
+import org.json.JSONObject
 
 object BackupValidator {
+    private val moveDate = Regex("""\d{4}-\d{2}-\d{2}""")
+
+    private fun validateMoves(json: String) {
+        for (row in JSONObject(json).moveRows()) {
+            require(listOf("id", "producto", "desde", "hasta").all { row.opt(it) is String })
+            require(moveDate.matches(row.getString("fecha")))
+            LocalDate.parse(row.getString("fecha"))
+            val units = row.opt("unidades")
+            require(units is Number && units.toString().toBigDecimal().signum() > 0)
+        }
+    }
+
     fun validate(data: BackupData, today: LocalDate = LocalDate.now()) {
         if (data.hasInvestments) validateInvestments(data, today)
         unique("account", data.accounts.map { it.id })
@@ -119,7 +133,10 @@ object BackupValidator {
         }
         for (row in data.investmentGoals) {
             if (data.investmentGoals.size > 1 || row.perfilId != LOCAL_PROFILE ||
-                runCatching { GoalRules.validate(row.datosJson) }.isFailure
+                runCatching {
+                    GoalRules.validate(row.datosJson)
+                    validateMoves(row.datosJson)
+                }.isFailure
             ) throw BackupException.InvalidData("La copia contiene unos objetivos no válidos")
         }
         val days = hashSetOf<Pair<String, LocalDate>>()

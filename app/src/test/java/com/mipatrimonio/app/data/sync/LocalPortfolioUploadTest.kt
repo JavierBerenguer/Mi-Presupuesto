@@ -66,6 +66,55 @@ internal class LocalPortfolioUploadTest : PortfolioSyncTest() {
         assertTrue(server.writes.isEmpty())
     }
 
+    @Test fun subeEnviosSinReemplazarLosAjustesDeLaWeb() = uploadMoves()
+    @Test fun subeEnviosConCifrado() { encrypted(); uploadMoves() }
+    @Test fun reintentaEnviosTrasPerderLaRespuesta() = uploadMoves(interrupt = true)
+    @Test fun reintentaEnviosCifradosTrasPerderLaRespuesta() { encrypted(); uploadMoves(interrupt = true) }
+
+    private fun uploadMoves(interrupt: Boolean = false) = runBlocking {
+        profile()
+        val editor = sync.portfolioEditor
+        val ledger = LedgerRepository(db) { 1000L }
+        for (id in listOf(account, "destino")) {
+            ledger.saveAccount(Account(id, id, AccountType.OTRA, "EUR", 50000, false, 1, institution = id))
+        }
+        val destination = SyncRepository.accountIdToRemoteId("destino")
+        val product = editor.saveProduct(product = LocalProduct("Fondo", "fondo", fuente = "yahoo", codigo = "F"))
+        sync.crearCompra(product, day, 10000, BigDecimal.TEN, cuentaId = account)
+        editor.goals.saveMilestones(listOf(12300L))
+        repeat(2) { editor.accountMoves.move(product, day, BigDecimal.ONE, account, destination) }
+        val ids = editor.accountMoves.moves(product, day).rows.map { it.id }.toSet()
+        assertEquals(2, ids.size)
+        seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200],"traspasosCartera":[
+            {"id":"web","producto":"$product","fecha":"$day","unidades":1,"desde":"$account","hasta":"$destination"}]}}""")
+        connect()
+        if (interrupt) {
+            transport = SyncTransport { request ->
+                val response = server.handle(request)
+                if (request.method == "PATCH" && "/ajustes_cartera?" in request.pathAndQuery) {
+                    throw SyncConnectionException("Respuesta perdida")
+                }
+                response
+            }
+        }
+        assertTrue(sync.uploadLocalPortfolio())
+        assertNull(dao.goalsFor(LOCAL_PROFILE))
+        if (interrupt) {
+            val pending = dao.outboxFor("ajustes_cartera")
+            assertEquals(ids.map { "p:$MOVES:$it" }.toSet(), pending.map { it.filaId }.toSet())
+            assertEquals(2, read("ajustes_cartera", "p").getJSONObject("datos").getJSONArray(MOVES).length())
+            assertEquals(ids + "web", editor.accountMoves.observe(product, day).first().rows.map { it.id }.toSet())
+            transport = SyncTransport { server.handle(it) }
+            sync.synchronize()
+        }
+        assertTrue(dao.outboxFor("ajustes_cartera").isEmpty())
+        val data = read("ajustes_cartera", "p").getJSONObject("datos")
+        assertEquals(200, data.getJSONArray("hitos").getInt(0))
+        val rows = data.getJSONArray(MOVES)
+        assertEquals(3, rows.length())
+        assertEquals(ids + "web", (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }.toSet())
+    }
+
     @Test fun conservaObjetivosExistentes() = runBlocking {
         profile()
         seed("ajustes_cartera", """{"perfil_id":"p","datos":{"hitos":[200]}}""")

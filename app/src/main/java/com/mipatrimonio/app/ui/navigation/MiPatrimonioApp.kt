@@ -26,6 +26,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.ui.common.LocalOnly
 import com.mipatrimonio.app.ui.common.PortfolioEditable
 import com.mipatrimonio.app.ui.portfolio.ProductFormScreen
+import com.mipatrimonio.app.ui.portfolio.NewOperation
+import com.mipatrimonio.app.ui.portfolio.OperationScreen
+import com.mipatrimonio.app.ui.portfolio.PortfolioAction
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -142,7 +146,7 @@ fun MiPatrimonioApp(
                 if (!hasOwnTopBar) {
                     if (route != null) {
                         SecondaryTopBar(
-                            title = stringResource(titleFor(route)),
+                            title = stringResource(titleFor(route, entry)),
                             onBack = { navController.popBackStack() },
                         )
                     } else {
@@ -207,7 +211,16 @@ private fun NavHostController.openInvestment(target: String) {
     navigate(route)
 }
 
-private fun titleFor(route: String): Int = when {
+private fun NavBackStackEntry.operationAction() =
+    PortfolioAction.entries.find { it.name == arguments?.getString("accion") }
+
+private fun titleFor(route: String, entry: NavBackStackEntry?): Int = when {
+    route == Rutas.NUEVA_OPERACION -> R.string.port_new
+    route == Rutas.OPERACION -> {
+        val action = entry?.operationAction()
+        if (action == PortfolioAction.TRANSFER && entry?.arguments?.getString("operacion") != null)
+            R.string.port_edit else action?.title ?: R.string.port_new
+    }
     route == Rutas.RENTA -> R.string.tax_title
     route == Rutas.CUENTAS -> R.string.nav_cuentas
     route == Rutas.CATEGORIAS_GESTION -> R.string.menu_edit_categories
@@ -307,7 +320,33 @@ private fun AppNavHost(
             OperationsScreen(
                 onConnect = { navController.navigate(Rutas.SINCRONIZACION) },
                 onOpenInvestment = navController::openInvestment,
+                onNew = { navController.navigate(Rutas.NUEVA_OPERACION) },
+                onEdit = { action, product, movement ->
+                    navController.navigate(Rutas.operacion(action.name, product, movement))
+                },
             )
+        }
+        composable(Rutas.NUEVA_OPERACION) {
+            if (PortfolioEditable.current) NewOperation(
+                onDismiss = { navController.popBackStack() },
+                onAction = { action ->
+                    navController.navigate(Rutas.operacion(action.name)) {
+                        popUpTo(Rutas.NUEVA_OPERACION) { inclusive = true }
+                    }
+                },
+            )
+        }
+        composable(Rutas.OPERACION, listOf(
+            navArgument("accion") { type = NavType.StringType },
+            navArgument("producto") { type = NavType.StringType; nullable = true },
+            navArgument("operacion") { type = NavType.StringType; nullable = true },
+        )) { entry ->
+            val action = entry.operationAction()
+            if (PortfolioEditable.current && action != null) {
+                OperationScreen(action, entry.arguments?.getString("producto"), entry.arguments?.getString("operacion")) {
+                    navController.popBackStack()
+                }
+            }
         }
         composable(Destino.Rendimiento.ruta) {
             PerformanceScreen(
@@ -451,6 +490,9 @@ private fun AppNavHost(
                 ProductDetailScreen(
                     id, onEditProduct = { editProduct(id) }, onDeleted = { navController.leaveLegacyPanel() },
                     openValuation = action == "valor", openMovement = action == "operacion",
+                    onOperation = { operation, movement ->
+                        navController.navigate(Rutas.operacion(operation.name, id, movement))
+                    },
                 )
             }
         }

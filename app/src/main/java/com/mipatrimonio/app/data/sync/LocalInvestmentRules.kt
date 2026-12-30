@@ -7,7 +7,6 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -119,8 +118,6 @@ internal object LocalInvestmentRules {
     fun valuation(date: LocalDate, valueMinor: Long, contributedMinor: Long?, today: LocalDate) {
         require(valueMinor >= 0) { "El valor no puede ser menor que 0." }
         require(contributedMinor == null || contributedMinor >= 0) { "Lo aportado no puede ser menor que 0." }
-        val formatted = date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-        require(date <= today) { "La fecha $formatted es futura." }
-        require(date.year in 1950..2100) { "La fecha $formatted parece un error." }
+        InvestmentMovementRules.validateDate(date, today)
     }
 }
