@@ -413,6 +413,6 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertFalse(extra().has("__rumbo_ausentes"))
         assertEquals("Otra edición", read("productos", "web").getString("nombre"))
-        assertTrue(server.writes.none { EXTRA_CHANGES in it.body.orEmpty() })
+        assertTrue(server.writes.none { PRODUCT_CHANGES in it.body.orEmpty() })
     }
 }

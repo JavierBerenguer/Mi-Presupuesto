@@ -245,21 +245,23 @@ class PortfolioEditor internal constructor(
         suspend fun storeProduct(row: SyncProductoEntity) {
             if (profile == LOCAL_PROFILE) return dao.upsertProducto(row)
             val old = dao.producto(row.id)
-            val extra = CloudCipher.parseJson(row.extra ?: "{}") as JSONObject
+            val fields = row.columns()
             // Un alta pendiente o una edición de la versión anterior siguen viajando completas.
             val changes = old?.let {
                 val pending = dao.outboxFor("productos").firstOrNull { it.filaId == row.id }
                 if (pending == null) JSONObject()
-                else (CloudCipher.parseJson(pending.json) as JSONObject).optJSONObject(EXTRA_CHANGES)
+                else (CloudCipher.parseJson(pending.json) as JSONObject).optJSONObject(PRODUCT_CHANGES)
             }
-            changes?.recordChanges(CloudCipher.parseJson(old?.extra ?: "{}") as JSONObject, extra)
+            if (old != null) changes?.recordChanges(old.columns(), fields)
             dao.upsertProducto(row)
-            queue("productos", row.id, JSONObject().put("nombre", row.nombre).put("tipo", row.tipo)
-                .put("corto", row.corto ?: JSONObject.NULL).put("fuente", row.fuente ?: JSONObject.NULL)
-                .put("codigo", row.codigo ?: JSONObject.NULL).put("moneda", row.moneda)
-                .put("identificador", row.identificador ?: JSONObject.NULL)
-                .put("extra", extra).put(EXTRA_CHANGES, changes))
+            queue("productos", row.id, fields.put(PRODUCT_CHANGES, changes))
         }
+
+        private fun SyncProductoEntity.columns() = JSONObject().put("nombre", nombre).put("tipo", tipo)
+            .put("corto", corto ?: JSONObject.NULL).put("fuente", fuente ?: JSONObject.NULL)
+            .put("codigo", codigo ?: JSONObject.NULL).put("moneda", moneda)
+            .put("identificador", identificador ?: JSONObject.NULL)
+            .put("extra", CloudCipher.parseJson(extra ?: "{}"))
 
         suspend fun storeValuation(row: SyncValoracionEntity) {
             dao.upsertValoracion(row)

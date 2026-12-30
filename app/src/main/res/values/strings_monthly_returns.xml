@@ -22,4 +22,5 @@
     <string name="pe_different">Con ese porcentaje saldrían %1$s. Se guardará tu total.</string>
     <string name="pe_replace">Se sustituirá el valor anotado el %1$s.</string>
     <string name="pe_save">Guardar rendimiento</string>
+    <string name="pe_different_hidden">El total no coincide con ese porcentaje. Se guardará tu total.</string>
 </resources>

@@ -25,12 +25,12 @@ internal class InvestmentOutboxMergeTest : PortfolioSyncTest() {
 
         editor.saveProduct(id, original.copy(gestora = "Otra"))
         val legacy = JSONObject(dao.outboxFor("productos").single().json)
-        assertNotNull(legacy.remove(EXTRA_CHANGES))
+        assertNotNull(legacy.remove(PRODUCT_CHANGES))
         dao.replaceOutbox("productos", id, legacy.toString(), 1L)
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertEquals("Otra", read("productos", id).getJSONObject("extra").getString("gestora"))
         assertEquals("POST", server.writes.last { it.pathAndQuery.startsWith("/rest/v1/productos") }.method)
-        assertTrue(server.writes.none { EXTRA_CHANGES in it.body.orEmpty() })
+        assertTrue(server.writes.none { PRODUCT_CHANGES in it.body.orEmpty() })
     }
 
     @Test fun cambiosPorMes() = monthlyChanges(rename = false)
@@ -55,23 +55,30 @@ internal class InvestmentOutboxMergeTest : PortfolioSyncTest() {
         assertEquals(1, server.writes.count { it.pathAndQuery.startsWith("/rest/v1/productos") && it.method == "POST" })
 
         fun web(april: Int) = seed("productos", """{
-            "id":"$id","perfil_id":"p","nombre":"Capital privado","tipo":"private_equity","fuente":"manual",
-            "moneda":"EUR","extra":{"gestora":"Nueva","rendimientos":{"2025-04":$april}}
+            "id":"$id","perfil_id":"p","nombre":"Nombre de la web","corto":"Capital","tipo":"private_equity","fuente":"manual",
+            "moneda":"EUR","extra":{"gestora":"Nueva","rendimientos":{"2025-04":$april},
+            "expoManual":{"paises":[["España",40],["Francia",60]]}}
         }""")
         web(2)
         if (rename) {
             editor.saveProduct(id, edited.copy(nombre = "Capital revisado"))
-            assertEquals(0, JSONObject(dao.outboxFor("productos").single().json).getJSONObject(EXTRA_CHANGES).length())
+            assertEquals("""{"nombre":"Capital revisado","corto":"Capital revisado"}""",
+                JSONObject(dao.outboxFor("productos").single().json).getJSONObject(PRODUCT_CHANGES).toString())
             assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
             assertEquals("Capital revisado", remote().getString("nombre"))
             assertEquals(2, rates().getInt("2025-04"))
             assertEquals("Nueva", remote().getJSONObject("extra").getString("gestora"))
-            assertTrue(server.writes.none { EXTRA_CHANGES in it.body.orEmpty() })
+            assertEquals(40, remote().getJSONObject("extra").getJSONObject("expoManual").getJSONArray("paises").getJSONArray(0).getInt(1))
+            assertTrue(server.writes.none { PRODUCT_CHANGES in it.body.orEmpty() })
             return@runBlocking
         }
         editor.saveReturn(id, "2025-05", "3", "103")
-        val delta = JSONObject(dao.outboxFor("productos").single().json).getJSONObject(EXTRA_CHANGES)
-        assertEquals(setOf("2025-05"), delta.getJSONObject("rendimientos").keys().asSequence().toSet())
+        val delta = JSONObject(dao.outboxFor("productos").single().json).getJSONObject(PRODUCT_CHANGES)
+        assertEquals(setOf("extra"), delta.keys().asSequence().toSet())
+        editor.saveReturn(id, "2025-06", "1", "104")
+        val months = JSONObject(dao.outboxFor("productos").single().json).getJSONObject(PRODUCT_CHANGES)
+            .getJSONObject("extra").getJSONObject("rendimientos")
+        assertEquals(setOf("2025-05", "2025-06"), months.keys().asSequence().toSet())
         var attempts = 0
         transport = SyncTransport { request ->
             if (request.method == "PATCH" && request.pathAndQuery.startsWith("/rest/v1/productos") &&
@@ -82,12 +89,28 @@ internal class InvestmentOutboxMergeTest : PortfolioSyncTest() {
         assertEquals(2, attempts)
         assertEquals(4, rates().getInt("2025-04"))
         assertEquals(3, rates().getInt("2025-05"))
+        assertEquals(1, rates().getInt("2025-06"))
+        assertEquals("Nombre de la web", remote().getString("nombre"))
+        assertEquals("Nombre de la web", dao.producto(id)?.nombre)
 
         editor.deleteReturn(id, "2025-05")
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         assertEquals(4, rates().getInt("2025-04"))
         assertFalse(rates().has("2025-05"))
-        assertTrue(server.writes.none { EXTRA_CHANGES in it.body.orEmpty() })
+        assertTrue(server.writes.none { PRODUCT_CHANGES in it.body.orEmpty() })
+    }
+
+    @Test fun renombrarNoReescribeElRepartoDeLaWeb() = runBlocking {
+        profile()
+        seed("productos", """{"id":"web","perfil_id":"p","nombre":"Fondo","tipo":"fondo","fuente":"manual","moneda":"EUR","extra":{"clase":"Fondo","expoManual":{"paises":[["España",100]]}}}""")
+        connect()
+        val local = requireNotNull(dao.producto("web")).toLocalProduct()
+        sync.portfolioEditor.saveProduct("web", local.copy(nombre = "Otro", corto = "Otro"))
+        val changes = JSONObject(dao.outboxFor("productos").single().json).getJSONObject(PRODUCT_CHANGES)
+        assertEquals(setOf("nombre", "corto"), changes.keys().asSequence().toSet())
+        sync.portfolioEditor.saveProduct("web", local.copy(paises = emptyList()))
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertFalse(read("productos", "web").getJSONObject("extra").has("expoManual"))
     }
 
     @Test fun corregirLaCompraEstimada() = purchase()

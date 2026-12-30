@@ -7,15 +7,18 @@ import com.mipatrimonio.app.data.db.SyncOutboxEntity
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal const val EXTRA_CHANGES = "extra_cambios"
+/** Lo que se ha editado aquí de un producto. Solo está en la cola: nunca sale del móvil. */
+internal const val PRODUCT_CHANGES = "cambios"
 
-internal fun JSONObject.recordChanges(old: JSONObject, new: JSONObject, byMonth: Boolean = false) {
+private val nestedChanges = setOf("extra", "rendimientos")
+
+internal fun JSONObject.recordChanges(old: JSONObject, new: JSONObject) {
     val keys = old.keys().asSequence().toSet() + new.keys().asSequence()
     for (key in keys) {
-        if (!byMonth && key == "rendimientos") {
-            val months = optJSONObject(key) ?: JSONObject()
-            months.recordChanges(old.optJSONObject(key) ?: JSONObject(), new.optJSONObject(key) ?: JSONObject(), true)
-            if (months.length() > 0) put(key, months)
+        if (key in nestedChanges) {
+            val nested = optJSONObject(key) ?: JSONObject()
+            nested.recordChanges(old.optJSONObject(key) ?: JSONObject(), new.optJSONObject(key) ?: JSONObject())
+            if (nested.length() > 0) put(key, nested)
         } else if (old.opt(key)?.let { CloudCipher.json(it) } != new.opt(key)?.let { CloudCipher.json(it) }) {
             put(key, new.opt(key) ?: JSONObject.NULL)
         }
@@ -26,11 +29,7 @@ private fun JSONObject.applyChanges(changes: JSONObject) {
     changes.keys().forEach { key ->
         when {
             changes.isNull(key) -> remove(key)
-            key == "rendimientos" -> {
-                val months = optJSONObject(key) ?: JSONObject()
-                months.applyChanges(changes.getJSONObject(key))
-                put(key, months)
-            }
+            key in nestedChanges -> put(key, (optJSONObject(key) ?: JSONObject()).apply { applyChanges(changes.getJSONObject(key)) })
             else -> put(key, changes.get(key))
         }
     }
@@ -91,23 +90,22 @@ internal class InvestmentOutbox(
 
     private suspend fun sendProduct(row: SyncOutboxEntity, client: SyncAuthClient, fields: JSONObject): OutboxResult? {
         // Los envíos anteriores al registro de cambios conservan el envío normal de la fila completa.
-        val changes = fields.remove(EXTRA_CHANGES) as? JSONObject ?: return null
+        val changes = fields.remove(PRODUCT_CHANGES) as? JSONObject ?: return null
         val profile = fields.getString("perfil_id")
-        val full = fields.getJSONObject("extra")
+        val columns = fields.keys().asSequence().toSet() - setOf("id", "perfil_id", "extra")
         return sendWithVersion(row, client, rowFilter(row, profile), merge = { remote ->
-            val extra = if (remote == null) full else {
-                (remote.optJSONObject("extra") ?: JSONObject()).apply { applyChanges(changes) }
+            if (remote == null) fields else fields.apply {
+                for (column in columns) if (!changes.has(column)) put(column, remote.opt(column) ?: JSONObject.NULL)
+                val extra = remote.optJSONObject("extra") ?: JSONObject()
+                changes.optJSONObject("extra")?.let(extra::applyChanges)
+                put("extra", extra)
             }
-            fields.put("extra", extra)
         }) { saved ->
             db.withTransaction {
                 dao.deleteOutbox(row.id)
                 dao.markEdited(profile)
                 if (saved != null && dao.pendingCount(row.tabla, row.filaId) == 0) {
-                    dao.producto(row.filaId)?.let { product ->
-                        dao.upsertProducto(product.copy(extra = CloudCipher.json(saved.getJSONObject("extra")),
-                            updatedAt = saved.getString("updated_at")))
-                    }
+                    dao.receiveProduct(saved.toProduct())
                 }
             }
         }

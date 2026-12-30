@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mipatrimonio.app.R
@@ -170,9 +172,10 @@ private fun ReturnForm(
             label = { Text(stringResource(R.string.pe_percent)) }, singleLine = true, enabled = enabled,
         )
         Text(stringResource(R.string.pe_total))
-        if (hideAmounts) Text(stringResource(R.string.common_hidden_amount)) else OutlinedTextField(
+        OutlinedTextField(
             draft.total, { update(draft.copy(total = it)) }, Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = if (hideAmounts) PasswordVisualTransformation() else VisualTransformation.None,
             label = { Text(stringResource(R.string.pe_optional)) }, singleLine = true, enabled = enabled,
         )
         Text(
@@ -186,7 +189,7 @@ private fun ReturnForm(
         if (!hideAmounts && preview.total != null && preview.unit != null) {
             Text(stringResource(R.string.pe_preview, MoneyMath.format(preview.total, "EUR"), MoneyMath.format(preview.unit, "EUR")))
             preview.estimate?.let { amount -> Text(stringResource(R.string.pe_different, MoneyMath.format(amount, "EUR"))) }
-        }
+        } else if (preview.estimate != null) Text(stringResource(R.string.pe_different_hidden))
         preview.replaced.forEach {
             Text(stringResource(R.string.pe_replace, formatDate(LocalDate.parse(it.fecha))), color = MaterialTheme.colorScheme.primary)
         }

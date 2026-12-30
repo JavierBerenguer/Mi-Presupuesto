@@ -3,6 +3,7 @@ package com.mipatrimonio.app.ui.portfolio
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -56,13 +57,28 @@ class MonthlyReturnsScreenTest {
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
     }
 
+    private fun assertTotalIsMasked() {
+        val shown = compose.onNode(hasSetTextAction() and hasText("Total opcional (€)"))
+            .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertTrue(shown.isNotEmpty() && shown.all { it == '•' })
+    }
+
     @Test fun ocultaElTotalPeroLoConservaAlGuardar() {
         open(hidden = true)
         compose.onNode(hasSetTextAction() and hasText("Porcentaje (%)")).performTextInput("2")
-        compose.onNodeWithText("1234.56", substring = true).assertDoesNotExist()
+        assertTotalIsMasked()
         compose.onNodeWithText("1 234.56", substring = true).assertDoesNotExist()
         button("Guardar rendimiento").performClick()
         compose.runOnIdle { assertEquals(ReturnDraft(month, "2", "1234.56"), saved) }
+    }
+
+    @Test fun conLosImportesOcultosSePuedeEscribirElPrimerTotal() {
+        open(hidden = true, withTotal = false)
+        compose.onNode(hasSetTextAction() and hasText("Porcentaje (%)")).performTextInput("2")
+        compose.onNode(hasSetTextAction() and hasText("Total opcional (€)")).performTextInput("987.65")
+        assertTotalIsMasked()
+        button("Guardar rendimiento").performClick()
+        compose.runOnIdle { assertEquals(ReturnDraft(month, "2", "987.65"), saved) }
     }
 
     @Test fun avisaAlEscribirSiFaltaElTotal() {

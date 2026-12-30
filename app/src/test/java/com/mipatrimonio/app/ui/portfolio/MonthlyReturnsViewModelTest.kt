@@ -51,7 +51,9 @@ internal class MonthlyReturnsViewModelTest : PortfolioSyncTest() {
         }
         val saved = model.form.first { !it.busy }
         assertEquals(december, saved.done)
-        val history = requireNotNull(model.history.first { it?.totals?.get(december) == 10100L })
+        val history = requireNotNull(model.history.first {
+            it?.totals?.get(december) == 10100L && december in it.rates
+        })
         assertEquals(setOf(december), history.rates.keys)
         assertEquals(december.minusMonths(1), ReturnState(history, saved).draft?.month)
     }

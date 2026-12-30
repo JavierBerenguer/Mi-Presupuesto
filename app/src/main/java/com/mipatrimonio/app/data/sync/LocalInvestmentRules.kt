@@ -69,18 +69,22 @@ internal object LocalInvestmentRules {
         extra.put("ter", input.comision.takeIf { it.isNotBlank() }?.let { text ->
             requireNotNull(MoneyMath.parse(text)) { "La comisión anual no es un porcentaje válido." }.movePointLeft(2)
         })
-        extra.put("largoPlazo", input.largoPlazo)
+        // Lo que no se toca se deja como llegó: reescribirlo con otro formato contaría como un cambio.
+        val before = old?.toLocalProduct()
+        if (before?.largoPlazo != input.largoPlazo) extra.put("largoPlazo", input.largoPlazo)
         extra.put("liquidez", input.liquidez)
         extra.put("riesgo", input.riesgo)
         if (privateEquity) extra.remove("tipoDetalle")
         if (old != null && (old.fuente != source || old.codigo != code)) extra.remove("exposicion")
         // La marca de la web para los productos sin divisa anotada.
         if (old != null && old.moneda != currency) extra.remove("__rumbo_ausentes")
-        val countries = input.paises.filled()
-        val sectors = input.sectores.filled()
-        extra.put("expoManual", if (countries.isEmpty() && sectors.isEmpty()) null else {
-            JSONObject().put("paises", exposure(countries, "países")).put("sectores", exposure(sectors, "sectores"))
-        })
+        if (before?.paises != input.paises || before.sectores != input.sectores) {
+            val countries = input.paises.filled()
+            val sectors = input.sectores.filled()
+            extra.put("expoManual", if (countries.isEmpty() && sectors.isEmpty()) null else {
+                JSONObject().put("paises", exposure(countries, "países")).put("sectores", exposure(sectors, "sectores"))
+            })
+        }
         return SyncProductoEntity(
             old?.id ?: UUID.randomUUID().toString(), LOCAL_PROFILE, name, input.corto.productText().ifEmpty { name.productText(24).trim() },
             input.tipo, currency, input.identificador?.productText()?.ifEmpty { null }, null, now, source,
