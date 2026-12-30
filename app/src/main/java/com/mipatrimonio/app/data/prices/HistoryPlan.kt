@@ -22,7 +22,11 @@ internal class HistoryPlan {
     val required = mutableSetOf<SeriesKey>()
 }
 
-internal suspend fun AppDatabase.historyPlan(profile: String, products: List<MarketProduct>, today: LocalDate): HistoryPlan {
+data class ProductHistory(val id: String, val since: LocalDate)
+
+internal suspend fun AppDatabase.historyPlan(
+    profile: String, products: List<MarketProduct>, today: LocalDate, extra: ProductHistory? = null,
+): HistoryPlan {
     val plan = HistoryPlan()
     val dao = syncDao()
     val marks = dao.historico().associate { it.clave to LocalDate.parse(it.desde) }
@@ -52,7 +56,9 @@ internal suspend fun AppDatabase.historyPlan(profile: String, products: List<Mar
             .map(::normalizedCurrency).filter { it != "EUR" }
         plan.currencies += currencies
         val keys = product.series()
-        request("p:${product.id}", minOf(year, starts[product.id] ?: year),
+        var start = minOf(year, starts[product.id] ?: year)
+        if (product.id == extra?.id) start = minOf(start, extra.since)
+        request("p:${product.id}", start,
             setOfNotNull(keys.principal, keys.backup) + currencies.map(::fxKey))
         for (alternative in keys.alternatives) {
             plan.days[keys.principal]?.let { plan.days[alternative] = it }

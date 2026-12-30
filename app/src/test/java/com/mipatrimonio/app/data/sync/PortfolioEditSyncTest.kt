@@ -183,6 +183,38 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
     @Test fun hitosWebYEscrituraConcurrenteDeAjustes() = editGoals()
     @Test fun hitosWebYEscrituraConcurrenteDeAjustesCifrados() { encrypted(); editGoals() }
 
+    @Test fun dosReglasSinRedConservanLosCambiosWeb() = offlinePurchases()
+    @Test fun dosReglasSinRedConservanLosCambiosWebCifrados() { encrypted(); offlinePurchases() }
+
+    private fun offlinePurchases() = runBlocking {
+        profile()
+        seed("productos", """{"id":"web","perfil_id":"p","nombre":"Web","tipo":"fondo","fuente":"manual","moneda":"EUR"}""")
+        fun web(amount: Int) = seed("ajustes_cartera", """{"perfil_id":"p","datos":{"periodicas":[
+            {"tipo":"alquiler","producto":"piso","dia":2,"importe":$amount},
+            {"producto":"otro","dia":1,"importe":$amount,"ultima":"2025-02-01"}]}}""")
+        web(10)
+        connect()
+        transport = SyncTransport { throw SyncConnectionException("Sin red") }
+        val editor = sync.portfolioEditor
+        editor.createPeriodic(PeriodicRequest("web", "10", "1", day.minusDays(1), day))
+        editor.createPeriodic(PeriodicRequest("web", "20", "2", day, day))
+        val pending = dao.outboxFor("ajustes_cartera")
+        assertEquals(setOf("p:periodicas:web:1", "p:periodicas:web:2"), pending.map { it.filaId }.toSet())
+        pending.forEach {
+            assertEquals(1, JSONObject(it.json).getJSONObject("datos").getJSONArray("periodicas").length())
+        }
+        web(30)
+        transport = SyncTransport { server.handle(it) }
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch(limit = 10))
+        val rules = read("ajustes_cartera", "p").getJSONObject("datos").getJSONArray("periodicas")
+        assertEquals(4, rules.length())
+        val amounts = (0 until rules.length()).associate {
+            val rule = rules.getJSONObject(it)
+            (rule.getString("producto") to rule.getInt("dia")) to rule.getInt("importe")
+        }
+        assertEquals(mapOf(("piso" to 2) to 30, ("otro" to 1) to 30, ("web" to 1) to 10, ("web" to 2) to 20), amounts)
+    }
+
     private fun editGoals() = runBlocking {
         profile()
         connect()
@@ -222,6 +254,17 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
         assertEquals(9, data().getJSONArray("periodicas").getJSONObject(0).getInt("dia"))
         assertEquals("web", data().getString("otra"))
         assertEquals("[250,500.75]", data().getJSONArray("hitos").toString())
+        val target = WealthTarget(true, 1_234_567L, "Entrada del piso")
+        goals.saveTarget(target)
+        val patch = JSONObject(dao.outboxFor("ajustes_cartera").single().json).getJSONObject("datos")
+        assertEquals("objetivo", patch.keys().asSequence().single())
+        attempts = 0
+        web(3)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        assertEquals(2, attempts)
+        assertEquals(9, data().getJSONArray("periodicas").getJSONObject(0).getInt("dia"))
+        assertEquals(target, GoalRules.readTarget(data()))
+        assertTrue(data().getJSONObject("objetivo").getBoolean("elegido"))
     }
 
     @Test fun editarHitosConservaPaisesYSectores() = runBlocking {

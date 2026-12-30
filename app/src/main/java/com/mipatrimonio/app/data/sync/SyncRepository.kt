@@ -2,6 +2,7 @@ package com.mipatrimonio.app.data.sync
 
 import androidx.room.withTransaction
 import com.mipatrimonio.app.data.prices.PriceRefreshRepository
+import com.mipatrimonio.app.data.prices.ProductHistory
 import com.mipatrimonio.app.data.db.*
 import com.mipatrimonio.app.data.repository.LedgerRepository
 import com.mipatrimonio.app.data.repository.SettingsRepository
@@ -164,8 +165,8 @@ class SyncRepository(
     }.flowOn(Dispatchers.Default)
     val portfolioSummary: Flow<PortfolioSummaryResult?> = currentPortfolio.shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
-    suspend fun refreshPortfolio(prices: PriceRefreshRepository) =
-        refreshPortfolioData(settings.settings.first().localOnly, ::synchronize, prices::refresh)
+    suspend fun refreshPortfolio(prices: PriceRefreshRepository, extra: ProductHistory? = null) =
+        refreshPortfolioData(settings.settings.first().localOnly, ::synchronize) { prices.refresh(extra) }
 
     val outbox: Flow<List<SyncOutboxEntity>> = dao.observeOutbox()
     /** Avance del envío de apuntes, transferencias, categorías y presupuestos (primera subida incluida). */

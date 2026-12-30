@@ -37,6 +37,9 @@ object InvestmentMovementRules {
     fun canTransfer(product: SyncProductoEntity) = product.deletedAt == null &&
         !product.cash && !isPrivateEquity(product)
 
+    fun canBuyPeriodically(product: SyncProductoEntity) = product.deletedAt == null &&
+        !product.cash && (product.market || !isPrivateEquity(product))
+
     fun canAdjust(product: SyncProductoEntity) = product.deletedAt == null &&
         !product.cash && product.market
 

@@ -1,0 +1,18 @@
+<resources>
+    <string name="periodic_invalid_product">Elige un producto de los tuyos (un fondo, un ETF, un plan…).</string>
+    <string name="periodic_missing_amount">Falta cuánto aportas cada vez.</string>
+    <string name="periodic_invalid_amount">Cuánto aportas cada vez no es un número: «%1$s».</string>
+    <string name="periodic_positive_amount">Cuánto aportas cada vez tiene que ser mayor que 0.</string>
+    <string name="periodic_amount_range">El importe está fuera del rango admitido.</string>
+    <string name="periodic_missing_day">Falta el día del mes.</string>
+    <string name="periodic_invalid_day">El día del mes no es un número: «%1$s».</string>
+    <string name="periodic_day_range">El día del mes tiene que ser un número entero del 1 al 31.</string>
+    <string name="periodic_limited_history">CoinGecko solo ofrece precios de los últimos 365 días.</string>
+    <string name="periodic_future">Solo se pueden añadir aportaciones que ya han pasado.</string>
+    <string name="periodic_reversed">La fecha de inicio es posterior a la de fin.</string>
+    <string name="periodic_empty">En esas fechas no cae ninguna aportación.</string>
+    <string name="periodic_limit">Son %1$d aportaciones: como mucho 600 de una vez.</string>
+    <string name="periodic_no_series">No encuentro los precios de «%1$s». Pulsa «Actualizar precios» y vuelve a probar.</string>
+    <string name="periodic_none_new">No hay ninguna aportación nueva que añadir: ya las tienes anotadas.</string>
+    <string name="periodic_missing_units">Falta cuántas unidades compraste.</string>
+</resources>

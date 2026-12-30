@@ -27,16 +27,19 @@ internal data class PortfolioMarket(
     val valuedOn: Map<String, LocalDate> = emptyMap(),
 )
 
-internal fun PortfolioMarket.priceAt(productId: String, date: LocalDate): BigDecimal? {
+internal fun PortfolioMarket.priceAt(productId: String, date: LocalDate): BigDecimal? =
+    quoteAt(productId, date)?.second
+
+internal fun PortfolioMarket.quoteAt(productId: String, date: LocalDate): Pair<LocalDate, BigDecimal>? {
     val start = date.minusDays(7).toString()
     val end = date.toString()
     val latest = prices.firstOrNull { it.productoId == productId && it.fecha in start..end }
     val close = closes.asSequence().filter { it.productoId == productId && it.fecha in start..end }
         .maxByOrNull { it.fecha }
-    val value = if (latest != null && (close == null || latest.fecha >= close.fecha)) {
-        latest.precioEur
-    } else close?.precioEur
-    return value?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
+    val (day, value) = if (latest != null && (close == null || latest.fecha >= close.fecha)) {
+        latest.fecha to latest.precioEur
+    } else if (close != null) close.fecha to close.precioEur else return null
+    return value.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }?.let { LocalDate.parse(day) to it }
 }
 
 internal val SyncProductoEntity.label get() = corto.orEmpty().ifBlank { nombre }

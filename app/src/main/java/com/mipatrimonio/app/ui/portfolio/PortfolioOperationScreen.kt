@@ -69,7 +69,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal enum class PortfolioAction(val title: Int) {
-    TRANSFER(R.string.port_transfer), ADJUST(R.string.port_adjust), MOVE(R.string.port_move)
+    TRANSFER(R.string.port_transfer), ADJUST(R.string.port_adjust), MOVE(R.string.port_move),
+    PERIODIC(R.string.periodic_title)
 }
 
 /** Lo que llega de la web puede traer ceros a la derecha («2.0»). */
@@ -102,6 +103,9 @@ internal fun PortfolioActions(
         if (product != null && Rules.canMove(product, rows)) {
             ActionButton(R.string.port_move) { select(PortfolioAction.MOVE) }
         }
+        if (product == null || Rules.canBuyPeriodically(product)) {
+            ActionButton(R.string.periodic_title) { select(PortfolioAction.PERIODIC) }
+        }
     }
 }
 
@@ -123,7 +127,7 @@ internal fun NewOperation(
 }
 
 @Composable
-private fun FormColumn(content: @Composable ColumnScope.() -> Unit) {
+internal fun FormColumn(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content,

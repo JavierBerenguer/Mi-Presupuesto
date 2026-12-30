@@ -29,6 +29,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val COINGECKO_DAYS = 365L
+
 data class PriceRefreshResult(val failedProducts: Int = 0, val catalogUnavailable: Boolean = false)
 
 class PriceRefreshRepository(
@@ -61,16 +63,25 @@ class PriceRefreshRepository(
         }
     }
 
-    suspend fun refresh(): PriceRefreshResult = withContext(work) {
+    /** Con [extra], solo si a ese producto le faltan cierres desde su fecha. */
+    suspend fun refresh(extra: ProductHistory? = null): PriceRefreshResult = withContext(work) {
         turn.withLock {
             val local = providers.localOnly()
+            if (extra != null) {
+                val coinGecko = db.syncDao().producto(extra.id)?.fuente.equals(PriceSource.COINGECKO.id, ignoreCase = true)
+                val limit = now().atZone(ZoneOffset.UTC).toLocalDate().minusDays(COINGECKO_DAYS)
+                val since = if (coinGecko) maxOf(extra.since, limit) else extra.since
+                val mark = db.syncDao().historico().find { it.clave == "p:${extra.id}" }
+                if (mark != null && mark.desde <= since.toString()) return@withLock PriceRefreshResult()
+            }
             val client = if (local) null else authProvider() ?: return@withLock PriceRefreshResult()
-            download(client, if (local) LOCAL_PROFILE else cloudProfile(), providers.load(), automatic = false)
+            download(client, if (local) LOCAL_PROFILE else cloudProfile(), providers.load(), automatic = false, extra)
         }
     }
 
     private suspend fun download(
         client: SyncAuthClient?, profile: String?, settings: ProviderSettings, automatic: Boolean,
+        extra: ProductHistory? = null,
     ): PriceRefreshResult {
         val dao = db.syncDao()
         val clearGeneration = db.priceClearGeneration()
@@ -86,7 +97,17 @@ class PriceRefreshRepository(
                 val ids = dao.productosForBackup(it).filter { row -> row.deletedAt == null }.map { row -> row.id }.toSet()
                 products.filter { product -> product.id in ids }
             }
-            db.historyPlan(it, active, today)
+            db.historyPlan(it, active, today, extra)
+        }
+        if (extra != null && profile != null && history != null) {
+            val requested = history.pending(settings).filterKeys { it.clave == "p:${extra.id}" }.attempts()
+            val previous = dao.intento(profile)
+            if (previous?.lineSequence()?.firstOrNull() == today.toString()) {
+                val answered = readAttempts(previous)
+                if (requested.isNotEmpty() && requested.all { (key, since) -> answered[key]?.let { it <= since } == true }) {
+                    return PriceRefreshResult()
+                }
+            }
         }
         val currencies = (products.flatMap { product ->
             listOf(product.currency, product.backupCurrency.takeIf { product.backup != null } ?: "EUR")
@@ -146,7 +167,7 @@ class PriceRefreshRepository(
                             (previous[mark.clave]?.let { it > mark.desde } ?: true)
                     }.keys
                     dao.upsertHistorico(completed.toList())
-                    if (automatic || client != null) {
+                    if (automatic || client != null || extra != null) {
                         val missing = history.pending(settings) - completed
                         val answered = missing.filter { (mark, keys) ->
                             mark.clave.removePrefix("p:") !in changed && keys.none { responses[it] == null }
@@ -225,7 +246,7 @@ class PriceRefreshRepository(
                     try {
                         val span = days[key] ?: DOWNLOAD_DAYS
                         market.series(key.source, key.code, refreshTime,
-                            if (key.source == PriceSource.COINGECKO) minOf(365L, span) else span, settings[provider].secret)
+                            if (key.source == PriceSource.COINGECKO) minOf(COINGECKO_DAYS, span) else span, settings[provider].secret)
                             .also { providers.report(provider, null) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled

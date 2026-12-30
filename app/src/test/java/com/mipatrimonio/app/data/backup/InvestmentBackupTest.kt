@@ -140,7 +140,9 @@ class InvestmentBackupTest {
 
     @Test fun goalsRoundTripUseVersionThreeAndOlderCopiesRestoreTheDefaults() = runTest {
         val dao = db.syncDao()
-        val goals = SyncAjustesEntity(LOCAL_PROFILE, """{"hitos":[5000.00],"colchon":{"modo":"importe","importe":900.00},"otro":1}""", time)
+        val goals = SyncAjustesEntity(LOCAL_PROFILE, """{"hitos":[5000.00],"colchon":{"modo":"importe","importe":900.00},
+            "objetivo":{"activo":true,"importe":12000,"etiqueta":"Viaje","elegido":true},
+            "periodicas":[{"producto":"fondo","dia":31,"importe":12.34,"ultima":"2024-02-29"}],"otro":1}""", time)
         dao.upsertAjustes(goals)
         val exported = repository.export()
         val bytes = json.encode(exported)
@@ -151,7 +153,11 @@ class InvestmentBackupTest {
         assertNull(dao.observeAjustes(LOCAL_PROFILE).first())
         repository.restore(json.decode(bytes))
         assertEquals(goals, dao.observeAjustes(LOCAL_PROFILE).first())
-        for (broken in listOf("""{"hitos":[]}""", """{"objetivoReparto":{"pesos":{"Otros":50},"vigilar":3,"rebalancear":5}}""", "no")) {
+        for (broken in listOf(
+            """{"hitos":[]}""", """{"objetivoReparto":{"pesos":{"Otros":50},"vigilar":3,"rebalancear":5}}""", "no",
+            """{"objetivo":{"activo":true,"importe":-1,"elegido":true}}""",
+            """{"periodicas":[{"producto":"fondo","dia":31,"importe":12.34,"ultima":"2025-02-29"}]}""",
+        )) {
             val bad = data.copy(investmentGoals = listOf(goals.copy(datosJson = broken)))
             assertTrue(runCatching { repository.restore(bad) }.exceptionOrNull() is BackupException.InvalidData)
         }

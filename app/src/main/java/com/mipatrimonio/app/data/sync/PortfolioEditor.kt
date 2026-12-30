@@ -1,6 +1,7 @@
 package com.mipatrimonio.app.data.sync
 
 import androidx.room.withTransaction
+import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
@@ -13,6 +14,7 @@ import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -24,7 +26,7 @@ import org.json.JSONObject
 const val LOCAL_PROFILE = "local"
 
 // La web usa «importacion» y esta marca para reconstruir una operación que no tenía campo «origen».
-private const val ABSENT_ORIGIN = """{"__rumbo_ausentes":["origen"]}"""
+internal const val ABSENT_ORIGIN = """{"__rumbo_ausentes":["origen"]}"""
 
 /** MyInvestor necesita la importación completa para mantener juntos los lotes. */
 internal fun SyncMovimientoEntity.canDeleteFromPortfolio() =
@@ -120,7 +122,7 @@ class PortfolioEditor internal constructor(
 
     // La subida ya tiene el bloqueo de modo y hace la sincronización al terminar.
     internal suspend fun deleteAllRows() = edit(Edit(profile())) {
-        queueUploadedMoves(dao, now())
+        queueUploadedSettings(dao, now())
         clearLocalRows()
     }
 
@@ -290,6 +292,62 @@ class PortfolioEditor internal constructor(
             updatedAt = "", creadoAt = null,
         )
         return plain() == other.plain()
+    }
+
+    internal suspend fun reviewPeriodic(
+        request: PeriodicRequest, refresh: suspend (LocalDate) -> Unit = {},
+    ): PeriodicPlan {
+        if (profile() != LOCAL_PROFILE) receiveBeforeEdit()
+        request.amountMinor()
+        val since = request.periodicDates(today()).first().minusDays(15)
+        read { profile ->
+            val market = periodicMarket(profile, request.productId)
+            if (market.products.single().market && market.closes.none { it.fecha <= since.toString() } &&
+                market.prices.none { it.fecha <= since.toString() }) null
+            else planFor(profile, request, market)
+        }?.let { return it }
+        // La descarga necesita su propia transacción y puede dejar cierres útiles aunque falle el envío.
+        try {
+            refresh(since)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Si sigue sin haber precios, el plan devuelve el aviso del producto.
+        }
+        return read { planFor(it, request, periodicMarket(it, request.productId)) }
+    }
+
+    private suspend fun periodicMarket(profile: String, id: String): PortfolioMarket {
+        val product = dao.producto(id)?.takeIf { it.perfilId == profile && InvestmentMovementRules.canBuyPeriodically(it) }
+            ?: throw PeriodicError(R.string.periodic_invalid_product)
+        if (!product.market) return PortfolioMarket(listOf(product), emptyList(), emptyList())
+        return PortfolioMarket(listOf(product), dao.allPrecios().filter { it.productoId == id },
+            dao.observeCierres().first().filter { it.productoId == id })
+    }
+
+    private suspend fun planFor(profile: String, request: PeriodicRequest, market: PortfolioMarket) =
+        periodicPlan(request, market.products.single(), dao.movimientosOf(profile), market, today())
+
+    internal suspend fun createPeriodic(request: PeriodicRequest): PeriodicPlan {
+        if (profile() != LOCAL_PROFILE) receiveBeforeEdit()
+        // Sin compras nuevas no se marca la cartera como editada.
+        val previous = read { planFor(it, request, periodicMarket(it, request.productId)) }
+        if (previous.newCount == 0) return previous
+        return edit {
+            val plan = planFor(profile, request, periodicMarket(profile, request.productId))
+            if (plan.newCount == 0) return@edit plan
+            val account = request.accountId?.let { id ->
+                val available = db.accountDao().getAllForBackup().any {
+                    it.id == id && it.deletedAt == null && !it.archived && it.currency == "EUR"
+                }
+                if (!available) throw PeriodicError(R.string.periodic_missing_account)
+                SyncRepository.accountIdToRemoteId(id)
+            }
+            val at = now()
+            for (row in plan.newMovements(profile, at)) addMovement(row.copy(cuentaId = account))
+            savePurchase(dao, at, plan.purchaseRule())
+            plan
+        }
     }
 
     private suspend fun saveOperation(

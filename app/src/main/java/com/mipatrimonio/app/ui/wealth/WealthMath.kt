@@ -2,9 +2,11 @@ package com.mipatrimonio.app.ui.wealth
 
 import com.mipatrimonio.app.data.sync.EmergencyFund
 import com.mipatrimonio.app.data.sync.EmergencyFundMode
+import com.mipatrimonio.app.data.sync.PortfolioMilestone
 import com.mipatrimonio.app.data.sync.PortfolioMonth
 import com.mipatrimonio.app.data.sync.PortfolioMonthComponent
 import com.mipatrimonio.app.data.sync.PortfolioProjection
+import com.mipatrimonio.app.data.sync.WealthTarget
 import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.ui.home.monthsCovered
@@ -13,6 +15,24 @@ import java.math.MathContext
 import java.math.RoundingMode
 
 internal const val WEALTH_CURRENCY = Currencies.EUR
+
+internal data class TargetProgress(
+    val label: String?,
+    val amountMinor: Long,
+    val fraction: BigDecimal,
+    val remainingMinor: Long,
+)
+
+internal fun targetProgress(
+    target: WealthTarget?, netWorth: Long, milestones: List<PortfolioMilestone>,
+): TargetProgress? {
+    val current = netWorth.coerceAtLeast(0L)
+    val own = target?.takeIf { it.active && (it.amountMinor ?: 0L) > current }
+    val amount = own?.amountMinor ?: milestones.firstOrNull { it.amountMinor > current }?.amountMinor
+        ?: return null
+    val fraction = current.toBigDecimal().divide(amount.toBigDecimal(), 8, RoundingMode.HALF_EVEN)
+    return TargetProgress(own?.label, amount, fraction, amount - netWorth)
+}
 
 internal val PortfolioMonth.changeMinor: Long get() = Math.addExact(savingsMinor, marketMinor)
 internal val PortfolioMonthComponent.changeMinor: Long get() = Math.subtractExact(endMinor, startMinor)

@@ -117,20 +117,34 @@ internal class PortfolioUpload(
 }
 
 /** La subida ya tiene el bloqueo de modo y la transacción que vacía la cartera local. */
-internal suspend fun PortfolioEditor.Edit.queueUploadedMoves(dao: SyncDao, now: String) {
+internal suspend fun PortfolioEditor.Edit.queueUploadedSettings(dao: SyncDao, now: String) {
     val local = dao.dataFor(LOCAL_PROFILE)
     val rows = local.moveRows()
-    if (rows.isEmpty()) return
     check(profile != LOCAL_PROFILE)
+    val target = local.remove("objetivo") as? JSONObject
+    val rules = local.optJSONArray("periodicas")?.mergedPurchases(null)
     val data = dao.dataFor(profile, fallback = local)
-    val changes = JSONObject()
-    for (row in rows) {
-        val id = row.getString("id")
-        changes.put(id, row)
-        queueMove(id, JSONObject().put(id, row))
+    val uploadTarget = target != null && !GoalRules.hasOwnTarget(data)
+    if (rows.isEmpty() && !uploadTarget && (rules == null || rules.length() == 0)) return
+    if (uploadTarget) {
+        val delta = JSONObject().put("objetivo", target)
+        queue("ajustes_cartera", "$profile:objetivo", JSONObject().put("datos", delta).put("soloSiFalta", true))
+        data.put("objetivo", target)
     }
-    data.put(MOVES, changes.mergedInto(data.moveRows()))
-    dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), now))
+    if (rules != null && rules.length() > 0) {
+        repeat(rules.length()) { queuePurchase(rules.getJSONObject(it)) }
+        data.put("periodicas", rules.mergedPurchases(data.optJSONArray("periodicas")))
+    }
+    if (rows.isNotEmpty()) {
+        val changes = JSONObject()
+        for (row in rows) {
+            val id = row.getString("id")
+            changes.put(id, row)
+            queueMove(id, JSONObject().put(id, row))
+        }
+        data.put(MOVES, changes.mergedInto(data.moveRows()))
+    }
+    if (data.length() > 0) dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), now))
 }
 
 internal fun Long?.amount() = this?.let { MoneyMath.toDecimal(it, "EUR") } ?: JSONObject.NULL
