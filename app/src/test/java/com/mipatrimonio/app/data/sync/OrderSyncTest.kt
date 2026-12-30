@@ -305,6 +305,79 @@ class OrderSyncTest {
 
     private val food = CategoryEntity(catFood, "Comida", "GASTO", null, 0xFF112233L, false, 3, "icono", null, null, t0)
 
+    @Test fun `tras restaurar la nube gana a lo regenerado sin marca y el cambio manual sube`() = runBlocking {
+        val order = dailyOrder()
+        val transferOrder = order.copy(id = nameUuid("transferencia"), kind = "TRANSFERENCIA", destinationAccountId = accountB)
+        db.recurringRuleDao().upsert(order)
+        db.recurringRuleDao().upsert(transferOrder)
+        val tx = generated(order, cutoff, false).copy(createdAt = now, updatedAt = now)
+        val manual = generated(order, cutoff.plusDays(1), false).copy(description = "Manual", updatedAt = now)
+        db.transactionDao().upsert(tx)
+        db.transactionDao().upsert(manual)
+        val transferId = RecurringRepository.generatedId(transferOrder.id, cutoff)
+        val transfer = TransferEntity(transferId, accountA, accountB, 100, 100, cutoff.toEpochDay(), "Local", now, now, null)
+        db.transferDao().upsert(transfer)
+        for (local in listOf(tx, manual)) {
+            val remote = local.copy(description = "Web", createdAt = t0, updatedAt = edit)
+            server.seed("apuntes", LedgerMapper.transaction(remote, env).json)
+        }
+        val deleted = transfer.copy(createdAt = t0, updatedAt = edit, deletedAt = edit)
+        server.seed("transferencias", LedgerMapper.transfer(deleted, env).json)
+        sync.pullLedgerTable(LedgerTable.APUNTES, server.client())
+        sync.pullLedgerTable(LedgerTable.TRANSFERENCIAS, server.client())
+        assertEquals("Web", db.transactionDao().getById(tx.id)?.description)
+        assertEquals(edit, db.transferDao().getByIdIncludingDeleted(transferId)?.deletedAt)
+        publish()
+        val rows = server.rows("apuntes")
+        assertEquals("Manual", rows.getValue(env.id(LedgerTable.APUNTES, manual.id)).getString("descripcion"))
+        assertEquals("Web", rows.getValue(env.id(LedgerTable.APUNTES, tx.id)).getString("descripcion"))
+        assertTrue(server.posts.none { it.first == "transferencias" })
+    }
+
+    @Test fun `lo regenerado al cambiar la orden sin sesion conserva el importe nuevo`() = keepsRegenerated(200) { recurring, order ->
+        publish()
+        db.syncDao().clearCursors()
+        recurring.saveRule(order.copy(amountMinor = 200).toDomain())
+    }
+
+    @Test fun `lo regenerado al reactivar la orden sin sesion no se borra`() = keepsRegenerated(100) { recurring, order ->
+        recurring.setArchived(order.id, true)
+        publish()
+        db.syncDao().clearCursors()
+        recurring.setArchived(order.id, false)
+    }
+
+    @Test fun `un corte tras enviar no devuelve el importe antiguo si se cambia la orden`() = keepsRegenerated(200) { recurring, order ->
+        server.disconnectAfterWrite = true
+        assertTrue(runCatching { publish() }.isFailure)
+        recurring.saveRule(order.copy(amountMinor = 200).toDomain())
+    }
+
+    /** Genera la orden, la deja como diga [change] y sincroniza: desde hoy vale lo regenerado, aquí y en la nube. */
+    private fun keepsRegenerated(amount: Long, change: suspend (RecurringRepository, RecurringRuleEntity) -> Unit) = runBlocking {
+        for (kind in listOf(RecurringKind.GASTO, RecurringKind.TRANSFERENCIA)) {
+            var time = edit
+            val recurring = RecurringRepository(db, { time++ }, { today })
+            val order = dailyOrder().copy(
+                id = nameUuid("cambia $kind"), kind = kind.name, endEpochDay = today.plusDays(1).toEpochDay(),
+                destinationAccountId = accountB.takeIf { kind == RecurringKind.TRANSFERENCIA },
+            )
+            db.recurringRuleDao().upsert(order)
+            assertEquals(6, recurring.resumePending().movementsCreated)
+            change(recurring, order)
+            assertEquals(2, recurring.resumePending().movementsCreated)
+            for (table in LedgerTable.entries) sync.pullLedgerTable(table, server.client())
+            publish()
+            val expected = List(4) { 100L } + List(2) { amount }
+            val transfer = kind == RecurringKind.TRANSFERENCIA
+            assertEquals(expected, if (transfer) db.transferDao().getAllLive().sortedBy { it.epochDay }.map { it.fromAmountMinor }
+                else db.transactionDao().getAllLive().sortedBy { it.epochDay }.map { it.amountMinor })
+            val rows = server.rows(if (transfer) "transferencias" else "apuntes").values.filter { it.isNull("deleted_at") }
+            assertEquals(expected, rows.sortedBy { it.getString("fecha") }
+                .map { it.getString(if (transfer) "importe_origen" else "importe").toBigDecimal().movePointRight(2).toLong() })
+        }
+    }
+
     @Test fun `al borrar la categoria en web los avisos pierden sus dos referencias`() = runBlocking {
         db.categoryDao().upsert(food)
         val dao = db.notificationDao()

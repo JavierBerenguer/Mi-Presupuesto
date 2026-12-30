@@ -252,17 +252,24 @@ class PortfolioEditor internal constructor(
             val fields = row.uploadRow(profile)
             dao.replaceMovimiento(fields.toSyncMovement(row.updatedAt).copy(creadoAt = if (editing) row.creadoAt else null))
             if (editing && row.creadoAt != null) fields.remove("extra")
-            if (revive) fields.put("deleted_at", JSONObject.NULL)
+            // Este envío sustituye al pendiente: si aquel reactivaba la fila, este también.
+            val reviving = revive || dao.latestMovementPayload(row.id)?.let(::JSONObject)
+                ?.run { has("deleted_at") && isNull("deleted_at") } == true
+            if (reviving) fields.put("deleted_at", JSONObject.NULL)
             queue("movimientos", row.id, fields)
             if (row.cuentaId != null) accountTouched = true
         }
 
-        /** Las unidades que le faltaban a una operación. Sin `extra` en el envío, la nube conserva el suyo. */
-        suspend fun completeMovement(id: String, units: String, at: String) {
+        /**
+         * Las unidades que le faltaban a una operación o que eran estimadas. Sin `extra` en el envío, la nube conserva el
+         * suyo ([cloudExtra]); si traía las marcas de la estimación, viaja sin ellas.
+         */
+        suspend fun completeMovement(id: String, units: String, at: String, cloudExtra: JSONObject?) {
             val row = checkNotNull(dao.movimiento(id)).copy(unidades = units, updatedAt = at)
             if (profile == LOCAL_PROFILE) return dao.upsertMovimiento(row)
             dao.replaceMovimiento(row)
-            queue("movimientos", id, row.uploadRow(profile).apply { remove("extra") })
+            val estimated = cloudExtra != null && ESTIMATED_UNITS.count { cloudExtra.remove(it) != null } > 0
+            queue("movimientos", id, row.uploadRow(profile).apply { if (estimated) put("extra", cloudExtra) else remove("extra") })
         }
 
         suspend fun retireMovement(row: SyncMovimientoEntity, at: String) {
@@ -423,6 +430,7 @@ class PortfolioEditor internal constructor(
         val at = now()
         dao.upsertProducto(product(profile, id).copy(deletedAt = at, updatedAt = at))
         queue("productos", id, JSONObject().put("deleted_at", at))
+        removeFromComparison(dao, at, id)
         dao.movimientosOf(profile).filter { it.deletedAt == null && (it.productoId == id || it.destinoId == id) }
             .forEach { retireMovement(it, at) }
         dao.valoracionesForBackup(profile).filter { it.productoId == id }.forEach { retireValuation(it.id, at) }

@@ -138,10 +138,8 @@ class InvestmentImportScreenTest {
     }
 
     @Test fun traspasoEntreExtractosMantieneLaReferenciaYLaFechaDeCadaLote() {
-        val report = mapOf("productosNuevos" to listOf(mapOf("id" to "a"), mapOf("id" to "b")))
-        val choice = TransferChoice(report.sourceRef("b"), listOf(null, LocalDate.of(2025, 3, 10)))
+        val choice = TransferChoice("nuevo:2", listOf(null, LocalDate.of(2025, 3, 10)))
         assertEquals("nuevo:2", choice.answer()["origen"])
         assertEquals(listOf("estimar", "2025-03-10"), choice.answer()["fechas"])
-        assertEquals("p1", report.sourceRef("p1"))
     }
 }

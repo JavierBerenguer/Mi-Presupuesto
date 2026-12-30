@@ -257,7 +257,9 @@ internal class PortfolioTransfersTest : PortfolioSyncTest() {
     @Test fun unAjusteNuevoNoSePierdeSiElDeEseDiaSeBorroEnLaWebSinRed() = newAdjustment(online = false)
     @Test fun unAjusteNuevoNoSePierdeSiElDeEseDiaSeBorroEnLaWebCifrado() { encrypted(); newAdjustment(online = false) }
 
-    private fun newAdjustment(online: Boolean) = runBlocking {
+    @Test fun editarElAjusteRepetidoSinRedConservaSuReactivacion() = newAdjustment(online = false, edit = true)
+
+    private fun newAdjustment(online: Boolean, edit: Boolean = false) = runBlocking {
         profile()
         connect()
         val product = quoted("Fondo")
@@ -268,6 +270,12 @@ internal class PortfolioTransfersTest : PortfolioSyncTest() {
         if (!online) transport = SyncTransport { throw SyncConnectionException("Sin red") }
         val second = editor.saveAdjustment(product, day, one, "")
         assertEquals(online, first != second)
+        if (edit) {
+            editor.saveAdjustment(product, day, one, "Revisado", requireNotNull(dao.movimiento(second)))
+            val payload = JSONObject(requireNotNull(dao.latestMovementPayload(second)))
+            assertTrue(payload.has("deleted_at") && payload.isNull("deleted_at"))
+            assertEquals("Revisado", payload.getString("nota"))
+        }
         transport = SyncTransport { server.handle(it) }
         assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
         sync.pullTable("movimientos")

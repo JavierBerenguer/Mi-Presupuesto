@@ -3,6 +3,8 @@ package com.mipatrimonio.app.data.sync
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.mipatrimonio.app.data.backup.BackupRepository
+import com.mipatrimonio.app.data.backup.BackupService
 import com.mipatrimonio.app.data.db.AppDatabase
 import com.mipatrimonio.app.data.db.SyncAjustesEntity
 import com.mipatrimonio.app.data.repository.LedgerRepository
@@ -12,6 +14,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -75,6 +78,23 @@ class PortfolioGoalsTest {
         assertEquals(Goals(), goals.load())
         assertNull(dao.observeAjustes(LOCAL_PROFILE).first())   // sin objetivos, la copia no cambia de formato
         assertEquals(7, summary().detail?.milestones?.size)
+    }
+
+    @Test fun `borrar un producto lo quita del comparador, deja el reparto y la copia se puede restaurar`() = runBlocking {
+        val editor = sync.portfolioEditor
+        val fund = editor.saveProduct(product = LocalProduct("Fondo A", "fondo", corto = "Fondo A"))
+        goals.saveAllocation(allocation("Fondo A" to "70", "Otro" to "30").copy(byProduct = true, counts = mapOf(fund to true)))
+        val data = dao.dataFor(LOCAL_PROFILE).put("comparador", JSONArray("""[{"pesos":{"$fund":100}},{"pesos":{"$fund":40,"otro":60}}]"""))
+        dao.upsertAjustes(SyncAjustesEntity(LOCAL_PROFILE, CloudCipher.queueJson(data), "2026-01-02T12:00:00Z"))
+        val before = goals.load().allocation
+        editor.deleteProduct(fund)
+        assertEquals(before, goals.load().allocation)
+        assertEquals("""[{"pesos":{"otro":60}}]""", dao.dataFor(LOCAL_PROFILE).getJSONArray("comparador").toString())
+
+        val service = BackupService(BackupRepository(db, settings.repository, "test"))
+        val (bytes, _) = service.create("clave de prueba".toCharArray())
+        service.restore(service.inspect(bytes, "clave de prueba".toCharArray()))
+        assertEquals(before, goals.load().allocation)
     }
 
     @Test fun `el reparto por producto reconoce un nombre corto que acaba en espacio`() = runBlocking {

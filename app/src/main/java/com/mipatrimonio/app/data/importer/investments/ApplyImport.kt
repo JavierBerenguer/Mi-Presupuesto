@@ -1,5 +1,6 @@
 package com.mipatrimonio.app.data.importer.investments
 
+import com.mipatrimonio.app.data.sync.ESTIMATED_UNITS
 import java.math.BigDecimal
 import java.time.LocalDate
 import com.mipatrimonio.app.domain.calc.motor.orden
@@ -71,8 +72,8 @@ private val anotadasAMano = setOf("movil", "notificacion")
 private val margenUnidades = BigDecimal("0.02")
 
 /**
- * Una compra que ya estaba anotada es la misma aunque sus unidades no coincidan: si no las tenía (un aviso del banco),
- * recibe las del archivo. Cada una de [anotadas] se empareja una sola vez, y la que coincide exactamente con otra fila
+ * Una compra que ya estaba anotada es la misma aunque sus unidades no coincidan: si no las tenía (un aviso del banco)
+ * o se estimaron con el cierre, recibe las del archivo. Cada una de [anotadas] se empareja una sola vez, y la que coincide exactamente con otra fila
  * [delArchivo] se deja para ella.
  */
 private fun PlanImportacion.emparejar(m: Registro, anotadas: MutableSet<Any?>, delArchivo: Set<Any?>): String? {
@@ -86,12 +87,13 @@ private fun PlanImportacion.emparejar(m: Registro, anotadas: MutableSet<Any?>, d
     val i = iguales.filter { i ->
         val guardadas = movimientos[i].num("unidades")
         guardadas.signum() == 0 || movimientos[i].firma() == m.firma() ||
-            movimientos[i]["origen"] in anotadasAMano && movimientos[i].firma() !in delArchivo &&
-            distancia(i) <= guardadas * margenUnidades
+            movimientos[i].firma() !in delArchivo && (movimientos[i]["unidadesEstimadas"] == true ||
+                movimientos[i]["origen"] in anotadasAMano && distancia(i) <= guardadas * margenUnidades)
     }.minByOrNull(::distancia) ?: return null
     anotadas -= movimientos[i]["id"]
-    if (movimientos[i].num("unidades").signum() != 0 || unidades.signum() <= 0) return "repetido"
-    movimientos[i] += ("unidades" to unidades.red(8))
+    val previa = movimientos[i]
+    if (unidades.signum() <= 0 || previa.num("unidades").signum() != 0 && previa["unidadesEstimadas"] != true) return "repetido"
+    movimientos[i] = previa - ESTIMATED_UNITS + ("unidades" to unidades.red(8))
     return "completado"
 }
 

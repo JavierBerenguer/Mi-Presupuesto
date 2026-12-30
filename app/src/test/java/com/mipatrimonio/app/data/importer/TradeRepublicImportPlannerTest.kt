@@ -166,6 +166,16 @@ class TradeRepublicImportPlannerTest {
         assertEquals(ImportRowStatus.CREATE, planned.status)
     }
 
+    @Test fun elImporteOriginalSiempreVieneEnCentesimas() {
+        for ((code, symbol) in mapOf("JPY" to "JPY", "VND" to "₫", "KRW" to "KRW")) {
+            val card = row("Taxi", "CARD_TRANSACTION", -500).copy(
+                kind = ImportedKind.GASTO, originalAmountCents = -123450L, originalCurrency = code,
+            )
+            val record = TradeRepublicImportPlanner.plan(preview(card), context).rows.single().record as ImportRecord.Movement
+            assertEquals("Taxi · Original: -1\u00A0234 $symbol ($code) · Cambio: ?", record.value.description)
+        }
+    }
+
     private fun planDividend(row: ImportedMovement, customContext: TradeRepublicPlanningContext = dividendContext) =
         TradeRepublicImportPlanner.plan(preview(row), customContext).rows.single()
 
