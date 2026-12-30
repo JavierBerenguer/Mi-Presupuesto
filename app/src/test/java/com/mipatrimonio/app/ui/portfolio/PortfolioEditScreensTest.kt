@@ -124,7 +124,7 @@ class PortfolioEditScreensTest {
 
     @Test
     @Config(qualifiers = "w320dp-h1000dp-mdpi")
-    fun `detalle en 320 dp ofrece las tres acciones salvo en lite`() {
+    fun `detalle en 320 dp ofrece las cuatro acciones salvo en lite`() {
         val actions = mutableListOf<PortfolioAction>()
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
@@ -140,7 +140,7 @@ class PortfolioEditScreensTest {
                 }
             }
         }
-        val labels = intArrayOf(R.string.ops_transfer, R.string.port_adjust, R.string.port_move)
+        val labels = intArrayOf(R.string.ops_transfer, R.string.port_adjust, R.string.port_move, R.string.periodic_title)
         val context = ApplicationProvider.getApplicationContext<Context>()
         labels.forEach { label ->
             compose.onNodeWithText(context.getString(label)).performScrollTo().assertIsDisplayed()

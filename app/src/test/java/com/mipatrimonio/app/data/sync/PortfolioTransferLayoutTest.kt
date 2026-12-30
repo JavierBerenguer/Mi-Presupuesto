@@ -85,10 +85,12 @@ internal class PortfolioTransferLayoutTest : PortfolioSyncTest() {
     @Test fun nuevaOperacionEn320DpConLetraGrande() {
         val selected = mutableListOf<PortfolioAction>()
         smallScreen { NewOperation(onDismiss = {}) { selected.add(it) } }
-        for (text in listOf("Traspaso", "Cuadrar unidades")) {
+        for (text in listOf("Traspaso", "Cuadrar unidades", "Compras periódicas")) {
             compose.onNodeWithText(text).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         }
-        compose.runOnIdle { assertEquals(listOf(PortfolioAction.TRANSFER, PortfolioAction.ADJUST), selected) }
+        compose.runOnIdle {
+            assertEquals(listOf(PortfolioAction.TRANSFER, PortfolioAction.ADJUST, PortfolioAction.PERIODIC), selected)
+        }
     }
 
     private fun awaitText(text: String) {

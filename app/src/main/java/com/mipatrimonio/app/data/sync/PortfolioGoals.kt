@@ -5,6 +5,7 @@ import com.mipatrimonio.app.data.db.SyncDao
 import com.mipatrimonio.app.domain.model.MoneyMath
 import java.math.BigDecimal
 import java.math.RoundingMode.HALF_EVEN
+import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,10 +40,13 @@ data class AllocationGoal(
     val counts: Map<String, Boolean> = emptyMap(),
 )
 
+data class WealthTarget(val active: Boolean, val amountMinor: Long?, val label: String)
+
 data class Goals(
     val fund: FundGoal? = null,
     val allocation: AllocationGoal? = null,
     val milestonesMinor: List<Long> = DEFAULT_MILESTONES.map { it * 100L },
+    val target: WealthTarget? = null,
 )
 
 /** Las reglas y los nombres de `almacen.py`: lo guardado aquí tiene la misma forma que los ajustes de la cuenta. */
@@ -90,8 +94,22 @@ internal object GoalRules {
         return JSONArray().also { json -> sorted.forEach { json.put(euros(it)) } }
     }
 
+    fun target(goal: WealthTarget): JSONObject {
+        require(!goal.active || goal.amountMinor != null) { "Falta el importe del objetivo." }
+        require(goal.amountMinor == null || goal.amountMinor > 0) { "El importe del objetivo tiene que ser mayor que 0." }
+        val label = goal.label.filterNot { it == '<' || it == '>' }.trim().take(60).ifEmpty { "Mi objetivo" }
+        return JSONObject().put("activo", goal.active).put("importe", goal.amountMinor?.let(::euros) ?: JSONObject.NULL)
+            .put("etiqueta", label).put("elegido", true)
+    }
+
+    fun readTarget(data: JSONObject): WealthTarget? = data.optJSONObject("objetivo")?.let { goal ->
+        val amount = if (goal.isNull("importe")) null else goal.minor("importe")
+        val legacy = amount == 10_000_000L && !goal.optBoolean("elegido")
+        WealthTarget(goal.optBoolean("activo") && !legacy, amount, goal.optString("etiqueta", ""))
+    }
+
     fun read(json: String?): Goals {
-        val data = json?.let(::JSONObject) ?: return Goals()
+        val data = json?.let { CloudCipher.parseJson(it) as JSONObject } ?: return Goals()
         return Goals(
             data.optJSONObject("colchon")?.let { fund ->
                 if (fund.optString("modo") == "importe") FundGoal.Amount(fund.minor("importe"))
@@ -109,6 +127,7 @@ internal object GoalRules {
             data.optJSONArray("hitos")?.let { list ->
                 List(list.length()) { MoneyMath.toMinor(list.getString(it).toBigDecimal(), "EUR") }
             } ?: Goals().milestonesMinor,
+            readTarget(data),
         )
     }
 
@@ -118,6 +137,17 @@ internal object GoalRules {
         goals.fund?.let(::fund)
         goals.allocation?.let(::allocation)
         milestones(goals.milestonesMinor)
+        val settings = CloudCipher.parseJson(json) as JSONObject
+        if (settings.has("objetivo")) {
+            val goal = settings.getJSONObject("objetivo")
+            require(goal.get("activo") is Boolean && goal.has("importe"))
+            require(goal.isNull("importe") || goal.get("importe") is Number)
+            require(!goal.has("elegido") || goal.get("elegido") is Boolean)
+            val label = goal.opt("etiqueta")
+            require(label == null || label is String && label.length <= 60 && '<' !in label && '>' !in label)
+            target(requireNotNull(goals.target))
+        }
+        validatePeriodicRules(settings)
     }
 
     private fun euros(minor: Long) = MoneyMath.toDecimal(minor, "EUR")
@@ -130,6 +160,16 @@ class PortfolioGoals internal constructor(
 ) {
     suspend fun load(): Goals = GoalRules.read(dao.goalsFor(investments.profile())?.datosJson)
 
+    internal fun observeTarget(profile: String) = dao.observeAjustes(profile).map { row ->
+        row?.let { runCatching { GoalRules.readTarget(CloudCipher.parseJson(it.datosJson) as JSONObject) }.getOrNull() }
+    }
+
+    suspend fun saveTarget(goal: WealthTarget) {
+        val value = GoalRules.target(goal)
+        if (investments.profile() != LOCAL_PROFILE) investments.receiveBeforeEdit()
+        save("objetivo", value)
+    }
+
     suspend fun saveFund(goal: FundGoal?) = save("colchon", goal?.let(GoalRules::fund))
     suspend fun saveAllocation(goal: AllocationGoal?) = save("objetivoReparto", goal?.let(GoalRules::allocation))
 
@@ -137,12 +177,14 @@ class PortfolioGoals internal constructor(
     suspend fun saveMilestones(amounts: List<Long>?) = save("hitos", amounts?.let(GoalRules::milestones))
 
     private suspend fun save(key: String, value: Any?) = investments.edit {
-        val data = dao.dataFor(profile)
-        data.put(key, value)
-        if (data.length() == 0) dao.deleteAjustes(profile)
-        else {
-            dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), now()))
-        }
-        queue("ajustes_cartera", "$profile:$key", JSONObject().put("datos", JSONObject().put(key, value ?: JSONObject.NULL)))
+        saveSetting(dao, now(), key, value)
     }
+}
+
+internal suspend fun PortfolioEditor.Edit.saveSetting(dao: SyncDao, at: String, key: String, value: Any?) {
+    val data = dao.dataFor(profile)
+    data.put(key, value)
+    if (data.length() == 0) dao.deleteAjustes(profile)
+    else dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), at))
+    queue("ajustes_cartera", "$profile:$key", JSONObject().put("datos", JSONObject().put(key, value ?: JSONObject.NULL)))
 }
