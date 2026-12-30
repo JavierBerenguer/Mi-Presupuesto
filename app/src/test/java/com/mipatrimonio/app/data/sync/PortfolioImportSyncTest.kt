@@ -248,6 +248,32 @@ internal class PortfolioImportSyncTest : PortfolioSyncTest() {
         assertEquals(1, dao.productosForBackup("p").size)
     }
 
+    @Test fun elArchivoSustituyeLaEstimacionCifradaYRespetaLaOtraFilaExacta() = runBlocking {
+        encrypted()
+        profile()
+        seed("productos", """{"id":"abc","perfil_id":"p","nombre":"Mi ETF","tipo":"etf","fuente":"yahoo","codigo":"ABC","identificador":"ABC","moneda":"EUR"}""")
+        for ((id, units) in listOf("estimada" to 5, "exacta" to 8)) {
+            seed("movimientos", """{"id":"$id","perfil_id":"p","producto_id":"abc","fecha":"2025-03-10","tipo":"compra",
+                "unidades":$units,"importe":100,"origen":"notificacion","extra":{"aviso":"$id","unidadesEstimadas":true,"precioEstimacion":20}}""")
+        }
+        connect()
+        val repo = imports()
+        val csv = "$head\n10/03/25;ABC;compra;7;100;\n10/03/25;ABC;compra;8;100;"
+        assertEquals(2, repo.text(csv).previa["completados"])
+        repo.confirm()
+        sendAll()
+        assertEquals(2, live("movimientos").size)
+        for ((id, units) in listOf("estimada" to 7, "exacta" to 8)) {
+            val row = read("movimientos", id)
+            assertEquals(units, row.getInt("unidades"))
+            val extra = row.getJSONObject("extra")
+            assertEquals(id, extra.getString("aviso"))
+            assertFalse(extra.has("unidadesEstimadas"))
+            assertFalse(extra.has("precioEstimacion"))
+        }
+        assertEquals(2, repo.text(csv).previa["repetidos"])
+    }
+
     @Test fun completarUnidadesConservaElRestoYLosSaldosSuId() = completes()
     @Test fun completarUnidadesConservaElRestoYLosSaldosSuIdCifrado() { encrypted(); completes() }
 

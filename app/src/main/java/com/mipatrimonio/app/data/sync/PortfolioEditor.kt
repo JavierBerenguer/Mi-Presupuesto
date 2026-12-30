@@ -3,6 +3,7 @@ package com.mipatrimonio.app.data.sync
 import androidx.room.withTransaction
 import com.mipatrimonio.app.R
 import com.mipatrimonio.app.data.db.AppDatabase
+import com.mipatrimonio.app.data.db.SyncAjustesEntity
 import com.mipatrimonio.app.data.db.SyncMovimientoEntity
 import com.mipatrimonio.app.data.db.SyncProductoEntity
 import com.mipatrimonio.app.data.db.SyncValoracionEntity
@@ -252,17 +253,32 @@ class PortfolioEditor internal constructor(
             val fields = row.uploadRow(profile)
             dao.replaceMovimiento(fields.toSyncMovement(row.updatedAt).copy(creadoAt = if (editing) row.creadoAt else null))
             if (editing && row.creadoAt != null) fields.remove("extra")
-            if (revive) fields.put("deleted_at", JSONObject.NULL)
+            val pendingRevival = editing && row.tipo == "ajuste" && dao.latestMovementPayload(row.id)?.let {
+                val pending = JSONObject(it)
+                pending.has("deleted_at") && pending.isNull("deleted_at")
+            } == true
+            if (revive || pendingRevival) fields.put("deleted_at", JSONObject.NULL)
             queue("movimientos", row.id, fields)
             if (row.cuentaId != null) accountTouched = true
         }
 
-        /** Las unidades que le faltaban a una operación. Sin `extra` en el envío, la nube conserva el suyo. */
-        suspend fun completeMovement(id: String, units: String, at: String) {
-            val row = checkNotNull(dao.movimiento(id)).copy(unidades = units, updatedAt = at)
+        suspend fun completeMovement(id: String, units: String, at: String, cloudExtra: JSONObject?) {
+            val old = checkNotNull(dao.movimiento(id))
+            val source = cloudExtra ?: old.extra?.let { CloudCipher.parseJson(it) as JSONObject }
+            val cleaned = source?.takeIf { it.has("unidadesEstimadas") || it.has("precioEstimacion") }?.let { extra ->
+                JSONObject().apply {
+                    extra.keys().forEach { key ->
+                        if (key != "unidadesEstimadas" && key != "precioEstimacion") put(key, extra.get(key))
+                    }
+                }
+            }
+            val row = old.copy(unidades = units, updatedAt = at,
+                extra = if (cleaned != null && old.extra != null) CloudCipher.json(cleaned) else old.extra)
             if (profile == LOCAL_PROFILE) return dao.upsertMovimiento(row)
             dao.replaceMovimiento(row)
-            queue("movimientos", id, row.uploadRow(profile).apply { remove("extra") })
+            queue("movimientos", id, row.uploadRow(profile).apply {
+                if (cleaned != null) put("extra", cleaned) else remove("extra")
+            })
         }
 
         suspend fun retireMovement(row: SyncMovimientoEntity, at: String) {
@@ -421,8 +437,21 @@ class PortfolioEditor internal constructor(
 
     suspend fun deleteProduct(id: String) = edit {
         val at = now()
-        dao.upsertProducto(product(profile, id).copy(deletedAt = at, updatedAt = at))
+        val removed = product(profile, id)
+        dao.upsertProducto(removed.copy(deletedAt = at, updatedAt = at))
         queue("productos", id, JSONObject().put("deleted_at", at))
+        val data = dao.dataFor(profile)
+        if (data.has("comparador") || data.has("objetivoReparto")) {
+            fun SyncProductoEntity.groupName() = (corto ?: nombre.take(24).trim()).ifEmpty { nombre }
+            val name = removed.groupName()
+            val shared = dao.productosForBackup(profile).any { it.deletedAt == null && it.groupName() == name }
+            val removal = JSONObject().put("id", id).apply { if (!shared) put("nombre", name) }
+            if (data.removeProductWeights(removal)) {
+                dao.upsertAjustes(SyncAjustesEntity(profile, CloudCipher.queueJson(data), at))
+                val delta = JSONObject().put("quitarProducto", removal)
+                queue("ajustes_cartera", "$profile:quitarProducto:$id", JSONObject().put("datos", delta))
+            }
+        }
         dao.movimientosOf(profile).filter { it.deletedAt == null && (it.productoId == id || it.destinoId == id) }
             .forEach { retireMovement(it, at) }
         dao.valoracionesForBackup(profile).filter { it.productoId == id }.forEach { retireValuation(it.id, at) }

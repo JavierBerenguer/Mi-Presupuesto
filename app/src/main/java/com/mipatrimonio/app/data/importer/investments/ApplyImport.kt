@@ -86,12 +86,13 @@ private fun PlanImportacion.emparejar(m: Registro, anotadas: MutableSet<Any?>, d
     val i = iguales.filter { i ->
         val guardadas = movimientos[i].num("unidades")
         guardadas.signum() == 0 || movimientos[i].firma() == m.firma() ||
-            movimientos[i]["origen"] in anotadasAMano && movimientos[i].firma() !in delArchivo &&
-            distancia(i) <= guardadas * margenUnidades
+            movimientos[i].firma() !in delArchivo && (movimientos[i]["unidadesEstimadas"] == true ||
+                movimientos[i]["origen"] in anotadasAMano && distancia(i) <= guardadas * margenUnidades)
     }.minByOrNull(::distancia) ?: return null
     anotadas -= movimientos[i]["id"]
-    if (movimientos[i].num("unidades").signum() != 0 || unidades.signum() <= 0) return "repetido"
-    movimientos[i] += ("unidades" to unidades.red(8))
+    val previa = movimientos[i]
+    if (unidades.signum() <= 0 || previa.num("unidades").signum() != 0 && previa["unidadesEstimadas"] != true) return "repetido"
+    movimientos[i] = previa - "unidadesEstimadas" - "precioEstimacion" + ("unidades" to unidades.red(8))
     return "completado"
 }
 

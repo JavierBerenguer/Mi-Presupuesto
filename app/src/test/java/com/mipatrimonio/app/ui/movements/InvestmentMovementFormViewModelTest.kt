@@ -96,6 +96,22 @@ class InvestmentMovementFormViewModelTest {
         assertNotNull(viewModel.uiState.first { it.error != null }.error)
     }
 
+    @Test fun `al cambiar de compra a dividendo o comision se ignoran las unidades ocultas`() = runTest {
+        for (type in listOf(InvestmentMovementType.DIVIDEND, InvestmentMovementType.FEE)) {
+            val form = viewModel(requireAccount = false)
+            form.setProduct("p")
+            form.setAmount("10")
+            form.setUnits("5,25")
+            form.uiState.first { it.product != null && it.values.units == "5,25" }
+            form.setType(type)
+            form.uiState.first { it.values.type == type }
+            form.save()
+            assertNull(form.uiState.value.error)
+            form.completed.first()
+            assertEquals("0", db.syncDao().allMovimientos().single { it.tipo == type.wireName }.unidades)
+        }
+    }
+
     @Test fun `dividendo guarda retencion opcional`() = runTest {
         val viewModel = viewModel(requireAccount = false)
         fillDividend(viewModel)

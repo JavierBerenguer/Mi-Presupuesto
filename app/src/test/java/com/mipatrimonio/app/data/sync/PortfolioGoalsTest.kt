@@ -77,6 +77,17 @@ class PortfolioGoalsTest {
         assertEquals(7, summary().detail?.milestones?.size)
     }
 
+    @Test fun `el peso compartido se quita al borrar el ultimo producto del grupo`() = runBlocking {
+        val editor = sync.portfolioEditor
+        val first = editor.saveProduct(product = LocalProduct("Fondo A", "fondo", corto = "Grupo"))
+        val second = editor.saveProduct(product = LocalProduct("Fondo B", "fondo", corto = "Grupo"))
+        goals.saveAllocation(allocation("Grupo" to "70", "Otro" to "30").copy(byProduct = true))
+        editor.deleteProduct(first)
+        assertEquals(setOf("Grupo", "Otro"), goals.load().allocation?.weights?.keys)
+        editor.deleteProduct(second)
+        assertEquals(setOf("Otro"), goals.load().allocation?.weights?.keys)
+    }
+
     @Test fun `el reparto por producto reconoce un nombre corto que acaba en espacio`() = runBlocking {
         val local = sync.portfolioEditor
         val id = local.saveProduct(product = LocalProduct("iShares Core MSCI World UCITS ETF", "etf"))

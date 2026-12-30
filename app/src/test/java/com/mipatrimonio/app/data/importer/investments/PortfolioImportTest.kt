@@ -183,6 +183,17 @@ class PortfolioImportTest {
         assertEquals(2, dao.productosForBackup(LOCAL_PROFILE).size)
     }
 
+    @Test fun unFondoNuevoApareceComoOrigenConLaReferenciaDeLaWeb() = runTest {
+        val cases = ImportCases()
+        val files = cases.files(cases.cases.getValue("traspaso, estimada"))
+        val repo = PortfolioImport(db, local, { emptyMap() }, market = { cases.market })
+        val report = repo.preview(true, files, null).previa
+        val transfer = (report["traspasosMyInvestor"] as List<*>).single() as Map<*, *>
+        val source = (transfer["origenes"] as List<*>).single() as Map<*, *>
+        assertEquals("nuevo:2", source["id"])
+        assertEquals(0, report["completados"])
+    }
+
     @Test fun lasMismasImportacionesQueLaWeb() = runTest {
         val errors = ImportCases().compare(null)
         assertTrue(errors.take(10).joinToString("\n"), errors.isEmpty())

@@ -305,6 +305,35 @@ class OrderSyncTest {
 
     private val food = CategoryEntity(catFood, "Comida", "GASTO", null, 0xFF112233L, false, 3, "icono", null, null, t0)
 
+    @Test fun `tras restaurar la nube gana a lo regenerado sin marca y el cambio manual sube`() = runBlocking {
+        val order = dailyOrder()
+        val transferOrder = order.copy(id = nameUuid("transferencia"), kind = "TRANSFERENCIA", destinationAccountId = accountB)
+        db.recurringRuleDao().upsert(order)
+        db.recurringRuleDao().upsert(transferOrder)
+        val tx = generated(order, cutoff, false).copy(createdAt = now, updatedAt = now)
+        val manual = generated(order, cutoff.plusDays(1), false).copy(description = "Manual", updatedAt = now)
+        db.transactionDao().upsert(tx)
+        db.transactionDao().upsert(manual)
+        val transferId = RecurringRepository.generatedId(transferOrder.id, cutoff)
+        val transfer = TransferEntity(transferId, accountA, accountB, 100, 100, cutoff.toEpochDay(), "Local", now, now, null)
+        db.transferDao().upsert(transfer)
+        for (local in listOf(tx, manual)) {
+            val remote = local.copy(description = "Web", createdAt = t0, updatedAt = edit)
+            server.seed("apuntes", LedgerMapper.transaction(remote, env).json)
+        }
+        val deleted = transfer.copy(createdAt = t0, updatedAt = edit, deletedAt = edit)
+        server.seed("transferencias", LedgerMapper.transfer(deleted, env).json)
+        sync.pullLedgerTable(LedgerTable.APUNTES, server.client())
+        sync.pullLedgerTable(LedgerTable.TRANSFERENCIAS, server.client())
+        assertEquals("Web", db.transactionDao().getById(tx.id)?.description)
+        assertEquals(edit, db.transferDao().getByIdIncludingDeleted(transferId)?.deletedAt)
+        publish()
+        val rows = server.rows("apuntes")
+        assertEquals("Manual", rows.getValue(env.id(LedgerTable.APUNTES, manual.id)).getString("descripcion"))
+        assertEquals("Web", rows.getValue(env.id(LedgerTable.APUNTES, tx.id)).getString("descripcion"))
+        assertTrue(server.posts.none { it.first == "transferencias" })
+    }
+
     @Test fun `al borrar la categoria en web los avisos pierden sus dos referencias`() = runBlocking {
         db.categoryDao().upsert(food)
         val dao = db.notificationDao()

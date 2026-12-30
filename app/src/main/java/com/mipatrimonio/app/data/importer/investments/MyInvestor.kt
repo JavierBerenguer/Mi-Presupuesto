@@ -74,8 +74,13 @@ internal suspend fun PlanImportacion.extracto(nombre: String, datos: ByteArray) 
         if (transferido) transferidos += m
     }
     for ((fecha, importe) in reembolsos) {
-        pendientes += base + mapOf("tipo" to "venta", "fecha" to fecha, "importe" to importe, "unidades" to BigDecimal.ZERO,
-            "nota" to "Plusvalía de un reembolso (MyInvestor no da la fecha de venta)")
+        val ganancia = importe.signum() > 0
+        val concepto = if (ganancia) "Plusvalía" else "Pérdida"
+        pendientes += base + mapOf(
+            "tipo" to if (ganancia) "venta" else "comision", "fecha" to fecha,
+            "importe" to importe.abs(), "unidades" to BigDecimal.ZERO,
+            "nota" to "$concepto de un reembolso (MyInvestor no da la fecha de venta)",
+        )
     }
     if (faltan > 0) avisos += "$isin: $faltan compras sin valor liquidativo de ese día; sus unidades se han estimado con el valor del extracto."
     if (transferidos.isNotEmpty()) fondos += FondoMI(pid, referencias[pid] ?: pid, isin, transferidos, precios)
@@ -91,7 +96,7 @@ internal suspend fun PlanImportacion.resolverTraspaso(f: FondoMI, r: Registro?, 
         "respuesta" to r, "hecho" to false, "error" to null, "aviso" to null,
         "nombre" to productos.getValue(f.pid).nombre(),
         "origenes" to productos.values.filter { it["id"] != f.pid && it["tipo"] !in soloSaldo }
-            .map { mapOf("id" to it["id"], "nombre" to it.nombre()) })
+            .map { mapOf("id" to (referencias[it.str("id")] ?: it["id"]), "nombre" to it.nombre()) })
     if (fechas == null || r == null) return estado
     // La pantalla nombra los fondos nuevos por su referencia: su id cambia si se repite la vista previa.
     val origen = r.str("origen").let { ref -> referencias.entries.firstOrNull { it.value == ref }?.key ?: ref }

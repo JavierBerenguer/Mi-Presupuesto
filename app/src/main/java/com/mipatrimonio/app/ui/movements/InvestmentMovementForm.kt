@@ -73,6 +73,7 @@ data class InvestmentMovementFormState(
     val error: String? = null,
 ) {
     val product: SyncProductoEntity? get() = products.firstOrNull { it.id == values.productId }
+    val usesUnits: Boolean get() = values.type == InvestmentMovementType.PURCHASE || values.type == InvestmentMovementType.SALE
     val account: Account? get() = accounts.firstOrNull { it.id == values.accountId }
 }
 
@@ -142,7 +143,7 @@ class InvestmentMovementFormViewModel(
         val parsed = runCatching {
             val amount = MoneyMath.parse(state.values.amount)?.let { MoneyMath.toMinor(it, "EUR") }
                 ?: throw IllegalArgumentException("El importe no es válido")
-            val units = state.values.units.takeIf(String::isNotBlank)?.let {
+            val units = state.values.units.takeIf { state.usesUnits && it.isNotBlank() }?.let {
                 MoneyMath.parse(it) ?: throw IllegalArgumentException("Las unidades no son válidas")
             }
             val commission = state.values.commission.takeIf(String::isNotBlank)?.let {
@@ -236,7 +237,7 @@ fun InvestmentMovementFields(state: InvestmentMovementFormState, viewModel: Inve
         )
         DateField(stringResource(R.string.cartera_date), state.values.date, viewModel::setDate)
         AmountField(stringResource(R.string.cartera_amount), state.values.amount, viewModel::setAmount, suffix = "EUR")
-        if (state.values.type == InvestmentMovementType.PURCHASE || state.values.type == InvestmentMovementType.SALE) {
+        if (state.usesUnits) {
             AmountField(stringResource(unitsLabel(state.product)), state.values.units, viewModel::setUnits)
             if (state.values.type == InvestmentMovementType.SALE) {
                 TextButton(onClick = viewModel::useAllUnits) {

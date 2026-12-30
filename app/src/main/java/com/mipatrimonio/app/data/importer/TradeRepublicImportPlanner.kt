@@ -2,10 +2,12 @@ package com.mipatrimonio.app.data.importer
 
 import com.mipatrimonio.app.data.repository.DefaultCategories
 import com.mipatrimonio.app.data.db.SyncProductoEntity
+import com.mipatrimonio.app.domain.model.Currencies
 import com.mipatrimonio.app.domain.model.MoneyMath
 import com.mipatrimonio.app.domain.model.Transaction
 import com.mipatrimonio.app.domain.model.TransactionSource
 import com.mipatrimonio.app.domain.model.TransactionType
+import java.math.BigDecimal
 import java.util.Locale
 import java.time.LocalDate
 import java.util.UUID
@@ -270,8 +272,18 @@ object TradeRepublicImportPlanner {
             else -> row.rawType.lowercase(Locale.ROOT).replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) }
         }
         val exchange = if (row.originalAmountCents == null && row.fxRate == null) base else {
-            val original = row.originalAmountCents?.let {
-                "${MoneyMath.format(it, row.originalCurrency ?: row.currency.orEmpty())} (${row.originalCurrency ?: row.currency.orEmpty()})"
+            val original = row.originalAmountCents?.let { cents ->
+                val code = row.originalCurrency ?: row.currency.orEmpty()
+                val digits = Currencies.decimals(code)
+                val amount = MoneyMath.formatNumber(BigDecimal.valueOf(cents, 2), digits, digits)
+                val symbol = when (code) {
+                    "EUR" -> "€"
+                    "USD" -> "US$"
+                    "THB" -> "฿"
+                    "VND" -> "₫"
+                    else -> code
+                }
+                "$amount $symbol ($code)"
             } ?: "?"
             "$base · Original: $original · Cambio: ${row.fxRate ?: "?"}"
         }

@@ -64,6 +64,36 @@ internal class PortfolioEditSyncTest : PortfolioSyncTest() {
             .map { read("valoraciones", it).toValuation() }.associateBy { it.id })
     }
 
+    @Test fun borrarProductoQuitaPesosSinPisarCambiosDeLaWeb() = runBlocking {
+        encrypted()
+        profile()
+        cloudProduct()
+        fun seedGoals(other: Int) = seed("ajustes_cartera", """{"perfil_id":"p","datos":{
+            "comparador":[{"real":true},{"pesos":{"web":100}},{"pesos":{"web":30,"otro":$other}}],
+            "objetivoReparto":{"por":"producto","pesos":{"Web":30,"Otro":$other},"cuenta":{"web":true,"otro":false}}
+        }}""")
+        fun checkGoals(data: JSONObject, other: Int) {
+            val rows = data.getJSONArray("comparador")
+            assertEquals(2, rows.length())
+            assertTrue(rows.getJSONObject(0).getBoolean("real"))
+            val weights = rows.getJSONObject(1).getJSONObject("pesos")
+            assertFalse(weights.has("web"))
+            assertEquals(other, weights.getInt("otro"))
+            val allocation = data.getJSONObject("objetivoReparto")
+            assertFalse(allocation.getJSONObject("pesos").has("Web"))
+            assertEquals(other, allocation.getJSONObject("pesos").getInt("Otro"))
+            assertFalse(allocation.getJSONObject("cuenta").has("web"))
+            assertFalse(allocation.getJSONObject("cuenta").getBoolean("otro"))
+        }
+        seedGoals(70)
+        connect()
+        sync.portfolioEditor.deleteProduct("web")
+        checkGoals(dao.dataFor("p"), 70)
+        seedGoals(80)
+        assertEquals(OutboxResult.EMPTY, sync.processOutboxBatch())
+        checkGoals(read("ajustes_cartera", "p").getJSONObject("datos"), 80)
+    }
+
     @Test fun borrarProductoActualizaSaldoAlVaciarLaCola() = runBlocking {
         profile()
         cloudProduct()

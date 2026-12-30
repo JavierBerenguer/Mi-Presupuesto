@@ -324,8 +324,11 @@ internal class LedgerSync(
     private enum class Decision { IGNORE, DELETE, WRITE }
 
     /** La regla de conflictos para cualquier tabla: ¿gana la fila remota?, ¿y es un borrado? */
-    private fun decide(row: JSONObject, localEditedAt: Long?, localDeleted: Boolean, keepUnknownDeleted: Boolean = false): Decision {
-        if (localEditedAt != null && !LedgerConflict.remoteWins(editedAt(row), localEditedAt)) return Decision.IGNORE
+    private fun decide(
+        row: JSONObject, localEditedAt: Long?, localDeleted: Boolean,
+        keepUnknownDeleted: Boolean = false, preferRemote: Boolean = false,
+    ): Decision {
+        if (!preferRemote && localEditedAt != null && !LedgerConflict.remoteWins(editedAt(row), localEditedAt)) return Decision.IGNORE
         if (row.text("deleted_at") == null) return Decision.WRITE
         if (localEditedAt == null) return if (keepUnknownDeleted) Decision.WRITE else Decision.IGNORE
         return if (localDeleted) Decision.IGNORE else Decision.DELETE
@@ -334,7 +337,11 @@ internal class LedgerSync(
     private suspend fun applyTransaction(row: JSONObject, ctx: LedgerPull): LedgerApply {
         val local = ctx.transaction(row.getString("id"))
         val dao = db.transactionDao()
-        when (decide(row, local?.let(LedgerMapper::editedAt), local?.deletedAt != null)) {
+        // Al regenerar tras restaurar una copia, la hora de creación puede superar la de la edición real.
+        val regenerated = local != null && local.source == TransactionSource.RECURRENTE.name &&
+            local.deletedAt == null && local.createdAt == local.updatedAt &&
+            sync.cursor(LedgerTable.APUNTES.markPrefix + local.id) == null
+        when (decide(row, local?.let(LedgerMapper::editedAt), local?.deletedAt != null, preferRemote = regenerated)) {
             Decision.IGNORE -> return LedgerApply.IGNORED
             Decision.DELETE -> {
                 val remoteMs = editedAt(row)
@@ -365,7 +372,9 @@ internal class LedgerSync(
     private suspend fun applyTransfer(row: JSONObject, ctx: LedgerPull): LedgerApply {
         val local = ctx.transfer(row.getString("id"))
         val dao = db.transferDao()
-        when (decide(row, local?.let(LedgerMapper::editedAt), local?.deletedAt != null)) {
+        val regenerated = local != null && local.deletedAt == null && local.createdAt == local.updatedAt &&
+            sync.cursor(LedgerTable.TRANSFERENCIAS.markPrefix + local.id) == null && ctx.generatedTransfer(local)
+        when (decide(row, local?.let(LedgerMapper::editedAt), local?.deletedAt != null, preferRemote = regenerated)) {
             Decision.IGNORE -> return LedgerApply.IGNORED
             Decision.DELETE -> {
                 dao.markDeleted(local!!.id, editedAt(row))
@@ -590,6 +599,15 @@ internal class LedgerPull(private val db: AppDatabase, val env: LedgerEnv) {
     private val sync = db.syncDao()
     private var accountIds: List<String>? = null
     private val translated = mutableMapOf<LedgerTable, Map<String, String>>()
+    private var transferOrderIds: List<String>? = null
+
+    suspend fun generatedTransfer(local: TransferEntity): Boolean {
+        if (local.id.startsWith("recurrente:") && local.id.endsWith(":${local.epochDay}")) return true
+        val orders = transferOrderIds ?: db.recurringRuleDao().getAllForBackup()
+            .filter { it.kind == RecurringKind.TRANSFERENCIA.name }.map { it.id }.also { transferOrderIds = it }
+        val date = LocalDate.ofEpochDay(local.epochDay)
+        return orders.any { env.id(LedgerTable.TRANSFERENCIAS, RecurringRepository.generatedId(it, date)) == local.id }
+    }
 
     suspend fun account(remote: String): String? =
         SyncRepository.remoteIdToAccountId(remote, accountIds ?: db.accountDao().getAllForBackup().map { it.id }.also { accountIds = it })

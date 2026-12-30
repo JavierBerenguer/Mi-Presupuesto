@@ -16,8 +16,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import org.json.JSONObject
 
-/** Con qué traspaso se reconstruyó una compra y si su fecha es estimada: hacen falta al volver a importar. */
-private val IMPORT_EXTRA = setOf("paraTraspaso", "fechaEstimada")
+private val IMPORT_EXTRA = setOf("paraTraspaso", "fechaEstimada", "unidadesEstimadas", "precioEstimacion")
 
 internal data class ImportRows(val profile: String, val portfolio: CarteraImportacion, val accounts: List<Registro>)
 
@@ -87,7 +86,7 @@ private fun Registro.movement(profile: String, at: String) = SyncMovimientoEntit
 /** Siempre con los mismos decimales: se ordena como texto. */
 private val createdAt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSS'Z'").withZone(ZoneOffset.UTC)
 
-internal suspend fun PortfolioEditor.Edit.persistImport(before: CarteraImportacion, after: CarteraImportacion) {
+internal suspend fun PortfolioEditor.Edit.persistImport(before: CarteraImportacion, after: CarteraImportacion, extras: MovementExtras) {
     val now = Instant.now()
     val products = before.productos.mapTo(hashSetOf()) { it["id"] }
     for (row in after.productos) {
@@ -98,7 +97,8 @@ internal suspend fun PortfolioEditor.Edit.persistImport(before: CarteraImportaci
         val old = removed.remove(row.required("id"))
         if (old != null && old != row) {
             // De una operación que ya estaba, importar solo completa las unidades.
-            completeMovement(row.required("id"), checkNotNull(row.quantity("unidades")), now.toString())
+            val id = row.required("id")
+            completeMovement(id, checkNotNull(row.quantity("unidades")), now.toString(), extras[id])
         } else if (old == null) {
             addMovement(row.movement(profile, createdAt.format(now.plusNanos(index.toLong()))))
         }

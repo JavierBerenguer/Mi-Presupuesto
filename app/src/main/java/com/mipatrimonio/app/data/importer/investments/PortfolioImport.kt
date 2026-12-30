@@ -72,7 +72,7 @@ internal class PortfolioImport(
                 require(db.importRows(profile, extras) == draft.rows) { CHANGED }
                 val checked = draft.quotes.withoutNetwork { draft.calculate() }
                 require(checked == preview) { CHANGED }
-                persistImport(draft.rows.portfolio, checked.cartera)
+                persistImport(draft.rows.portfolio, checked.cartera, extras)
                 checked
             }.also { session = null }
         }
